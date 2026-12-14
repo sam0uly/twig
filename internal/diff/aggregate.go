@@ -1,6 +1,9 @@
 package diff
 
-import "strconv"
+import (
+	"sort"
+	"strconv"
+)
 
 // Aggregate combines several file diffs into one synthetic File so a commit
 // view can render every changed file in a single scrollable document. File
@@ -12,6 +15,29 @@ func Aggregate(files []*File) *File {
 		combined.Append(f)
 	}
 	return combined
+}
+
+// SegmentSignCols returns the sign-prefix width of one aggregate segment. The
+// synthetic aggregate is Modified, but Append preserves each source hunk's
+// header: its @@@/@@@@ prefix carries that segment's combined-diff parent count
+// without globally tagging ordinary segments as combined.
+func (f *File) SegmentSignCols(segment int) int {
+	if f == nil || segment < 0 || segment >= len(f.Segments) {
+		return 1
+	}
+	from := f.Segments[segment].Row
+	to := f.NLines()
+	if segment+1 < len(f.Segments) {
+		to = f.Segments[segment+1].Row
+	}
+	first := sort.Search(len(f.Hunks), func(i int) bool {
+		return f.Hunks[i].LineIndex >= from
+	})
+	signCols := 1
+	for i := first; i < len(f.Hunks) && f.Hunks[i].LineIndex < to; i++ {
+		signCols = max(signCols, combinedParents(f.Hunks[i].Header))
+	}
+	return signCols
 }
 
 // Append adds one file's lines and hunks to the end of f. Existing positions

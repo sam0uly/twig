@@ -210,6 +210,7 @@ type Model struct {
 	// syn is the token index of each drawn file, built on first paint; syntaxOn gates
 	// the feature so the off path is the plain renderer.
 	syn      map[rowSource]*crayondiff.Index
+	synMeta  *synMeta
 	syntaxOn bool
 
 	split bool
@@ -254,6 +255,7 @@ func New(smooth bool, st styles.Styles) Model {
 		gut:             gut,
 		cache:           &rowCache{rows: make(map[int]string), wrapped: make(map[int][]wrapPiece)},
 		syn:             make(map[rowSource]*crayondiff.Index),
+		synMeta:         newSynMeta(),
 		syntaxOn:        true,
 		smooth:          smooth,
 		spring:          harmonica.NewSpring(frameInterval.Seconds(), baseSpringFreq, 1.0),
@@ -285,7 +287,7 @@ func (m *Model) SetSyntax(on bool) {
 		return
 	}
 	m.syntaxOn = on
-	clear(m.syn)
+	m.clearSyntax()
 	m.rebuild()
 }
 
@@ -635,14 +637,11 @@ func (m Model) lineAt(i int) string {
 func (m *Model) SetDocument(load func(i int) *diff.File) {
 	m.releaseRows()
 	m.invalidateWrap(true)
+	m.ensureSyntaxState()
 	m.doc = newBlockDoc(load)
-	syn := m.syn
+	syn, meta := m.syn, m.synMeta
 	m.doc.onEvict = func(f *diff.File) {
-		for src := range syn {
-			if src.file == f {
-				delete(syn, src)
-			}
-		}
+		forgetFileSyntax(syn, meta, f)
 	}
 	m.gut.file = nil
 	m.gut.lineFor = m.doc.lineForRow
@@ -801,8 +800,12 @@ func (m *Model) ReplaceBlocks(updates []BlockUpdate) bool {
 
 // forgetSyntax drops the token indexes of diffs the document no longer shows.
 func (m *Model) forgetSyntax(files []*diff.File) {
-	if len(m.syn) == 0 {
+	if len(m.syn) == 0 && (m.synMeta == nil || len(m.synMeta.checkpoints) == 0) {
 		return
+	}
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
 	}
 	for _, f := range files {
 		if f == nil {
@@ -811,7 +814,13 @@ func (m *Model) forgetSyntax(files []*diff.File) {
 		for src := range m.syn {
 			if src.file == f {
 				delete(m.syn, src)
+				if m.synMeta != nil {
+					delete(m.synMeta.used, src)
+				}
 			}
+		}
+		if m.synMeta != nil {
+			delete(m.synMeta.checkpoints, f)
 		}
 	}
 }
@@ -2834,7 +2843,7 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		}
 	}
 
-	toks := m.tokens(row, l)
+	toks, signCols := m.tokensWithSign(row, l, side)
 	spans := m.spansFor(flatIdx)
 	words := l.WordRanges()
 	selectionStart, selectionEnd, hasSelection := m.selectionSpan(row, side)
@@ -2842,10 +2851,10 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		if isDiffRow {
 			var b strings.Builder
 			b.Grow(len(l.Text) + pad + 48)
-			if isDiffChange(l.Kind) && len(l.Text) >= 1 {
-				m.styles.WriteDiffSign(&b, kind, l.Text[:1])
-				if len(l.Text) > 1 {
-					m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text[1:])
+			if isDiffChange(l.Kind) && signCols > 0 && len(l.Text) >= signCols {
+				m.styles.WriteDiffSign(&b, kind, l.Text[:signCols])
+				if len(l.Text) > signCols {
+					m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text[signCols:])
 				}
 			} else {
 				m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text)
@@ -2873,7 +2882,7 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		allSpans = append(allSpans, Match{Start: selectionStart, End: selectionEnd})
 	}
 	var boundBuf [64]int
-	bounds := tokenBounds(boundarySetInto(boundBuf[:0], 0, len(l.Text), words, allSpans), toks, len(l.Text))
+	bounds := tokenBounds(boundarySetInto(boundBuf[:0], 0, len(l.Text), words, allSpans), toks, len(l.Text), signCols)
 
 	var b strings.Builder
 	b.Grow(len(l.Text) + len(bounds)*36 + 32)
@@ -2887,11 +2896,11 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		class := crayon.Plain
 		for tokIdx < len(toks) {
 			ts, te, tc := toks[tokIdx].Unpack()
-			if int(te)+1 <= mid {
+			if int(te)+signCols <= mid {
 				tokIdx++
 				continue
 			}
-			if int(ts)+1 <= mid {
+			if int(ts)+signCols <= mid {
 				class = tc
 			}
 			break
@@ -2907,10 +2916,11 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		case containsSpan(words, mid):
 			m.styles.WriteSyntax(&b, kind, class, true, seg)
 		case class != crayon.Plain || isDiffRow:
-			if a == 0 && z >= 1 && class == crayon.Plain && isDiffChange(l.Kind) {
-				m.styles.WriteDiffSign(&b, kind, l.Text[0:1])
-				if z > 1 {
-					m.styles.WriteSyntax(&b, kind, class, false, l.Text[1:z])
+			if a < signCols && class == crayon.Plain && isDiffChange(l.Kind) && signCols > 0 {
+				signEnd := min(z, signCols)
+				m.styles.WriteDiffSign(&b, kind, l.Text[a:signEnd])
+				if signEnd < z {
+					m.styles.WriteSyntax(&b, kind, class, false, l.Text[signEnd:z])
 				}
 			} else {
 				m.styles.WriteSyntax(&b, kind, class, false, seg)
@@ -2940,14 +2950,14 @@ func syntaxKind(k diff.LineKind) int {
 }
 
 // tokenBounds merges the edges of a line's tokens into a sorted boundary set.
-// Token offsets are source offsets, so they move past the diff sign.
-func tokenBounds(set []int, toks []crayon.Token, n int) []int {
+// Token offsets are source offsets, so they move past the diff sign columns.
+func tokenBounds(set []int, toks []crayon.Token, n, signCols int) []int {
 	if len(toks) == 0 {
 		return set
 	}
 	for _, w := range toks {
 		start, end, _ := w.Unpack()
-		set = append(set, clampIndex(int(start)+1, n), clampIndex(int(end)+1, n))
+		set = append(set, clampIndex(int(start)+signCols, n), clampIndex(int(end)+signCols, n))
 	}
 	slices.Sort(set)
 	return slices.Compact(set)
@@ -2970,27 +2980,94 @@ type rowSource struct {
 	path string
 	from int
 	to   int
+	// signCols is set for aggregate segments: their synthetic File is Modified,
+	// while each originating band may have a different combined sign width.
+	signCols int
+	side     int8 // 0 = full file or new-side window, 1 = old-side window
 }
 
 func (s rowSource) signColumns() int {
-	if s.file == nil {
-		return 1
+	if s.signCols > 0 {
+		return s.signCols
 	}
-	w := 1
-	for _, h := range s.file.Hunks {
-		if h.LineIndex < s.from || h.LineIndex >= s.to {
-			continue
+	return s.file.SignCols()
+}
+
+// combined reports whether rows use combined-diff numbering: deletion rows
+// carry their positive result line in New and leave Old zero. Standalone files
+// retain Unmerged; aggregate segments recover it from their per-segment signs.
+func (s rowSource) combined() bool {
+	return s.file != nil && s.file.Kind == diff.Unmerged || s.signCols > 1
+}
+
+// synCheckpoints caches resumable per-chunk scanner cursors for a huge paged
+// diff so scrolling or jumping forward avoids re-scanning from line 1.
+type synCheckpoints struct {
+	lang *crayon.Language
+	step int // syntaxWindowLines (512)
+	// oldCur[k] / newCur[k] is the Cursor at the start of chunk k (line k*step + 1).
+	// Entry 0 is the zero Cursor (start of file, line 1).
+	oldCur []crayon.Cursor
+	newCur []crayon.Cursor
+}
+
+// synMeta holds mutable syntax cache bookkeeping shared by pointer across
+// value-receiver copies of Model: LRU access timestamps, paged-file
+// checkpoints, and a leaf lock protecting concurrent blockDoc evictions.
+type synMeta struct {
+	mu          sync.Mutex
+	clock       uint64
+	used        map[rowSource]uint64
+	checkpoints map[*diff.File]*synCheckpoints
+}
+
+func newSynMeta() *synMeta {
+	return &synMeta{
+		used:        make(map[rowSource]uint64),
+		checkpoints: make(map[*diff.File]*synCheckpoints),
+	}
+}
+
+func (m *Model) ensureSyntaxState() {
+	if m.syn == nil {
+		m.syn = make(map[rowSource]*crayondiff.Index)
+	}
+	if m.synMeta == nil {
+		m.synMeta = newSynMeta()
+	}
+}
+
+func (m *Model) clearSyntax() {
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
+		clear(m.syn)
+		clear(m.synMeta.used)
+		clear(m.synMeta.checkpoints)
+		return
+	}
+	clear(m.syn)
+}
+
+func forgetFileSyntax(syn map[rowSource]*crayondiff.Index, meta *synMeta, f *diff.File) {
+	if f == nil {
+		return
+	}
+	if meta != nil {
+		meta.mu.Lock()
+		defer meta.mu.Unlock()
+	}
+	for src := range syn {
+		if src.file == f {
+			delete(syn, src)
+			if meta != nil {
+				delete(meta.used, src)
+			}
 		}
-		at := 0
-		for at < len(h.Header) && h.Header[at] == '@' {
-			at++
-		}
-		w = max(w, at-1)
 	}
-	if w == 1 && s.file.Kind == diff.Unmerged {
-		return 2
+	if meta != nil {
+		delete(meta.checkpoints, f)
 	}
-	return w
 }
 
 // sourceAt is the source of display row i (translated to logical row space so
@@ -3030,7 +3107,7 @@ func (m Model) sourceAt(row int) rowSource {
 			if j+1 < len(segs) {
 				to = segs[j+1].Row
 			}
-			return rowSource{file: f, path: segs[j].Path, from: segs[j].Row, to: to}
+			return rowSource{file: f, path: segs[j].Path, from: segs[j].Row, to: to, signCols: f.SegmentSignCols(j)}
 		}
 	}
 	return singleSource(f)
@@ -3088,66 +3165,673 @@ func singleSource(f *diff.File) rowSource {
 // syntaxMaxLine is the longest line worth colouring. A generated bundle or a
 // minified file arrives as one enormous line, and past this length the tokens
 // cost more to paint than they are worth reading, so the line keeps its diff
-// wash alone.
-const syntaxMaxLine = 400
+// wash alone. 2048 covers long HTML, SQL, JSX and Go struct-tag lines well
+// within crayondiff.Index's 16,383-byte offset limit.
+const syntaxMaxLine = 2048
 
-// tokens returns the token run of a diff line, or nil when the file is not
-// indexed and the line is painted with the diff wash alone.
-func (m Model) tokens(row int, l diff.Line) []crayon.Token {
+// syntaxWindowLines is the chunk size of windowed syntax highlighting for
+// single files larger than hugeFileLines. syntaxWindowLookback bounds exact
+// warm-up from source line 1; a cold window without an exact checkpoint stays
+// plain instead of guessing from a longer lookback. syntaxCheckpointGap is the
+// largest forward gap bridged via exact cursor checkpointing on paged diffs.
+const (
+	syntaxWindowLines    = 512
+	syntaxWindowLookback = 128
+	syntaxCheckpointGap  = 16384
+)
+
+// tokensWithSign returns the token run of a diff line along with its sign
+// column width, or nil when the file is not indexed and the line is painted
+// with the diff wash alone. In split mode (side 0 = old/left, side 1 = new/right),
+// context lines pull from their own side so divergent multiline state renders
+// accurately in each column.
+func (m Model) tokensWithSign(row int, l diff.Line, side int) ([]crayon.Token, int) {
+	src := m.sourceAt(row)
+	signCols := src.signColumns()
 	if !m.syntaxOn || len(l.Text) > syntaxMaxLine {
-		return nil
+		return nil, signCols
 	}
-	idx := m.indexFor(m.sourceAt(row))
+	var idx *crayondiff.Index
+	if src.to-src.from > hugeFileLines {
+		idx = m.windowIndexFor(src, l, side)
+	} else {
+		idx = m.indexFor(src)
+	}
+	if src.combined() {
+		switch l.Kind {
+		case diff.Addition, diff.Context:
+			return idx.New(l.New), signCols
+		case diff.Deletion:
+			return idx.Old(l.New), signCols
+		}
+		return nil, signCols
+	}
 	switch l.Kind {
 	case diff.Addition:
-		return idx.New(l.New)
+		return idx.New(l.New), signCols
 	case diff.Deletion:
-		return idx.Old(l.Old)
+		return idx.Old(l.Old), signCols
 	case diff.Context:
-		return idx.Old(l.Old)
+		if side == 1 && l.New > 0 {
+			return idx.New(l.New), signCols
+		}
+		if side == -1 && l.New > 0 {
+			return idx.New(l.New), signCols
+		}
+		return idx.Old(l.Old), signCols
 	}
-	return nil
+	return nil, signCols
 }
 
-// pruneSyntax drops the token indexes of files that are no longer on screen.
-// They are keyed by the file they were built from, and every reload builds a new
-// one, so an index kept past its document is weight nothing will ask for again.
-// The caps bound the map already; this keeps it at the working set instead.
-func (m *Model) pruneSyntax() {
-	if len(m.syn) == 0 {
+// windowIndexFor builds and caches a 512-line syntax index around line l in a
+// huge (>50k line) file. Paged files restore exact cursor checkpoints; otherwise
+// warm-up is exact only when it starts at source line 1. Unproven or degraded
+// windows return nil so the renderer uses its plain diff wash instead of
+// guessing. Because crayondiff.Index anchors each side at its first indexed line,
+// chunks even past line 1,000,000 use only a few KiB.
+func (m Model) windowIndexFor(src rowSource, l diff.Line, side int) *crayondiff.Index {
+	if !m.syntaxOn || src.file == nil {
+		return nil
+	}
+	wantOld := l.Kind == diff.Deletion || (l.Kind == diff.Context && side == 0) || l.New <= 0
+	if src.combined() {
+		wantOld = false
+	}
+	ln := l.New
+	if wantOld {
+		ln = l.Old
+	}
+	if ln <= 0 {
+		return nil
+	}
+	chunkStart := ((ln-1)/syntaxWindowLines)*syntaxWindowLines + 1
+	chunkEnd := chunkStart + syntaxWindowLines
+	var keySide int8
+	if wantOld && !src.file.Paged() {
+		keySide = 1
+	}
+	key := rowSource{file: src.file, path: src.path, from: -chunkStart, to: -chunkEnd, signCols: src.signColumns(), side: keySide}
+	if idx, ok := m.synGet(key); ok {
+		return idx
+	}
+	idx := buildWindowIndex(src, chunkStart, chunkEnd, wantOld, m.synMeta)
+	m.synPut(key, idx)
+	return idx
+}
+
+// buildWindowIndex tokenises source lines [chunkStart, chunkEnd) on a huge diff
+// after restoring an exact cursor checkpoint or advancing from source line 1.
+// It returns nil when no exact continuation can be proven. For non-paged diffs,
+// wantOld selects which side's line numbers drive the search and stop bound so
+// old/new drift and non-code rows (Note, NoNewline) never abort indexing early.
+func buildWindowIndex(src rowSource, chunkStart, chunkEnd int, wantOld bool, meta *synMeta) *crayondiff.Index {
+	lang := detectSourceLang(src)
+	if lang == nil {
+		return nil
+	}
+	b := crayondiff.NewBuilderCap(lang, chunkEnd-chunkStart)
+	b.SetMaxLineBytes(syntaxMaxLine)
+	if src.file.Paged() {
+		const (
+			cpFallback = iota
+			cpHit
+			cpAdvance
+		)
+		targetIdx := (chunkStart - 1) / syntaxWindowLines
+		mode := cpFallback
+		var cp *synCheckpoints
+		var startOld, startNew crayon.Cursor
+		var resumeIdx, haveLen int
+
+		if meta != nil && chunkStart >= 1 {
+			meta.mu.Lock()
+			cp = meta.checkpoints[src.file]
+			if cp == nil || cp.lang != lang || cp.step != syntaxWindowLines {
+				cp = &synCheckpoints{
+					lang:   lang,
+					step:   syntaxWindowLines,
+					oldCur: []crayon.Cursor{{}},
+					newCur: []crayon.Cursor{{}},
+				}
+				meta.checkpoints[src.file] = cp
+			}
+			haveLen = len(cp.oldCur)
+			if targetIdx < haveLen {
+				startOld, startNew = cp.oldCur[targetIdx], cp.newCur[targetIdx]
+				mode = cpHit
+			} else if lastIdx := haveLen - 1; chunkStart-(lastIdx*syntaxWindowLines+1) <= syntaxCheckpointGap {
+				startOld, startNew = cp.oldCur[lastIdx], cp.newCur[lastIdx]
+				resumeIdx = lastIdx
+				mode = cpAdvance
+			}
+			meta.mu.Unlock()
+		}
+
+		var addedOld, addedNew []crayon.Cursor
+		switch mode {
+		case cpHit:
+			if targetIdx > 0 {
+				if startOld.Degraded() || startNew.Degraded() {
+					return nil
+				}
+				b.SetCursors(startOld, startNew)
+			}
+		case cpAdvance:
+			if resumeIdx > 0 {
+				if startOld.Degraded() || startNew.Degraded() {
+					return nil
+				}
+				b.SetCursors(startOld, startNew)
+			}
+			addedOld = make([]crayon.Cursor, 0, targetIdx-resumeIdx+1)
+			addedNew = make([]crayon.Cursor, 0, targetIdx-resumeIdx+1)
+			lastLine := resumeIdx*syntaxWindowLines + 1
+			for ln := lastLine; ln < chunkStart; ln++ {
+				skipPagedLine(b, src.file, ln)
+				if ln%syntaxWindowLines == 0 {
+					oc, nc := b.Cursors()
+					addedOld = append(addedOld, oc)
+					addedNew = append(addedNew, nc)
+				}
+			}
+		default:
+			warmStart := max(1, chunkStart-syntaxWindowLookback)
+			if warmStart > 1 {
+				return nil
+			}
+			oldFirst, newFirst := pagedFirstLines(src.file)
+			b.SeedMidFile(oldFirst, newFirst, warmStart, warmStart)
+			for ln := warmStart; ln < chunkStart; ln++ {
+				skipPagedLine(b, src.file, ln)
+			}
+		}
+
+		for ln := chunkStart; ln < chunkEnd; ln++ {
+			if syntaxIndexOverBudget(b, ln-chunkStart, maxSyntaxBytes) {
+				return nil
+			}
+			oldLine, hasOld := src.file.SourceLine(true, ln)
+			newLine, hasNew := src.file.SourceLine(false, ln)
+			if hasOld && hasNew && oldLine == newLine {
+				b.Context(oldLine, ln, ln)
+				continue
+			}
+			if hasOld {
+				b.Old(oldLine, ln)
+			}
+			if hasNew {
+				b.New(newLine, ln)
+			}
+		}
+
+		if meta != nil && cp != nil {
+			switch mode {
+			case cpHit:
+				if targetIdx+1 == haveLen {
+					oc, nc := b.Cursors()
+					meta.mu.Lock()
+					if meta.checkpoints[src.file] == cp && len(cp.oldCur) == targetIdx+1 {
+						cp.oldCur = append(cp.oldCur, oc)
+						cp.newCur = append(cp.newCur, nc)
+					}
+					meta.mu.Unlock()
+				}
+			case cpAdvance:
+				oc, nc := b.Cursors()
+				addedOld = append(addedOld, oc)
+				addedNew = append(addedNew, nc)
+				meta.mu.Lock()
+				if meta.checkpoints[src.file] == cp && len(cp.oldCur) == resumeIdx+1 {
+					cp.oldCur = append(cp.oldCur, addedOld...)
+					cp.newCur = append(cp.newCur, addedNew...)
+				}
+				meta.mu.Unlock()
+			}
+		}
+	} else {
+		if chunkStart > syntaxWindowLookback+1 {
+			return nil
+		}
+		warmStart := max(1, chunkStart-syntaxWindowLookback)
+		limit := min(src.to, src.file.NLines())
+		signCols := src.signColumns()
+		unmerged := src.combined()
+		searchOld := wantOld && !unmerged
+		searchLo, searchHi := windowSearchBounds(src.file, src.from, limit, warmStart, searchOld)
+		startIdx := searchLo + sort.Search(max(0, searchHi-searchLo), func(k int) bool {
+			return windowLineNumAt(src.file, searchLo+k, searchHi, searchOld) >= warmStart
+		})
+		for startIdx < limit {
+			l, ok := src.file.LineAt(startIdx)
+			if !ok {
+				break
+			}
+			if searchOld {
+				if l.Old >= warmStart {
+					break
+				}
+			} else {
+				if l.New >= warmStart {
+					break
+				}
+			}
+			startIdx++
+		}
+		var oldFirst, newFirst string
+		if len(src.file.Segments) == 0 {
+			oldFirst, newFirst = src.file.OldFirstLine, src.file.NewFirstLine
+		}
+		seedOld, seedNew := warmStart, warmStart
+		if l, ok := src.file.LineAt(startIdx); ok {
+			if l.Old > seedOld {
+				seedOld = l.Old
+			}
+			if l.New > seedNew {
+				seedNew = l.New
+			}
+		}
+		if seedOld > 1 || seedNew > 1 {
+			b.SeedMidFile(oldFirst, newFirst, seedOld, seedNew)
+		}
+		lastOld, lastNew := 0, 0
+		for i := startIdx; i < limit; i++ {
+			if syntaxIndexOverBudget(b, i-startIdx, maxSyntaxBytes) {
+				return nil
+			}
+			l, ok := src.file.LineAt(i)
+			if !ok {
+				continue
+			}
+			if l.Kind == diff.HunkHeader {
+				if lastOld > 0 || lastNew > 0 {
+					b.Reset()
+					lastOld, lastNew = 0, 0
+					hOld, _ := hunkStartLine(l.Text, true)
+					hNew, _ := hunkStartLine(l.Text, false)
+					if unmerged && hOld == 0 {
+						hOld = hNew
+					}
+					if hOld > 1 || hNew > 1 {
+						b.SeedMidFile(oldFirst, newFirst, hOld, hNew)
+					}
+				}
+				continue
+			}
+			if l.Kind != diff.Addition && l.Kind != diff.Deletion && l.Kind != diff.Context {
+				continue
+			}
+			if len(l.Text) < signCols {
+				continue
+			}
+			if unmerged {
+				if l.New >= chunkEnd {
+					break
+				}
+				text := l.Text[signCols:]
+				switch l.Kind {
+				case diff.Addition, diff.Context:
+					if l.New < chunkStart {
+						b.SkipNew(text)
+					} else {
+						b.New(text, l.New)
+					}
+					if l.New > lastNew {
+						lastNew = l.New
+					}
+				case diff.Deletion:
+					if lastOld > 0 && l.New > lastOld+1 {
+						b.ResetOld()
+					}
+					if l.New < chunkStart {
+						b.SkipOld(text)
+					} else {
+						b.Old(text, l.New)
+					}
+					if l.New > lastOld {
+						lastOld = l.New
+					}
+				}
+				continue
+			}
+			if wantOld {
+				if l.Old >= chunkEnd {
+					break
+				}
+			} else {
+				if l.New >= chunkEnd {
+					break
+				}
+			}
+			text := l.Text[signCols:]
+			switch l.Kind {
+			case diff.Addition:
+				if lastNew > 0 && l.New > lastNew+1 {
+					b.ResetNew()
+				}
+				if wantOld || l.New < chunkStart || l.New >= chunkEnd {
+					b.SkipNew(text)
+				} else {
+					b.New(text, l.New)
+				}
+				if l.New > lastNew {
+					lastNew = l.New
+				}
+			case diff.Deletion:
+				if lastOld > 0 && l.Old > lastOld+1 {
+					b.ResetOld()
+				}
+				if !wantOld || l.Old < chunkStart || l.Old >= chunkEnd {
+					b.SkipOld(text)
+				} else {
+					b.Old(text, l.Old)
+				}
+				if l.Old > lastOld {
+					lastOld = l.Old
+				}
+			case diff.Context:
+				oldGap := lastOld > 0 && l.Old > lastOld+1
+				newGap := lastNew > 0 && l.New > lastNew+1
+				if oldGap && newGap {
+					b.Reset()
+				} else if oldGap {
+					b.ResetOld()
+				} else if newGap {
+					b.ResetNew()
+				}
+				inWindow := (!wantOld && l.New >= chunkStart && l.New < chunkEnd) ||
+					(wantOld && l.Old >= chunkStart && l.Old < chunkEnd)
+				if !inWindow {
+					b.SkipContext(text)
+				} else {
+					b.Context(text, l.Old, l.New)
+				}
+				if l.Old > lastOld {
+					lastOld = l.Old
+				}
+				if l.New > lastNew {
+					lastNew = l.New
+				}
+			}
+		}
+	}
+	oldCursor, newCursor := b.Cursors()
+	if oldCursor.Degraded() || newCursor.Degraded() {
+		return nil
+	}
+	idx := b.Build()
+	if idx.Bytes() > maxSyntaxBytes {
+		return nil
+	}
+	return idx
+}
+
+func skipPagedLine(b *crayondiff.Builder, f *diff.File, ln int) {
+	oldLine, hasOld := f.SourceLine(true, ln)
+	newLine, hasNew := f.SourceLine(false, ln)
+	if hasOld && hasNew && oldLine == newLine {
+		b.SkipContext(oldLine)
 		return
+	}
+	if hasOld {
+		b.SkipOld(oldLine)
+	}
+	if hasNew {
+		b.SkipNew(newLine)
+	}
+}
+
+func pagedFirstLines(f *diff.File) (oldFirst, newFirst string) {
+	oldFirst, newFirst = f.OldFirstLine, f.NewFirstLine
+	if oldFirst == "" {
+		if line, ok := f.SourceLine(true, 1); ok {
+			oldFirst = line
+		}
+	}
+	if newFirst == "" {
+		if line, ok := f.SourceLine(false, 1); ok {
+			newFirst = line
+		}
+	}
+	return oldFirst, newFirst
+}
+
+// windowProbeCap bounds how far windowLineNumAt scans forward per binary-search
+// step so huge opposite-side runs stay O(log N) instead of degrading to O(N log N).
+const windowProbeCap = 64
+
+// windowSearchBounds narrows the binary-search range [from, limit) for a huge
+// non-paged diff to the hunk containing warmStart via f.Hunks in O(log H).
+func windowSearchBounds(f *diff.File, from, limit, warmStart int, wantOld bool) (int, int) {
+	if len(f.Hunks) == 0 {
+		return from, limit
+	}
+	hLo := sort.Search(len(f.Hunks), func(i int) bool { return f.Hunks[i].LineIndex >= from })
+	hHi := sort.Search(len(f.Hunks), func(i int) bool { return f.Hunks[i].LineIndex >= limit })
+	hunks := f.Hunks[hLo:hHi]
+	if len(hunks) == 0 {
+		return from, limit
+	}
+	if _, ok := hunkStartLine(hunks[0].Header, wantOld); !ok {
+		return from, limit
+	}
+	next := sort.Search(len(hunks), func(i int) bool {
+		st, ok := hunkStartLine(hunks[i].Header, wantOld)
+		return ok && st > warmStart
+	})
+	hi := max(0, next-1)
+	lo := from
+	if idx := hunks[hi].LineIndex; idx >= from && idx < limit {
+		lo = idx
+	}
+	end := limit
+	if hi+1 < len(hunks) {
+		if nextIdx := hunks[hi+1].LineIndex; nextIdx > lo && nextIdx < limit {
+			if l, ok := f.LineAt(nextIdx); ok && l.Kind == diff.HunkHeader && l.Text == hunks[hi+1].Header {
+				end = nextIdx
+			}
+		}
+	}
+	return lo, end
+}
+
+// windowLineNumAt returns the source line number on the requested side at row
+// idx (or within the next windowProbeCap lines carrying that side) for
+// binary-searching huge non-paged diffs safely without O(N log N) worst-case scans.
+func windowLineNumAt(f *diff.File, idx, limit int, wantOld bool) int {
+	end := min(idx+windowProbeCap, limit)
+	for i := idx; i < end; i++ {
+		l, ok := f.LineAt(i)
+		if !ok {
+			break
+		}
+		if wantOld {
+			if l.Old > 0 {
+				return l.Old
+			}
+		} else {
+			if l.New > 0 {
+				return l.New
+			}
+		}
+	}
+	return math.MaxInt
+}
+
+// hunkStartLine extracts the 1-based starting line number for the old or new
+// side from a unified ("@@ -a,b +c,d @@") or combined ("@@@ -a -b +c @@@")
+// hunk header.
+func hunkStartLine(header string, wantOld bool) (int, bool) {
+	if strings.HasPrefix(header, "@@@") {
+		if wantOld {
+			return 0, false
+		}
+		at := 0
+		for at < len(header) && header[at] == '@' {
+			at++
+		}
+		rest := header[at:]
+		if end := strings.Index(rest, " "+header[:at]); end >= 0 {
+			rest = rest[:end]
+		}
+		i := strings.LastIndex(rest, " +")
+		if i < 0 {
+			return 0, false
+		}
+		return parseLeadingInt(rest[i+2:])
+	}
+	if !strings.HasPrefix(header, "@@ ") {
+		return 0, false
+	}
+	rest := header[3:]
+	if end := strings.Index(rest, " @@"); end >= 0 {
+		rest = rest[:end]
+	}
+	if wantOld {
+		if len(rest) == 0 || rest[0] != '-' {
+			return 0, false
+		}
+		return parseLeadingInt(rest[1:])
+	}
+	i := strings.Index(rest, " +")
+	if i < 0 {
+		return 0, false
+	}
+	return parseLeadingInt(rest[i+2:])
+}
+
+func parseLeadingInt(s string) (int, bool) {
+	n := 0
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		n = n*10 + int(s[i]-'0')
+		i++
+	}
+	if i == 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// pruneSyntax drops the token indexes and checkpoints of files that are no
+// longer on screen. They are keyed by the file they were built from, and every
+// reload builds a new one, so an index kept past its document is weight nothing
+// will ask for again.
+func (m *Model) pruneSyntax() {
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
 	}
 	for src := range m.syn {
 		if src.file != m.file {
 			delete(m.syn, src)
+			if m.synMeta != nil {
+				delete(m.synMeta.used, src)
+			}
+		}
+	}
+	if m.synMeta != nil {
+		for f := range m.synMeta.checkpoints {
+			if f != m.file {
+				delete(m.synMeta.checkpoints, f)
+			}
 		}
 	}
 }
 
+// synGet looks up key in m.syn and bumps its LRU timestamp on hit.
+func (m Model) synGet(key rowSource) (*crayondiff.Index, bool) {
+	if m.syn == nil {
+		return nil, false
+	}
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
+	}
+	idx, ok := m.syn[key]
+	if ok && m.synMeta != nil {
+		m.synMeta.clock++
+		m.synMeta.used[key] = m.synMeta.clock
+	}
+	return idx, ok
+}
+
+// synPut stores key -> idx in m.syn, evicting least-recently-used entries until
+// both entry count and total byte budgets have room.
+func (m Model) synPut(key rowSource, idx *crayondiff.Index) {
+	if m.syn == nil {
+		return
+	}
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
+	}
+	if _, ok := m.syn[key]; ok {
+		delete(m.syn, key)
+		if m.synMeta != nil {
+			delete(m.synMeta.used, key)
+		}
+	}
+	need := idx.Bytes()
+	total := 0
+	for _, existing := range m.syn {
+		total += existing.Bytes()
+	}
+	if m.synMeta == nil {
+		if len(m.syn) >= maxSyntaxFiles || total+need > maxSyntaxTotal {
+			clear(m.syn)
+		}
+		m.syn[key] = idx
+		return
+	}
+	for len(m.syn) > 0 && (len(m.syn) >= maxSyntaxFiles || total+need > maxSyntaxTotal) {
+		var victim rowSource
+		var oldest uint64 = math.MaxUint64
+		first := true
+		for k := range m.syn {
+			ts := m.synMeta.used[k]
+			if first || ts < oldest {
+				victim = k
+				oldest = ts
+				first = false
+			}
+		}
+		if first {
+			break
+		}
+		total -= m.syn[victim].Bytes()
+		delete(m.syn, victim)
+		delete(m.synMeta.used, victim)
+	}
+	m.syn[key] = idx
+	m.synMeta.clock++
+	m.synMeta.used[key] = m.synMeta.clock
+}
+
 // indexFor returns the token index of a row's source, building it on first use.
-// A diff laid out as a virtual document is never indexed: its rows are generated
-// on demand, and tokenising millions of them whole would cost more than the diff
-// did.
+// Segments larger than hugeFileLines are routed through windowIndexFor instead
+// of tokenising millions of rows at once, while small files inside a large
+// aggregate commit are still indexed whole.
 func (m Model) indexFor(src rowSource) *crayondiff.Index {
-	if !m.syntaxOn || src.file == nil || src.file.NLines() > hugeFileLines {
+	if !m.syntaxOn || src.file == nil || src.to-src.from > hugeFileLines {
 		return nil
 	}
-	if idx, ok := m.syn[src]; ok {
+	if idx, ok := m.synGet(src); ok {
 		return idx
 	}
 	// A source with no language, or one whose tokens outgrew the budget, is
 	// remembered as nil: a miss here costs a whole-file tokenisation, and one
 	// per painted row would freeze the view.
 	idx := buildIndex(src)
-	if n := m.synCount(); n >= maxSyntaxFiles || m.synBytes()+idx.Bytes() > maxSyntaxTotal {
-		clear(m.syn)
-	}
-	m.syn[src] = idx
+	m.synPut(src, idx)
 	return idx
 }
 
 // synBytes is how much the token indexes hold together.
 func (m Model) synBytes() int {
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
+	}
 	n := 0
 	for _, idx := range m.syn {
 		n += idx.Bytes()
@@ -3158,6 +3842,10 @@ func (m Model) synBytes() int {
 // synCount is how many files hold an index, nil entries included: they cost a
 // map slot each and are the ones most likely to be asked for again.
 func (m Model) synCount() int {
+	if m.synMeta != nil {
+		m.synMeta.mu.Lock()
+		defer m.synMeta.mu.Unlock()
+	}
 	return len(m.syn)
 }
 
@@ -3171,31 +3859,340 @@ const (
 	maxSyntaxTotal = 32 << 20
 )
 
+const (
+	maxSyntaxGap          = 4096
+	syntaxBudgetCheckRows = 64
+)
+
+func syntaxIndexOverBudget(b *crayondiff.Builder, row, maxBytes int) bool {
+	return row%syntaxBudgetCheckRows == 0 && b.Bytes() > maxBytes
+}
+
+// detectSourceLang picks the syntax table for src from its path first, falling
+// back to a shebang check on source line 1 for extensionless scripts.
+func detectSourceLang(src rowSource) *crayon.Language {
+	if lang := crayon.Detect(src.path, ""); lang != nil {
+		return lang
+	}
+	return crayon.Detect(src.path, firstSourceLine(src))
+}
+
+// firstSourceLine returns the text of line 1 of src (without diff sign prefix)
+// so shebang scripts like #!/usr/bin/env python3 detect cleanly.
+func firstSourceLine(src rowSource) string {
+	if src.file == nil {
+		return ""
+	}
+	if len(src.file.Segments) == 0 {
+		if src.file.NewFirstLine != "" {
+			return src.file.NewFirstLine
+		}
+		if src.file.OldFirstLine != "" {
+			return src.file.OldFirstLine
+		}
+	}
+	if src.file.Paged() {
+		if line, ok := src.file.SourceLine(false, 1); ok && line != "" {
+			return line
+		}
+		if line, ok := src.file.SourceLine(true, 1); ok {
+			return line
+		}
+		return ""
+	}
+	limit := min(src.to, src.file.NLines())
+	signCols := src.signColumns()
+	unmerged := src.combined()
+	oldFirst := ""
+	seenHunk := false
+	wantOld := !unmerged
+	wantNew := true
+	for i := src.from; i < limit; i++ {
+		l, ok := src.file.LineAt(i)
+		if !ok {
+			continue
+		}
+		if l.Kind == diff.HunkHeader {
+			if strings.HasPrefix(l.Text, "── ") {
+				continue
+			}
+			if seenHunk {
+				break
+			}
+			seenHunk = true
+			if !unmerged {
+				if st, ok := hunkStartLine(l.Text, true); ok {
+					wantOld = st == 1
+				}
+			}
+			if st, ok := hunkStartLine(l.Text, false); ok {
+				wantNew = st == 1
+			}
+			if !wantOld && !wantNew {
+				break
+			}
+			continue
+		}
+		if l.Kind == diff.NoNewline || l.Kind == diff.Note {
+			continue
+		}
+		if len(l.Text) < signCols {
+			continue
+		}
+		if l.New == 1 {
+			if txt := l.Text[signCols:]; txt != "" {
+				return txt
+			}
+			wantNew = false
+		}
+		if !unmerged && l.Old == 1 && oldFirst == "" {
+			oldFirst = l.Text[signCols:]
+			wantOld = false
+		}
+		if l.Old > 1 {
+			wantOld = false
+		}
+		if l.New > 1 {
+			wantNew = false
+		}
+		if !wantOld && !wantNew {
+			break
+		}
+	}
+	return oldFirst
+}
+
+// firstHunkStartLines returns the 1-based starting line numbers of the first
+// hunk on the old and new sides of src, used to seed mid-file scanner state on
+// resident diffs that do not start at line 1.
+func firstHunkStartLines(src rowSource) (firstOld, firstNew int) {
+	limit := min(src.to, src.file.NLines())
+	for i := src.from; i < limit; i++ {
+		l, ok := src.file.LineAt(i)
+		if !ok {
+			continue
+		}
+		if l.Kind == diff.HunkHeader {
+			if strings.HasPrefix(l.Text, "── ") {
+				continue
+			}
+			oldSt, okOld := hunkStartLine(l.Text, true)
+			newSt, okNew := hunkStartLine(l.Text, false)
+			if okOld || okNew {
+				return oldSt, newSt
+			}
+			continue
+		}
+		if l.Kind == diff.NoNewline || l.Kind == diff.Note {
+			continue
+		}
+		if firstOld == 0 && l.Old > 0 {
+			firstOld = l.Old
+		}
+		if firstNew == 0 && l.New > 0 {
+			firstNew = l.New
+		}
+		if (firstOld > 0 && firstNew > 0) || i-src.from > 64 {
+			break
+		}
+	}
+	return firstOld, firstNew
+}
+
 // buildIndex tokenises every row of a diff once, keeping the state of each side
 // so a comment or a string opened inside a hunk still colours what follows.
+// Across hunk gaps, paged diffs fast-forward through the underlying source to
+// preserve exact mid-file state, while resident diffs reset so an unclosed
+// construct in an earlier hunk cannot bleed into a later one.
 func buildIndex(src rowSource) *crayondiff.Index {
-	lang := crayon.Detect(src.path, "")
+	return buildIndexBudget(src, maxSyntaxBytes)
+}
+
+func buildIndexBudget(src rowSource, maxBytes int) *crayondiff.Index {
+	lang := detectSourceLang(src)
 	if lang == nil {
 		return nil
 	}
-	b := crayondiff.NewBuilder(lang)
-	for i := src.from; i < src.to && i < src.file.NLines(); i++ {
-		l, ok := src.file.LineAt(i)
-		if !ok || len(l.Text) < 2 {
-			continue
-		}
-		text := l.Text[1:]
-		switch l.Kind {
-		case diff.Addition:
-			b.New(text, l.New)
-		case diff.Deletion:
-			b.Old(text, l.Old)
-		case diff.Context:
-			b.Context(text, l.Old, l.New)
+	limit := min(src.to, src.file.NLines())
+	nLines := limit - src.from
+	b := crayondiff.NewBuilderCap(lang, max(0, nLines))
+	b.SetMaxLineBytes(syntaxMaxLine)
+	paged := src.file.Paged()
+	signCols := src.signColumns()
+	unmerged := src.combined()
+	var oldFirst, newFirst string
+	if len(src.file.Segments) == 0 {
+		oldFirst, newFirst = src.file.OldFirstLine, src.file.NewFirstLine
+		if paged {
+			oldFirst, newFirst = pagedFirstLines(src.file)
 		}
 	}
+	if !paged {
+		firstOld, firstNew := firstHunkStartLines(src)
+		if unmerged && firstOld == 0 {
+			firstOld = firstNew
+		}
+		if firstOld > 1 || firstNew > 1 {
+			b.SeedMidFile(oldFirst, newFirst, firstOld, firstNew)
+		}
+	}
+	lastOld, lastNew := 0, 0
+	for i := src.from; i < limit; i++ {
+		if syntaxIndexOverBudget(b, i-src.from, maxBytes) {
+			return nil
+		}
+		l, ok := src.file.LineAt(i)
+		if !ok {
+			continue
+		}
+		if l.Kind == diff.HunkHeader {
+			if !paged && (lastOld > 0 || lastNew > 0) {
+				b.Reset()
+				lastOld, lastNew = 0, 0
+				hOld, _ := hunkStartLine(l.Text, true)
+				hNew, _ := hunkStartLine(l.Text, false)
+				if unmerged && hOld == 0 {
+					hOld = hNew
+				}
+				if hOld > 1 || hNew > 1 {
+					b.SeedMidFile(oldFirst, newFirst, hOld, hNew)
+				}
+			}
+			continue
+		}
+		if l.Kind != diff.Addition && l.Kind != diff.Deletion && l.Kind != diff.Context {
+			continue
+		}
+		if len(l.Text) < signCols {
+			continue
+		}
+		text := l.Text[signCols:]
+		if l.Old == 1 && oldFirst == "" {
+			oldFirst = text
+		}
+		if l.New == 1 && newFirst == "" {
+			newFirst = text
+		}
+		if unmerged {
+			switch l.Kind {
+			case diff.Addition, diff.Context:
+				b.New(text, l.New)
+				if l.New > lastNew {
+					lastNew = l.New
+				}
+			case diff.Deletion:
+				if lastOld > 0 && l.New > lastOld+1 {
+					b.ResetOld()
+				}
+				b.Old(text, l.New)
+				if l.New > lastOld {
+					lastOld = l.New
+				}
+			}
+			continue
+		}
+		switch l.Kind {
+		case diff.Addition:
+			if l.New > lastNew+1 {
+				if paged && l.New-lastNew-1 <= maxSyntaxGap {
+					for ln := lastNew + 1; ln < l.New; ln++ {
+						if line, ok := src.file.SourceLine(false, ln); ok {
+							b.SkipNew(line)
+						}
+					}
+				} else {
+					if lastNew > 0 {
+						b.ResetNew()
+					}
+					if paged && l.New > 1 {
+						b.SeedMidFile("", newFirst, 0, l.New)
+					}
+				}
+			}
+			b.New(text, l.New)
+			if l.New > lastNew {
+				lastNew = l.New
+			}
+		case diff.Deletion:
+			if l.Old > lastOld+1 {
+				if paged && l.Old-lastOld-1 <= maxSyntaxGap {
+					for ln := lastOld + 1; ln < l.Old; ln++ {
+						if line, ok := src.file.SourceLine(true, ln); ok {
+							b.SkipOld(line)
+						}
+					}
+				} else {
+					if lastOld > 0 {
+						b.ResetOld()
+					}
+					if paged && l.Old > 1 {
+						b.SeedMidFile(oldFirst, "", l.Old, 0)
+					}
+				}
+			}
+			b.Old(text, l.Old)
+			if l.Old > lastOld {
+				lastOld = l.Old
+			}
+		case diff.Context:
+			oldGap := l.Old - lastOld - 1
+			newGap := l.New - lastNew - 1
+			if oldGap > 0 || newGap > 0 {
+				if paged && oldGap <= maxSyntaxGap && newGap <= maxSyntaxGap {
+					if oldGap == newGap && oldGap > 0 {
+						for ln := lastOld + 1; ln < l.Old; ln++ {
+							if line, ok := src.file.SourceLine(true, ln); ok {
+								b.SkipContext(line)
+							}
+						}
+					} else {
+						for ln := lastOld + 1; ln < l.Old; ln++ {
+							if line, ok := src.file.SourceLine(true, ln); ok {
+								b.SkipOld(line)
+							}
+						}
+						for ln := lastNew + 1; ln < l.New; ln++ {
+							if line, ok := src.file.SourceLine(false, ln); ok {
+								b.SkipNew(line)
+							}
+						}
+					}
+				} else {
+					if oldGap > 0 && lastOld > 0 {
+						b.ResetOld()
+					}
+					if newGap > 0 && lastNew > 0 {
+						b.ResetNew()
+					}
+					if paged {
+						seedOld, seedNew := 0, 0
+						if oldGap > 0 && l.Old > 1 {
+							seedOld = l.Old
+						}
+						if newGap > 0 && l.New > 1 {
+							seedNew = l.New
+						}
+						if seedOld > 1 || seedNew > 1 {
+							b.SeedMidFile(oldFirst, newFirst, seedOld, seedNew)
+						}
+					}
+				}
+			}
+			b.Context(text, l.Old, l.New)
+			if l.Old > lastOld {
+				lastOld = l.Old
+			}
+			if l.New > lastNew {
+				lastNew = l.New
+			}
+		}
+	}
+	oldCursor, newCursor := b.Cursors()
+	if oldCursor.Degraded() || newCursor.Degraded() {
+		return nil
+	}
 	idx := b.Build()
-	if idx.Bytes() > maxSyntaxBytes {
+	if idx.Bytes() > maxBytes {
 		return nil
 	}
 	return idx
