@@ -310,7 +310,7 @@ func printDiff(c *cobra.Command, src git.Source, cfg config.Config, color, exitC
 		return describe(err, src)
 	}
 
-	if text := output.Patch(d.Files, color); text != "" {
+	if text := output.PatchWithOptions(d.Files, output.PatchOptions{Color: color, Syntax: color && cfg.Syntax}); text != "" {
 		if _, err := io.WriteString(c.OutOrStdout(), text); err != nil {
 			return err
 		}

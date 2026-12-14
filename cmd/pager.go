@@ -57,7 +57,11 @@ twig is safe behind git.`,
 			case d.Combined():
 				// One column per parent has no plain patch form to paint.
 			case color:
-				_, err = io.WriteString(out, output.Patch(d.Files, true))
+				cfg, _, err := o.loadConfig(c)
+				if err != nil {
+					return err
+				}
+				_, err = io.WriteString(out, output.PatchWithOptions(d.Files, output.PatchOptions{Color: true, Syntax: cfg.Syntax}))
 				return err
 			}
 			_, err = out.Write(in)
