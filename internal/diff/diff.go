@@ -117,6 +117,12 @@ type File struct {
 	// OldMode and NewMode are the octal modes a patch states.
 	OldMode string
 	NewMode string
+	// OldFirstLine and NewFirstLine hold line 1 of the old and new files
+	// (without line terminator) when generated from full source, so resident
+	// diffs whose first hunk starts past line 1 still know line 1 for shebang
+	// and opening-marker detection.
+	OldFirstLine string
+	NewFirstLine string
 	// Lines is the flat list of rendered lines (hunk headers included). A
 	// paged file leaves it empty and rebuilds pages on demand from page.
 	Lines []Line
@@ -214,6 +220,23 @@ func (f *File) NLines() int {
 
 // Paged reports whether the lines are generated on demand instead of stored.
 func (f *File) Paged() bool { return f.page != nil }
+
+// SourceLine returns the 1-based source line from the old or new side of a
+// paged diff without its line terminator, or false when the raw source is not
+// kept (resident diffs and parsed patches).
+func (f *File) SourceLine(oldSide bool, line int) (string, bool) {
+	if f == nil || f.page == nil || line <= 0 {
+		return "", false
+	}
+	t := f.page.new
+	if oldSide {
+		t = f.page.old
+	}
+	if line > t.n() {
+		return "", false
+	}
+	return t.line(line - 1), true
+}
 
 // LineAt returns rendered line i.
 func (f *File) LineAt(i int) (Line, bool) {
