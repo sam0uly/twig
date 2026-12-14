@@ -24,10 +24,11 @@ import (
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 
+	"samouly.fun/twig/crayon"
+	crayondiff "samouly.fun/twig/crayon/diff"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/notes"
 	"samouly.fun/twig/internal/stage"
-	"samouly.fun/twig/internal/syntax"
 	"samouly.fun/twig/internal/ui/styles"
 )
 
@@ -208,7 +209,7 @@ type Model struct {
 
 	// syn is the token index of each drawn file, built on first paint; syntaxOn gates
 	// the feature so the off path is the plain renderer.
-	syn      map[rowSource]*syntax.Index
+	syn      map[rowSource]*crayondiff.Index
 	syntaxOn bool
 
 	split bool
@@ -252,7 +253,7 @@ func New(smooth bool, st styles.Styles) Model {
 		styles:          st,
 		gut:             gut,
 		cache:           &rowCache{rows: make(map[int]string), wrapped: make(map[int][]wrapPiece)},
-		syn:             make(map[rowSource]*syntax.Index),
+		syn:             make(map[rowSource]*crayondiff.Index),
 		syntaxOn:        true,
 		smooth:          smooth,
 		spring:          harmonica.NewSpring(frameInterval.Seconds(), baseSpringFreq, 1.0),
@@ -2792,7 +2793,7 @@ func (m Model) padSyntaxSpaces(kind, spaces int) string {
 	if spaces <= 0 {
 		return ""
 	}
-	return m.styles.Syntax(kind, syntax.Plain).Render(strings.Repeat(" ", spaces))
+	return m.styles.Syntax(kind, crayon.Plain).Render(strings.Repeat(" ", spaces))
 }
 
 // padChangeLine is the Unicode/muted counterpart to the ASCII fast path in
@@ -2879,7 +2880,7 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		// knows added, deleted and unchanged rows, so a hunk header or the
 		// no-newline marker would otherwise lose its band to a context style.
 		st := base
-		if class != syntax.Plain {
+		if class != crayon.Plain {
 			st = m.styles.Syntax(kind, class)
 		}
 		if containsSpan(words, mid) {
@@ -2916,12 +2917,12 @@ func syntaxKind(k diff.LineKind) int {
 
 // tokenBounds merges the edges of a line's tokens into a sorted boundary set.
 // Token offsets are source offsets, so they move past the diff sign.
-func tokenBounds(set []int, toks []uint32, n int) []int {
+func tokenBounds(set []int, toks []crayon.Token, n int) []int {
 	if len(toks) == 0 {
 		return set
 	}
 	for _, w := range toks {
-		start, end, _ := syntax.UnpackToken(w)
+		start, end, _ := w.Unpack()
 		set = append(set, clampIndex(int(start)+1, n), clampIndex(int(end)+1, n))
 	}
 	slices.Sort(set)
@@ -2933,17 +2934,17 @@ func clampIndex(v, n int) int { return min(max(v, 0), n) }
 
 // tokenClass is the class covering pos, or Plain where no token does. Tokens
 // arrive in order, so the scan stops at the first one that starts after pos.
-func tokenClass(toks []uint32, pos int) syntax.Class {
+func tokenClass(toks []crayon.Token, pos int) crayon.Class {
 	for _, w := range toks {
-		start, end, class := syntax.UnpackToken(w)
+		start, end, class := w.Unpack()
 		if pos < int(start)+1 {
-			return syntax.Plain
+			return crayon.Plain
 		}
 		if pos < int(end)+1 {
 			return class
 		}
 	}
-	return syntax.Plain
+	return crayon.Plain
 }
 
 // fileAtRow returns the file behind a document row, which decides the language.
@@ -3083,7 +3084,7 @@ const syntaxMaxLine = 400
 
 // tokens returns the token run of a diff line, or nil when the file is not
 // indexed and the line is painted with the diff wash alone.
-func (m Model) tokens(row int, l diff.Line) []uint32 {
+func (m Model) tokens(row int, l diff.Line) []crayon.Token {
 	if !m.syntaxOn || len(l.Text) > syntaxMaxLine {
 		return nil
 	}
@@ -3118,7 +3119,7 @@ func (m *Model) pruneSyntax() {
 // A diff laid out as a virtual document is never indexed: its rows are generated
 // on demand, and tokenising millions of them whole would cost more than the diff
 // did.
-func (m Model) indexFor(src rowSource) *syntax.Index {
+func (m Model) indexFor(src rowSource) *crayondiff.Index {
 	if !m.syntaxOn || src.file == nil || src.file.NLines() > hugeFileLines {
 		return nil
 	}
@@ -3163,12 +3164,12 @@ const (
 
 // buildIndex tokenises every row of a diff once, keeping the state of each side
 // so a comment or a string opened inside a hunk still colours what follows.
-func buildIndex(src rowSource) *syntax.Index {
-	lang := syntax.Detect(src.path, "")
+func buildIndex(src rowSource) *crayondiff.Index {
+	lang := crayon.Detect(src.path, "")
 	if lang == nil {
 		return nil
 	}
-	b := syntax.NewBuilder(lang)
+	b := crayondiff.NewBuilder(lang)
 	for i := src.from; i < src.to && i < src.file.NLines(); i++ {
 		l, ok := src.file.LineAt(i)
 		if !ok || len(l.Text) < 2 {
@@ -3184,7 +3185,7 @@ func buildIndex(src rowSource) *syntax.Index {
 			b.Context(text, l.Old, l.New)
 		}
 	}
-	idx := b.Index()
+	idx := b.Build()
 	if idx.Bytes() > maxSyntaxBytes {
 		return nil
 	}
