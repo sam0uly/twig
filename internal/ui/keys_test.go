@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/git"
 	"samouly.fun/twig/internal/ui/components/filelist"
@@ -69,7 +70,7 @@ func TestFocusCyclesAndMutesTheDiff(t *testing.T) {
 	m.focus = focusMain
 	m.syncStaging()
 	full := m.mainPane()
-	activeAdd := m.styles.DiffAdd().Render("+b")
+	activeAdd := m.styles.DiffAddSign().Render("+") + m.styles.Syntax(styles.SyntaxAdd, crayon.Plain).Render("b")
 	if !strings.Contains(full, activeAdd) {
 		t.Fatalf("focused diff does not show active colors:\n%s", full)
 	}
