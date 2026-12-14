@@ -22,11 +22,11 @@ import (
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 
+	"samouly.fun/twig/crayon"
+	crayondiff "samouly.fun/twig/crayon/diff"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/notes"
 	"samouly.fun/twig/internal/stage"
-	"samouly.fun/twig/crayon"
-	crayondiff "samouly.fun/twig/crayon/diff"
 	"samouly.fun/twig/internal/ui/styles"
 )
 
@@ -2270,12 +2270,28 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 		return base, base.Render(l.Text)
 	}
 
+	kind := syntaxKind(l.Kind)
+	isDiffRow := l.Kind == diff.Addition || l.Kind == diff.Deletion || l.Kind == diff.Context
+
 	toks := m.tokens(row, l)
 	spans := m.spansFor(flatIdx)
 	words := l.WordRanges()
 	selectionStart, selectionEnd, hasSelection := m.selectionSpan(row, side)
 	if len(toks) == 0 && len(words) == 0 && len(spans) == 0 && !hasSelection {
-		return base, m.signPrefix(l, base)
+		if isDiffRow {
+			var b strings.Builder
+			b.Grow(len(l.Text) + 48)
+			if isDiffChange(l.Kind) && len(l.Text) >= 1 {
+				m.styles.WriteDiffSign(&b, kind, l.Text[:1])
+				if len(l.Text) > 1 {
+					m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text[1:])
+				}
+			} else {
+				m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text)
+			}
+			return base, b.String()
+		}
+		return base, base.Render(l.Text)
 	}
 
 	var selected [2]int
@@ -2288,56 +2304,64 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 		}
 	}
 
-	kind := syntaxKind(l.Kind)
+	allSpans := spans
 	if hasSelection {
-		spans = append(spans, Match{Start: selectionStart, End: selectionEnd})
+		allSpans = append(allSpans, Match{Start: selectionStart, End: selectionEnd})
 	}
-	bounds := tokenBounds(boundarySet(0, len(l.Text), words, spans), toks, len(l.Text))
+	var boundBuf [64]int
+	bounds := tokenBounds(boundarySetInto(boundBuf[:0], 0, len(l.Text), words, allSpans), toks, len(l.Text))
 
 	var b strings.Builder
+	b.Grow(len(l.Text) + len(bounds)*36 + 32)
+	tokIdx := 0
 	for i := 0; i+1 < len(bounds); i++ {
 		a, z := bounds[i], bounds[i+1]
 		if a == z {
 			continue
 		}
 		mid := (a + z) / 2
-		class := tokenClass(toks, mid)
-		// Text no token owns keeps the line's own wash. The syntax table only
-		// knows added, deleted and unchanged rows, so a hunk header or the
-		// no-newline marker would otherwise lose its band to a context style.
-		st := base
-		if class != crayon.Plain {
-			st = m.styles.Syntax(kind, class)
-		}
-		if containsSpan(words, mid) {
-			st = m.styles.SyntaxWord(kind, class)
-		}
-		if containsMatch(spans, mid) {
-			st = m.styles.SearchHi()
-		}
-		if hasSelection && mid >= selectionStart && mid < selectionEnd {
-			st = m.styles.Selection()
-		}
-		if hasSel && posInSpan(selected, mid) {
-			st = m.styles.SearchHiSel()
-		}
-		if a == 0 && z >= 1 && class == crayon.Plain &&
-			!containsSpan(words, 0) && !containsMatch(spans, 0) &&
-			!(hasSelection && 0 >= selectionStart && 0 < selectionEnd) &&
-			(l.Kind == diff.Addition || l.Kind == diff.Deletion) {
-			sign := m.styles.DiffAddSign()
-			if l.Kind == diff.Deletion {
-				sign = m.styles.DiffDelSign()
+		class := crayon.Plain
+		for tokIdx < len(toks) {
+			ts, te, tc := toks[tokIdx].Unpack()
+			if int(te)+1 <= mid {
+				tokIdx++
+				continue
 			}
-			b.WriteString(sign.Render(l.Text[0:1]))
-			if z > 1 {
-				b.WriteString(st.Render(l.Text[1:z]))
+			if int(ts)+1 <= mid {
+				class = tc
 			}
-			continue
+			break
 		}
-		b.WriteString(st.Render(l.Text[a:z]))
+		seg := l.Text[a:z]
+		switch {
+		case hasSel && posInSpan(selected, mid):
+			m.styles.WriteHighlight(&b, 1, seg)
+		case hasSelection && mid >= selectionStart && mid < selectionEnd:
+			m.styles.WriteHighlight(&b, 2, seg)
+		case containsMatch(spans, mid):
+			m.styles.WriteHighlight(&b, 0, seg)
+		case containsSpan(words, mid):
+			m.styles.WriteSyntax(&b, kind, class, true, seg)
+		case class != crayon.Plain || isDiffRow:
+			if a == 0 && z >= 1 && class == crayon.Plain && isDiffChange(l.Kind) {
+				m.styles.WriteDiffSign(&b, kind, l.Text[0:1])
+				if z > 1 {
+					m.styles.WriteSyntax(&b, kind, class, false, l.Text[1:z])
+				}
+			} else {
+				m.styles.WriteSyntax(&b, kind, class, false, seg)
+			}
+		default:
+			// Text no token owns on a hunk header or no-newline marker keeps
+			// its own band style instead of taking the context wash.
+			b.WriteString(base.Render(seg))
+		}
 	}
 	return base, b.String()
+}
+
+func isDiffChange(kind diff.LineKind) bool {
+	return kind == diff.Addition || kind == diff.Deletion
 }
 
 // syntaxKind maps a line kind to the row kind the token styles are indexed by.
@@ -2350,21 +2374,6 @@ func syntaxKind(k diff.LineKind) int {
 	default:
 		return styles.SyntaxContext
 	}
-}
-
-// signPrefix renders the +/- marker in the diff ramp color and the rest of
-// the line in base so code text stays neutral while markers remain tinted.
-func (m Model) signPrefix(l diff.Line, base lipgloss.Style) string {
-	var sign lipgloss.Style
-	switch l.Kind {
-	case diff.Addition:
-		sign = m.styles.DiffAddSign()
-	case diff.Deletion:
-		sign = m.styles.DiffDelSign()
-	default:
-		return base.Render(l.Text)
-	}
-	return sign.Render(l.Text[:1]) + base.Render(l.Text[1:])
 }
 
 // tokenBounds merges the edges of a line's tokens into a sorted boundary set.
@@ -2383,21 +2392,6 @@ func tokenBounds(set []int, toks []crayon.Token, n int) []int {
 
 // clampIndex keeps a boundary inside a line of n bytes.
 func clampIndex(v, n int) int { return min(max(v, 0), n) }
-
-// tokenClass is the class covering pos, or Plain where no token does. Tokens
-// arrive in order, so the scan stops at the first one that starts after pos.
-func tokenClass(toks []crayon.Token, pos int) crayon.Class {
-	for _, w := range toks {
-		start, end, class := w.Unpack()
-		if pos < int(start)+1 {
-			return crayon.Plain
-		}
-		if pos < int(end)+1 {
-			return class
-		}
-	}
-	return crayon.Plain
-}
 
 // fileAtRow returns the file behind a document row, which decides the language.
 // Only the all-changes view and a commit hold several files in one document.
@@ -2759,7 +2753,11 @@ func containsMatch(spans []Match, pos int) bool {
 // than this line (a stale index, an offset bug) must never produce an
 // out-of-range slice, only a slightly wrong highlight.
 func boundarySet(lo, hi int, words []diff.Span, matches []Match) []int {
-	set := []int{lo, hi}
+	return boundarySetInto(nil, lo, hi, words, matches)
+}
+
+func boundarySetInto(set []int, lo, hi int, words []diff.Span, matches []Match) []int {
+	set = append(set, lo, hi)
 	clamp := func(v int) int { return min(max(v, lo), hi) }
 	for _, s := range words {
 		set = append(set, clamp(s[0]), clamp(s[1]))
@@ -2768,8 +2766,7 @@ func boundarySet(lo, hi int, words []diff.Span, matches []Match) []int {
 		set = append(set, clamp(s.Start), clamp(s.End))
 	}
 	slices.Sort(set)
-	set = slices.Compact(set)
-	return set
+	return slices.Compact(set)
 }
 
 // hasFileHeader reports whether the file header row is part of the layout.
