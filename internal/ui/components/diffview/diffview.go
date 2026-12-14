@@ -2583,7 +2583,7 @@ func (m Model) paintRow(i int) string {
 			var b strings.Builder
 			b.Grow(len(line) + pad + 48)
 			b.WriteString(line)
-			b.WriteString(m.padSyntaxSpaces(syntaxKind(r.line.Kind), pad))
+			m.styles.WritePad(&b, syntaxKind(r.line.Kind), pad)
 			return b.String()
 		}
 		line += strings.Repeat(" ", pad)
@@ -2789,21 +2789,12 @@ func changeCodePad(textWidth, codeWidth int, wrap bool) int {
 
 // padChangeLine is the Unicode/muted counterpart to the ASCII fast path in
 // styledTextSidePad. It is also what paints wholly empty changed rows.
-func (m Model) padSyntaxSpaces(kind, spaces int) string {
-	if spaces <= 0 {
-		return ""
-	}
-	return m.styles.Syntax(kind, crayon.Plain).Render(strings.Repeat(" ", spaces))
-}
-
-// padChangeLine is the Unicode/muted counterpart to the ASCII fast path in
-// styledTextSidePad. It is also what paints wholly empty changed rows.
 func (m Model) padChangeLine(out string, kind diff.LineKind, foldW int) string {
 	pad := changeCodePad(lipgloss.Width(out), m.changeCodeWidth(foldW), m.wrapMode())
 	if pad <= 0 {
 		return out
 	}
-	return out + m.padSyntaxSpaces(syntaxKind(kind), pad)
+	return out + m.styles.PadSyntax(syntaxKind(kind), pad)
 }
 
 // asciiDisplayWidth returns the display column width of s when every byte is
@@ -2834,6 +2825,7 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 	}
 
 	kind := syntaxKind(l.Kind)
+	isDiffRow := l.Kind == diff.Addition || l.Kind == diff.Deletion || l.Kind == diff.Context
 	pad, canPad := 0, false
 	if padTarget > 0 && isDiffChange(l.Kind) {
 		if w, ok := asciiDisplayWidth(l.Text); ok {
@@ -2847,11 +2839,23 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 	words := l.WordRanges()
 	selectionStart, selectionEnd, hasSelection := m.selectionSpan(row, side)
 	if len(toks) == 0 && len(words) == 0 && len(spans) == 0 && !hasSelection {
-		out := m.signPrefix(l, base)
-		if canPad && pad > 0 {
-			return base, out + m.padSyntaxSpaces(kind, pad), true
+		if isDiffRow {
+			var b strings.Builder
+			b.Grow(len(l.Text) + pad + 48)
+			if isDiffChange(l.Kind) && len(l.Text) >= 1 {
+				m.styles.WriteDiffSign(&b, kind, l.Text[:1])
+				if len(l.Text) > 1 {
+					m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text[1:])
+				}
+			} else {
+				m.styles.WriteSyntax(&b, kind, crayon.Plain, false, l.Text)
+			}
+			if canPad && pad > 0 {
+				m.styles.WritePad(&b, kind, pad)
+			}
+			return base, b.String(), canPad
 		}
-		return base, out, canPad
+		return base, base.Render(l.Text), false
 	}
 
 	var selected [2]int
@@ -2864,56 +2868,61 @@ func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget 
 		}
 	}
 
+	allSpans := spans
 	if hasSelection {
-		spans = append(spans, Match{Start: selectionStart, End: selectionEnd})
+		allSpans = append(allSpans, Match{Start: selectionStart, End: selectionEnd})
 	}
-	bounds := tokenBounds(boundarySet(0, len(l.Text), words, spans), toks, len(l.Text))
+	var boundBuf [64]int
+	bounds := tokenBounds(boundarySetInto(boundBuf[:0], 0, len(l.Text), words, allSpans), toks, len(l.Text))
 
 	var b strings.Builder
+	b.Grow(len(l.Text) + len(bounds)*36 + 32)
+	tokIdx := 0
 	for i := 0; i+1 < len(bounds); i++ {
 		a, z := bounds[i], bounds[i+1]
 		if a == z {
 			continue
 		}
 		mid := (a + z) / 2
-		class := tokenClass(toks, mid)
-		// Text no token owns keeps the line's own wash. The syntax table only
-		// knows added, deleted and unchanged rows, so a hunk header or the
-		// no-newline marker would otherwise lose its band to a context style.
-		st := base
-		if class != crayon.Plain {
-			st = m.styles.Syntax(kind, class)
-		}
-		if containsSpan(words, mid) {
-			st = m.styles.SyntaxWord(kind, class)
-		}
-		if containsMatch(spans, mid) {
-			st = m.styles.SearchHi()
-		}
-		if hasSelection && mid >= selectionStart && mid < selectionEnd {
-			st = m.styles.Selection()
-		}
-		if hasSel && posInSpan(selected, mid) {
-			st = m.styles.SearchHiSel()
-		}
-		if a == 0 && z >= 1 && class == crayon.Plain &&
-			!containsSpan(words, 0) && !containsMatch(spans, 0) &&
-			!(hasSelection && 0 >= selectionStart && 0 < selectionEnd) &&
-			(l.Kind == diff.Addition || l.Kind == diff.Deletion) {
-			sign := m.styles.DiffAddSign()
-			if l.Kind == diff.Deletion {
-				sign = m.styles.DiffDelSign()
+		class := crayon.Plain
+		for tokIdx < len(toks) {
+			ts, te, tc := toks[tokIdx].Unpack()
+			if int(te)+1 <= mid {
+				tokIdx++
+				continue
 			}
-			b.WriteString(sign.Render(l.Text[0:1]))
-			if z > 1 {
-				b.WriteString(st.Render(l.Text[1:z]))
+			if int(ts)+1 <= mid {
+				class = tc
 			}
-			continue
+			break
 		}
-		b.WriteString(st.Render(l.Text[a:z]))
+		seg := l.Text[a:z]
+		switch {
+		case hasSel && posInSpan(selected, mid):
+			m.styles.WriteHighlight(&b, 1, seg)
+		case hasSelection && mid >= selectionStart && mid < selectionEnd:
+			m.styles.WriteHighlight(&b, 2, seg)
+		case containsMatch(spans, mid):
+			m.styles.WriteHighlight(&b, 0, seg)
+		case containsSpan(words, mid):
+			m.styles.WriteSyntax(&b, kind, class, true, seg)
+		case class != crayon.Plain || isDiffRow:
+			if a == 0 && z >= 1 && class == crayon.Plain && isDiffChange(l.Kind) {
+				m.styles.WriteDiffSign(&b, kind, l.Text[0:1])
+				if z > 1 {
+					m.styles.WriteSyntax(&b, kind, class, false, l.Text[1:z])
+				}
+			} else {
+				m.styles.WriteSyntax(&b, kind, class, false, seg)
+			}
+		default:
+			// Text no token owns on a hunk header or no-newline marker keeps
+			// its own band style instead of taking the context wash.
+			b.WriteString(base.Render(seg))
+		}
 	}
 	if canPad && pad > 0 {
-		b.WriteString(m.padSyntaxSpaces(kind, pad))
+		m.styles.WritePad(&b, kind, pad)
 	}
 	return base, b.String(), canPad
 }
@@ -2928,21 +2937,6 @@ func syntaxKind(k diff.LineKind) int {
 	default:
 		return styles.SyntaxContext
 	}
-}
-
-// signPrefix renders the +/- marker in the diff ramp color and the rest of
-// the line in base so code text stays neutral while markers remain tinted.
-func (m Model) signPrefix(l diff.Line, base lipgloss.Style) string {
-	var sign lipgloss.Style
-	switch l.Kind {
-	case diff.Addition:
-		sign = m.styles.DiffAddSign()
-	case diff.Deletion:
-		sign = m.styles.DiffDelSign()
-	default:
-		return base.Render(l.Text)
-	}
-	return sign.Render(l.Text[:1]) + base.Render(l.Text[1:])
 }
 
 // tokenBounds merges the edges of a line's tokens into a sorted boundary set.
@@ -2961,21 +2955,6 @@ func tokenBounds(set []int, toks []crayon.Token, n int) []int {
 
 // clampIndex keeps a boundary inside a line of n bytes.
 func clampIndex(v, n int) int { return min(max(v, 0), n) }
-
-// tokenClass is the class covering pos, or Plain where no token does. Tokens
-// arrive in order, so the scan stops at the first one that starts after pos.
-func tokenClass(toks []crayon.Token, pos int) crayon.Class {
-	for _, w := range toks {
-		start, end, class := w.Unpack()
-		if pos < int(start)+1 {
-			return crayon.Plain
-		}
-		if pos < int(end)+1 {
-			return class
-		}
-	}
-	return crayon.Plain
-}
 
 // fileAtRow returns the file behind a document row, which decides the language.
 // Only the all-changes view and a commit hold several files in one document.
@@ -3294,7 +3273,7 @@ func (m Model) renderSide(row int, l diff.Line, flatIdx int, present bool, colW 
 	if pad := colW - ansi.StringWidth(line); pad > 0 {
 		if hasBackground(base) {
 			if !m.muted() && (l.Kind == diff.Addition || l.Kind == diff.Deletion) {
-				line += m.padSyntaxSpaces(syntaxKind(l.Kind), pad)
+				line += m.styles.PadSyntax(syntaxKind(l.Kind), pad)
 			} else {
 				line += base.Render(strings.Repeat(" ", pad))
 			}
