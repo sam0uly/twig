@@ -1,0 +1,11 @@
+= AsciiDoc Guide
+// Single-line comment
+
+////
+Multi-line AsciiDoc block comment
+with *ignored* formatting.
+////
+
+== Quick Start
+
+Run `twig --patch` for *bold* and _italic_ notes with snake_case_ok.

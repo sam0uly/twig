@@ -1,0 +1,14 @@
+{{!-- Handlebars block comment with }} inside --}}
+{{! short comment }}
+<section class="users">
+  {{#each users as |user|}}
+    <article data-idx="{{@index}}">
+      <h2>{{{user.htmlTitle}}}</h2>
+      {{~#if user.active~}}
+        <span>{{this.name}}</span>
+      {{else}}
+        <span>inactive</span>
+      {{~/if~}}
+    </article>
+  {{/each}}
+</section>
