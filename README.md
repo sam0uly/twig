@@ -329,27 +329,32 @@ and [Monarch], the tokenizer vscode uses for the same reason. Colours follow the
 [Charm][Charm] - [charmtone colorscheme][tone].
 
 **It follows the file into other languages.** `<script>` and `<style>` take theirs
-from `lang`, `.php` islands are PHP inside HTML, a Markdown fence takes its tag,
-and the host takes the line back at the closer; heredocs and raw strings match a
-per-file terminator; nested comments carry a depth; a regex shares JSX's "an
-expression may start here" bit. Lines over 400 bytes stay plain.
+from `lang` or `type` (including JSON/importmaps), `.php` islands handle `<?php` and
+`<?=`, Svelte templates get their own expression and control-block rules, Markdown fences
+take their tag (with heredocs inside), and the host takes the line back at the closer;
+heredocs and raw strings match a per-file terminator; nested and secondary comments carry
+a depth; string interpolations highlight across lines; a regex shares JSX's "an expression
+may start here" bit. Lines over 2048 bytes stay plain, and files over 50 000 rows switch
+to windowed highlighting.
 
 <details>
-<summary>64 tables, and what a scanner cannot express</summary>
+<summary>100 tables, and what a scanner leaves plain</summary>
 
 Go, Rust, Python, JS/JSX, TS/TSX, C/C++, Objective-C, CUDA, D, Nim, Crystal, Zig,
-Java, C#, Kotlin, Swift, Scala, Dart, Ruby, PHP, Groovy, Elixir, Erlang, Haskell,
-Elm, OCaml, Clojure, F#, PureScript, Lisp, R, Julia, Perl, Raku, PowerShell, Lua,
-shell, Batch, Awk, Tcl, Vim script, Fortran, LaTeX, SQL, JSON, YAML, TOML, INI,
-HTML, Vue/Svelte, XML, CSS, Markdown, GraphQL, protobuf, HCL, Nix, Solidity,
-Nginx, Verilog and assembly. Anything else keeps the plain wash, and adding one
-is a table entry and a fixture, about 2 KB with no start-up cost.
+Gleam, Odin, Mojo, Luau, GDScript, Java, C#, Kotlin, Swift, Scala, Dart, Ruby, PHP,
+Groovy, Elixir, EEx/HEEx, Erlang, Haskell, Elm, OCaml, Clojure, F#, PureScript, Lisp,
+R, Julia, Perl, Raku, PowerShell, Nushell, Lua, shell, Dockerfile, Makefile, CMake,
+Batch, Awk, Tcl, Vim script, Fortran, Pascal, Visual Basic, LaTeX, Typst, reStructuredText,
+AsciiDoc, Mermaid, Diff/Patch, SQL, JSON, YAML, TOML, INI, KDL, CUE, Rego, Jsonnet,
+Prisma, Thrift, HTML, Vue, Svelte, Astro, Jinja2/Twig/Nunjucks, Handlebars/Mustache,
+ERB, EJS, Liquid, XML, CSS, Markdown, GraphQL, protobuf, HCL, Nix, Solidity, Nginx,
+GLSL, WGSL, HLSL, Verilog, VHDL, WebAssembly Text (WAT), LLVM IR, and assembly.
+Anything else keeps the plain wash, and adding one is a table entry and a fixture,
+with lazy pointer-backed preparation and zero start-up cost.
 
-A scanner cannot do: D's `/+ +/`, LaTeX `\commands`, Objective-C's `@interface`
-prefix, YAML's `|` block scalars, Lua's levelled `--[==[` comments, Svelte's
-`{#if}` blocks, JSX nested inside a `{expression}`, a single-line `<?php … ?>`.
-Each degrades to plain text rather than wrong colour, and a hunk that starts
-inside a block paints plain until a closer appears.
+Deliberate non-goals: Crystal `%w(...)` / Ruby `%q[...]` arbitrary-delimiter percent
+literals, and cross-file type-checked symbol resolution. Each degrades to plain text
+rather than wrong colour.
 
 </details>
 
