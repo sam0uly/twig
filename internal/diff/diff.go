@@ -138,6 +138,10 @@ type File struct {
 	// row is written in. A single file's diff has none.
 	Segments []Segment
 
+	// parents is the number of parent sign columns for combined merge diffs
+	// (Unmerged); zero means standard 1-column unified diff.
+	parents int
+
 	// page holds a diff too large to keep as rendered lines.
 	page *plan
 }
@@ -219,6 +223,15 @@ func (f *File) NLines() int {
 
 // Paged reports whether the lines are generated on demand instead of stored.
 func (f *File) Paged() bool { return f.page != nil }
+
+// SignCols returns the width in bytes of the diff sign prefix on each line
+// (1 for normal unified diffs, 2+ for combined merge diffs).
+func (f *File) SignCols() int {
+	if f != nil && f.parents > 1 {
+		return f.parents
+	}
+	return 1
+}
 
 // SourceLine returns the 1-based source line from the old or new side of a
 // paged diff without its line terminator, or false when the raw source is not
@@ -651,6 +664,9 @@ func combinedParents(header string) int {
 // parseCombinedBody reads a combined hunk: one column per parent, kept in the
 // text.
 func parseCombinedBody(sc *scanner, f *File, h *Hunk, parents int) {
+	if parents > f.parents {
+		f.parents = parents
+	}
 	num := combinedNewStart(h.Header)
 	for sc.next() {
 		line := strings.TrimSuffix(sc.line(), "\r")
