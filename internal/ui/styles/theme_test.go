@@ -78,8 +78,8 @@ func TestSyntaxContrast(t *testing.T) {
 		plain      color.Color
 	}{
 		{name: "context", kind: SyntaxContext, background: tone.Pepper, plain: tone.Steep},
-		{name: "added", kind: SyntaxAdd, background: tone.Spinach, plain: tone.Julep},
-		{name: "deleted", kind: SyntaxDel, background: tone.Toast, plain: tone.Salmon},
+		{name: "added", kind: SyntaxAdd, background: tone.Spinach, plain: tone.Steep},
+		{name: "deleted", kind: SyntaxDel, background: tone.Toast, plain: tone.Steep},
 		{name: "added changed word", kind: SyntaxAdd, word: true, background: tone.Gator, plain: tone.Bok},
 		{name: "deleted changed word", kind: SyntaxDel, word: true, background: tone.Steak, plain: tone.Sash},
 	}
@@ -114,6 +114,12 @@ func TestSyntaxContrast(t *testing.T) {
 				t.Errorf("class %d on %s: %.6f:1 is below %.1f:1", class, background.name, got, floor)
 			}
 		}
+	}
+	if got := contrast(s.DiffAddSign().GetForeground(), tone.Spinach); got < 4.5 {
+		t.Errorf("DiffAddSign contrast %.6f:1 is below 4.5:1", got)
+	}
+	if got := contrast(s.DiffDelSign().GetForeground(), tone.Toast); got < 4.5 {
+		t.Errorf("DiffDelSign contrast %.6f:1 is below 4.5:1", got)
 	}
 }
 
@@ -180,6 +186,20 @@ func TestStylesHandleIsPointerSized(t *testing.T) {
 		want := s.Syntax(kind, crayon.Plain).Render(strings.Repeat(" ", 12))
 		if got != want {
 			t.Fatalf("PadSyntax(%d, 12) = %q, want %q", kind, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		kind int
+		sign string
+		want string
+	}{
+		{SyntaxAdd, "+", s.DiffAddSign().Render("+")},
+		{SyntaxDel, "-", s.DiffDelSign().Render("-")},
+	} {
+		var b strings.Builder
+		s.WriteDiffSign(&b, tc.kind, tc.sign)
+		if b.String() != tc.want {
+			t.Fatalf("WriteDiffSign(%d, %q) = %q, want %q", tc.kind, tc.sign, b.String(), tc.want)
 		}
 	}
 }

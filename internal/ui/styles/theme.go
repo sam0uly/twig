@@ -107,8 +107,10 @@ type theme struct {
 
 	diffAdd       lipgloss.Style
 	diffAddWord   lipgloss.Style
+	diffAddSign   lipgloss.Style
 	diffDel       lipgloss.Style
 	diffDelWord   lipgloss.Style
+	diffDelSign   lipgloss.Style
 	diffContext   lipgloss.Style
 	diffHunk      lipgloss.Style
 	diffNoNewline lipgloss.Style
@@ -160,6 +162,8 @@ type theme struct {
 	synWord         [3][crayon.ClassCount]lipgloss.Style
 	synANSI         [3][crayon.ClassCount]ansiPair
 	synWordANSI     [3][crayon.ClassCount]ansiPair
+	diffAddSignANSI ansiPair
+	diffDelSignANSI ansiPair
 	searchANSI      ansiPair
 	searchSelANS    ansiPair
 	selectANSI      ansiPair
@@ -235,12 +239,16 @@ func New() Styles {
 	s.noContentFg = tone.Iron
 
 	// Diff styles: Zed/VS Code-style washes on the CharmTone diff ramps.
-	s.diffAdd = lipgloss.NewStyle().Foreground(tone.Julep).Background(tone.Spinach)
+	// Added/deleted lines keep neutral foreground text so syntax highlighting
+	// stays clear; the +/- gutter markers keep the diff ramp foreground.
+	s.diffAdd = lipgloss.NewStyle().Foreground(fg).Background(tone.Spinach)
 	s.diffAddWord = lipgloss.NewStyle().
 		Bold(true).Foreground(tone.Bok).Background(tone.Gator)
-	s.diffDel = lipgloss.NewStyle().Foreground(tone.Salmon).Background(tone.Toast)
+	s.diffDel = lipgloss.NewStyle().Foreground(fg).Background(tone.Toast)
 	s.diffDelWord = lipgloss.NewStyle().
 		Bold(true).Foreground(tone.Sash).Background(tone.Steak)
+	s.diffAddSign = lipgloss.NewStyle().Foreground(tone.Julep).Background(tone.Spinach)
+	s.diffDelSign = lipgloss.NewStyle().Foreground(tone.Salmon).Background(tone.Toast)
 	s.diffContext = lipgloss.NewStyle().Foreground(fg)
 	s.diffHunk = lipgloss.NewStyle().Foreground(tone.Hazy).Background(tone.BBQ)
 	s.diffNoNewline = lipgloss.NewStyle().Foreground(tone.Oyster).Italic(true)
@@ -436,6 +444,8 @@ func (s *Styles) buildSyntax() {
 			s.synWordANSI[kind][class] = probeANSI(s.synWord[kind][class])
 		}
 	}
+	s.diffAddSignANSI = probeANSI(s.diffAddSign)
+	s.diffDelSignANSI = probeANSI(s.diffDelSign)
 	s.searchANSI = probeANSI(s.searchHi)
 	s.searchSelANS = probeANSI(s.searchHiSel)
 	s.selectANSI = probeANSI(s.selection)
@@ -578,11 +588,17 @@ func (s Styles) DiffAdd() lipgloss.Style { return s.diffAdd }
 // DiffAddWord returns the style for changed words in added lines.
 func (s Styles) DiffAddWord() lipgloss.Style { return s.diffAddWord }
 
+// DiffAddSign returns the style for the '+' marker on added lines.
+func (s Styles) DiffAddSign() lipgloss.Style { return s.diffAddSign }
+
 // DiffDel returns the style for deleted lines.
 func (s Styles) DiffDel() lipgloss.Style { return s.diffDel }
 
 // DiffDelWord returns the style for changed words in deleted lines.
 func (s Styles) DiffDelWord() lipgloss.Style { return s.diffDelWord }
+
+// DiffDelSign returns the style for the '-' marker on deleted lines.
+func (s Styles) DiffDelSign() lipgloss.Style { return s.diffDelSign }
 
 // DiffContext returns the style for context lines.
 func (s Styles) DiffContext() lipgloss.Style { return s.diffContext }
@@ -675,6 +691,19 @@ func (s Styles) WriteSyntax(b *strings.Builder, kind int, class crayon.Class, wo
 	writeANSISeg(b, s.synANSI[kind][class], text)
 }
 
+// WriteDiffSign writes a diff +/- sign prefix styled with the diff ramp
+// foreground for kind (SyntaxAdd / SyntaxDel), falling back to plain syntax
+// styling for other row kinds.
+func (s Styles) WriteDiffSign(b *strings.Builder, kind int, text string) {
+	switch kind {
+	case SyntaxAdd:
+		writeANSISeg(b, s.diffAddSignANSI, text)
+	case SyntaxDel:
+		writeANSISeg(b, s.diffDelSignANSI, text)
+	default:
+		writeANSISeg(b, s.synANSI[kind][crayon.Plain], text)
+	}
+}
 
 // WriteHighlight writes text styled for search match (0), selected search match
 // (1), or mouse selection (2) using precomputed SGR sequences.

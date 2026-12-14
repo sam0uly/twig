@@ -2275,7 +2275,7 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 	words := l.WordRanges()
 	selectionStart, selectionEnd, hasSelection := m.selectionSpan(row, side)
 	if len(toks) == 0 && len(words) == 0 && len(spans) == 0 && !hasSelection {
-		return base, base.Render(l.Text)
+		return base, m.signPrefix(l, base)
 	}
 
 	var selected [2]int
@@ -2321,6 +2321,20 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 		if hasSel && posInSpan(selected, mid) {
 			st = m.styles.SearchHiSel()
 		}
+		if a == 0 && z >= 1 && class == crayon.Plain &&
+			!containsSpan(words, 0) && !containsMatch(spans, 0) &&
+			!(hasSelection && 0 >= selectionStart && 0 < selectionEnd) &&
+			(l.Kind == diff.Addition || l.Kind == diff.Deletion) {
+			sign := m.styles.DiffAddSign()
+			if l.Kind == diff.Deletion {
+				sign = m.styles.DiffDelSign()
+			}
+			b.WriteString(sign.Render(l.Text[0:1]))
+			if z > 1 {
+				b.WriteString(st.Render(l.Text[1:z]))
+			}
+			continue
+		}
 		b.WriteString(st.Render(l.Text[a:z]))
 	}
 	return base, b.String()
@@ -2336,6 +2350,21 @@ func syntaxKind(k diff.LineKind) int {
 	default:
 		return styles.SyntaxContext
 	}
+}
+
+// signPrefix renders the +/- marker in the diff ramp color and the rest of
+// the line in base so code text stays neutral while markers remain tinted.
+func (m Model) signPrefix(l diff.Line, base lipgloss.Style) string {
+	var sign lipgloss.Style
+	switch l.Kind {
+	case diff.Addition:
+		sign = m.styles.DiffAddSign()
+	case diff.Deletion:
+		sign = m.styles.DiffDelSign()
+	default:
+		return base.Render(l.Text)
+	}
+	return sign.Render(l.Text[:1]) + base.Render(l.Text[1:])
 }
 
 // tokenBounds merges the edges of a line's tokens into a sorted boundary set.
