@@ -47,7 +47,14 @@ func TestPagedFileSplitParity(t *testing.T) {
 		virt.JumpTo(off)
 		flat.JumpTo(off)
 		if a, b := virt.View(), flat.View(); a != b {
-			t.Fatalf("split view at %d differs:\nvirtual:\n%s\nflat:\n%s", off, a, b)
+			i := 0
+			for i < len(a) && i < len(b) && a[i] == b[i] {
+				i++
+			}
+			from := max(0, i-80)
+			toA := min(len(a), i+80)
+			toB := min(len(b), i+80)
+			t.Fatalf("split view at %d differs at byte %d (widths %d/%d, budgets %d/%d, doc %d, widest %d, pre %d, blocks %v): virtual %q, flat %q", off, i, virt.contentWidth, flat.contentWidth, virt.rowBudget(), flat.rowBudget(), virt.doc.width(virt.vpWidth(), true, virt.showLineNumbers), virt.doc.widest, virt.doc.preW, []int{virt.doc.blocks[0].widest, virt.doc.blocks[1].widest}, a[from:toA], b[from:toB])
 		}
 	}
 }

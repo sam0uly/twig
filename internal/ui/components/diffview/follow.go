@@ -49,7 +49,7 @@ func (m *Model) rowOfChange(path string, line diff.Line) (int, bool) {
 			return 0, false
 		}
 	}
-	f := m.doc.blockFile(block)
+	f := m.doc.materialiseFile(block)
 	if f == nil {
 		return 0, false
 	}
@@ -74,7 +74,7 @@ func (m *Model) rowOfChange(path string, line diff.Line) (int, bool) {
 func (m Model) blockOf(path string) (int, bool) {
 	n := m.doc.nblocks()
 	for i := 0; i < n; i++ {
-		if f := m.doc.fileAt(i); f != nil && f.Path() == path {
+		if m.doc.pathAt(i) == path {
 			return i, true
 		}
 	}
@@ -127,7 +127,7 @@ func (m *Model) followRow(row int) bool {
 		return false
 	}
 	top := max(0, min(row-m.vpHeight()/3, max(0, m.maxScroll())))
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		// The viewport counts wrapped display lines, so a row is not a line.
 		top = max(0, m.displayLineOf(row)-max(1, m.vp.Height())/3)
 	}
@@ -152,46 +152,75 @@ func (m *Model) followRow(row int) bool {
 
 // displayLine is where a row starts in the viewport's coordinates under soft wrap.
 func (m Model) displayLine(row int) int {
-	if !m.vp.SoftWrap {
+	if !m.wrapMode() || row < 0 {
 		return row
 	}
-	width := max(1, m.vp.Width())
-	lines := 0
-	for i := 0; i < row && i < len(m.rendered); i++ {
-		lines += max(1, (ansi.StringWidth(m.rendered[i])+width-1)/width)
+	if row < len(m.wrapPrefix) {
+		return m.wrapPrefix[row]
 	}
-	return lines
+	return m.scrollRows()
 }
 
-// wrapWithBar paints the staging gutter over the wrapped window: the viewport wraps
-// and scrolls in display lines, so the bar cannot live in the row cache.
+// wrapWithBar paints the staging gutter over the wrapped window: display rows wrap
+// and scroll independently of logical rows, so the bar cannot live in the row cache.
 func (m Model) wrapWithBar() string {
-	lines := strings.Split(m.vp.View(), "\n")
+	var lines []string
+	if m.wrapMode() {
+		lines = m.wrappedViewLines()
+	} else {
+		lines = strings.Split(m.vp.View(), "\n")
+	}
 	gutter := m.barWidth()
-	cursorLine := -1
-	if m.HasCursor() {
-		cursorLine = m.displayLineOf(m.cursor) - m.vp.YOffset()
-	}
-	readLine := -1
-	if row := m.readBarRow(); row >= 0 {
-		readLine = max(0, m.displayLineOf(row)-m.vp.YOffset())
-	}
 	for i := range lines {
 		bar := strings.Repeat(" ", gutter)
-		switch i {
-		case cursorLine:
-			bar = m.barAt(m.cursor)
-		case readLine:
-			bar = m.styles.CursorBar().Render("┃")
+		if m.wrapMode() {
+			display := m.vp.YOffset() + i
+			row := sort.SearchInts(m.wrapPrefix, display+1) - 1
+			if row >= 0 && row < m.nrows() {
+				bar = m.barAt(row)
+			}
+		} else {
+			cursorLine := -1
+			if m.HasCursor() {
+				cursorLine = m.cursor - m.vp.YOffset()
+			}
+			readLine := -1
+			if row := m.readBarRow(); row >= 0 {
+				readLine = max(0, row-m.vp.YOffset())
+			}
+			switch i {
+			case cursorLine:
+				bar = m.barAt(m.cursor)
+			case readLine:
+				bar = m.styles.CursorBar().Render("┃")
+			}
 		}
 		lines[i] = bar + lines[i]
+	}
+	if !m.bars() {
+		return strings.Join(lines, "\n")
+	}
+
+	w := gutter + m.vp.Width()
+	thumbStart, thumbLen := m.vbar(len(lines))
+	vThumb := m.styles.ScrollThumb("┃")
+	vTrack := m.styles.ScrollTrack("│")
+	for i := range lines {
+		if pad := w - ansi.StringWidth(lines[i]); pad > 0 {
+			lines[i] += strings.Repeat(" ", pad)
+		}
+		if i >= thumbStart && i < thumbStart+thumbLen {
+			lines[i] += vThumb
+		} else {
+			lines[i] += vTrack
+		}
 	}
 	return strings.Join(lines, "\n")
 }
 
 // displayLineOf is displayLine with the prefix table, for the paint path.
 func (m Model) displayLineOf(row int) int {
-	if !m.vp.SoftWrap || row < 0 {
+	if !m.wrapMode() || row < 0 {
 		return row
 	}
 	if row < len(m.wrapPrefix) {
@@ -267,13 +296,20 @@ func (m *Model) SyncContent() {
 	m.pushContent()
 }
 
-// ensureContent brings the viewport's line count up when an append left it behind.
+// ensureContent makes the viewport's line count exact, which pushContent lets
+// lag while a document streams.
 func (m *Model) ensureContent() {
-	if len(m.blank) == 0 || len(m.blank) >= m.nrows() {
+	if len(m.blank) >= m.scrollRows() {
 		return
 	}
-	m.blank = m.blank[:0]
 	m.pushContent()
+	m.setViewportLines(m.scrollRows())
+}
+
+// contentTrails reports whether the viewport's known line count is behind the
+// document, which only a reader at the known edge can feel.
+func (m Model) contentTrails() bool {
+	return m.scrollRows() > m.vp.TotalLineCount()
 }
 
 // SetSide says which half of the file on screen this pane shows.

@@ -99,8 +99,9 @@ func (m *Model) SetSelectable(on bool) {
 	}
 	// The gutter is part of the width now, so a pane that gains or loses the
 	// cursor has to re-wrap around it.
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		m.applyWrap()
+		m.invalidateWrap(true)
 		m.rebuild()
 	}
 }
@@ -116,8 +117,9 @@ func (m *Model) SetReadRail(on bool) {
 	}
 	m.readRail = on
 	m.cache.reset()
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		m.applyWrap()
+		m.invalidateWrap(true)
 		m.rebuild()
 		return
 	}
@@ -148,7 +150,7 @@ func (m *Model) SetBorderless(on bool) {
 		if !on && !m.gut.focused {
 			m.gut.focused = true
 			m.cache.reset()
-			if m.vp.SoftWrap {
+			if m.wrapMode() {
 				m.pushContent()
 			}
 		}
@@ -157,7 +159,7 @@ func (m *Model) SetBorderless(on bool) {
 	m.borderless = on
 	m.gut.focused = true
 	m.cache.reset()
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		m.pushContent()
 	}
 }
@@ -174,7 +176,7 @@ func (m *Model) SetCursorFocus(on bool) {
 	if m.gut.focused != focused {
 		m.gut.focused = focused
 		m.cache.reset()
-		if m.vp.SoftWrap {
+		if m.wrapMode() {
 			m.pushContent()
 		}
 	}
@@ -185,7 +187,11 @@ func (m Model) CursorOn() bool { return m.cursorOn }
 
 // StartReadSelection places the reading rail on a row and begins a drag.
 func (m *Model) StartReadSelection(row, col int) {
-	if m.nrows() == 0 {
+	m.startReadSelectionSegment(row, 0, col)
+}
+
+func (m *Model) startReadSelectionSegment(row, segment, col int) {
+	if m.nrows() == 0 || row < 0 {
 		return
 	}
 	row = max(0, min(row, m.nrows()-1))
@@ -199,23 +205,27 @@ func (m *Model) StartReadSelection(row, col int) {
 		}
 	}
 	m.readStart = m.logicalAt(row)
-	m.readStartCol = m.contentColumn(row, col, m.readSide)
+	m.readStartCol = m.contentColumnSegment(row, segment, col, m.readSide)
 	m.readEnd, m.readEndCol = m.readStart, m.readStartCol
 	m.readDragging, m.readMoved = true, false
 	m.cache.reset()
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		m.applyWrap()
 	}
 }
 
 // ExtendReadSelection grows the mouse selection to a row and column.
 func (m *Model) ExtendReadSelection(row, col int) {
-	if !m.readDragging || m.nrows() == 0 {
+	m.extendReadSelectionSegment(row, 0, col)
+}
+
+func (m *Model) extendReadSelectionSegment(row, segment, col int) {
+	if !m.readDragging || m.nrows() == 0 || row < 0 {
 		return
 	}
 	row = max(0, min(row, m.nrows()-1))
 	logical := m.logicalAt(row)
-	col = m.contentColumn(row, col, m.readSide)
+	col = m.contentColumnSegment(row, segment, col, m.readSide)
 	if logical != m.readStart || col != m.readStartCol {
 		m.readMoved = true
 	}
@@ -223,7 +233,24 @@ func (m *Model) ExtendReadSelection(row, col int) {
 	m.cache.reset()
 }
 
-func (m Model) contentColumn(row, col, side int) int {
+func (m Model) contentColumnSegment(row, segment, col, side int) int {
+	if m.wrapMode() && row >= 0 && row < m.nrows() {
+		pieces := m.wrappedPieces(row)
+		if segment >= 0 && segment < len(pieces) {
+			piece := pieces[segment]
+			base := m.barWidth() + m.gut.prefixCells() + m.foldMarkerWidth(row)
+			if piece.continuation {
+				r := m.rowAt(row)
+				width := max(1, m.wrapContentWidth()-m.foldMarkerWidth(row))
+				start, marked := m.continuationStart(row, r.line, width)
+				if marked {
+					base += start + wrapContinuationPrefixCells
+				}
+			}
+			cell := min(max(col-base, 0), max(0, piece.to-piece.from))
+			return piece.from + cell
+		}
+	}
 	markerW := m.foldMarkerWidth(row)
 	base := m.barWidth() + markerW
 	var contentW int
@@ -241,8 +268,9 @@ func (m Model) contentColumn(row, col, side int) int {
 		}
 		base += gut
 	} else {
-		base += m.gut.cells()
-		contentW = max(1, m.rowBudget()-m.barWidth()-markerW-m.gut.cells())
+		gutter := m.gut.prefixCells()
+		base += gutter
+		contentW = max(1, m.rowBudget()-markerW-gutter)
 	}
 	screen := min(max(col, base), base+max(0, contentW)-1)
 	return max(0, screen-base+m.vp.XOffset())
@@ -309,7 +337,7 @@ func (m Model) selectionSpan(row, side int) (int, int, bool) {
 		start, end = end, start
 	}
 	if start == 0 {
-		start = min(signSkip(text), end)
+		start = min(m.selectionSignSkip(logical, m.readSide, text), end)
 	}
 	return start, end, start < end
 }
@@ -317,11 +345,25 @@ func (m Model) selectionSpan(row, side int) (int, int, bool) {
 // signSkip is the width of a row's diff sign. A selection that starts at the
 // row's left edge begins after it, because the sign names the change rather than
 // its text and the copied text leaves it out too.
-func signSkip(text string) int {
-	if text != "" && strings.ContainsRune("+- ", rune(text[0])) {
-		return 1
+func (m Model) selectionSignSkip(logical, side int, text string) int {
+	display := m.displayOfLogical(logical)
+	if display < 0 {
+		return 0
 	}
-	return 0
+	r := m.rowAt(display)
+	line := r.line
+	if m.split {
+		switch side {
+		case 0:
+			line = r.left
+		case 1:
+			line = r.right
+		}
+	}
+	if !isWrapSource(line.Kind) {
+		return 0
+	}
+	return min(m.sourceAt(display).signColumns(), len(text))
 }
 
 func columnByte(text string, col int) int {
@@ -332,7 +374,7 @@ func columnByte(text string, col int) int {
 	for i, r := range text {
 		w := ansi.StringWidth(string(r))
 		if r == '\t' {
-			w = 4 - used%4
+			w = 4
 		}
 		if used+w > col {
 			return i
@@ -382,7 +424,7 @@ func (m Model) SelectionText() string {
 		}
 		segment := text[start:end]
 		if start == 0 && segment != "" {
-			segment = segment[signSkip(segment):]
+			segment = segment[m.selectionSignSkip(row, m.readSide, segment):]
 		}
 		b.WriteString(segment)
 		if row < toRow {
@@ -397,6 +439,12 @@ func (m Model) displayIndex(logical int) int {
 	if logical < 0 {
 		return -1
 	}
+	if m.visibleRows == nil {
+		if logical < m.logicalRows() {
+			return logical
+		}
+		return -1
+	}
 	if i := sort.SearchInts(m.visibleRows, logical); i < len(m.visibleRows) && m.visibleRows[i] == logical {
 		return i
 	}
@@ -407,7 +455,7 @@ func (m Model) displayIndex(logical int) int {
 // display lines back to the row they came from.
 func (m Model) topRow() int {
 	top := m.vp.YOffset()
-	if !m.vp.SoftWrap {
+	if !m.wrapMode() {
 		return max(0, min(top, m.nrows()-1))
 	}
 	i := sort.SearchInts(m.wrapPrefix, top+1) - 1
@@ -502,7 +550,7 @@ func (m *Model) clearReadSelection() {
 	m.readStartCol, m.readEndCol = 0, 0
 	m.readDragging, m.readMoved = false, false
 	m.cache.reset()
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		m.applyWrap()
 	}
 }
@@ -702,7 +750,7 @@ func (m *Model) MoveCursor(delta int) bool {
 	}
 	m.ClearRange()
 	if m.cursor < 0 {
-		return m.setCursor(m.firstItemRow(m.vp.YOffset()))
+		return m.setCursor(m.firstItemRow(m.topRow()))
 	}
 	dir := 1
 	if delta < 0 {
@@ -780,6 +828,9 @@ func (m Model) HasRange() bool { return m.anchor >= 0 && m.anchor != m.cursor }
 
 // scrollPastEdge scrolls one row when the cursor has nowhere left to go.
 func (m *Model) scrollPastEdge(dir int) bool {
+	if m.wrapMode() {
+		m.ensureContent()
+	}
 	before := m.vp.YOffset()
 	if dir > 0 {
 		m.vp.ScrollDown(1)
@@ -825,8 +876,8 @@ func (m *Model) PlaceCursor() bool {
 		return false
 	}
 	// What is on screen comes first, so opening a file does not scroll.
-	top := m.vp.YOffset()
-	bottom := min(m.nrows(), top+m.vpHeight())
+	top := m.topRow()
+	bottom := min(m.nrows(), m.rowAtDisplay(m.vp.YOffset()+m.vpHeight()))
 	for row := top; row < bottom; row++ {
 		if m.itemAt(row).Kind == ItemLine {
 			m.cursor = row
@@ -858,7 +909,7 @@ func (m *Model) RestoreCursor(a CursorAnchor) {
 	// Put the top of the pane back first: a diff that lost rows above it would
 	// otherwise slide everything the reader was looking at down the screen.
 	if a.Top > 0 {
-		m.JumpTo(m.rowForDiffLine(a.Top))
+		m.JumpTo(m.displayLineOf(m.rowForDiffLine(a.Top)))
 	}
 	// A document holds several files, so the line alone does not name the place.
 	inFile := func(row int) bool {
@@ -994,7 +1045,7 @@ func (m Model) firstItemBetween(top, bottom, dir int) int {
 
 // rowAtDisplay is the first row that starts at or below a display line.
 func (m Model) rowAtDisplay(line int) int {
-	if !m.vp.SoftWrap {
+	if !m.wrapMode() {
 		return max(0, line)
 	}
 	return sort.Search(m.nrows(), func(i int) bool { return m.displayLineOf(i) >= line })

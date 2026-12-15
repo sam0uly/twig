@@ -2,8 +2,7 @@ package diffview
 
 // A blockDoc is a virtual diff. Every block's layout is known as soon as its lines
 // are: rows per mode, hunk positions, widest line. The rows themselves are built
-// only for a window of blocks around the viewport, so a document of thousands of
-// files costs a few ints per block instead of a row per line.
+// only for bounded source ranges around the viewport, rather than whole files.
 //
 // Two shapes share the machinery: file blocks, one per changed file, whose lines
 // come back through a loader; and line blocks, one file cut into fixed ranges,
@@ -13,6 +12,7 @@ package diffview
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/charmbracelet/x/ansi"
@@ -125,27 +125,39 @@ type docBlock struct {
 	lines []diff.Line // line blocks of a resident file: the lines themselves
 	file  *diff.File  // file blocks: the diff to recover lines from
 
-	built [2][]contentRow
+	built      [2][]contentRow
+	builtFrom  [2]int
+	rowSources []int32
+	lineRows   []int32
+	plan       *splitPlan
+	metrics    []wrapMetric
+	heights    []int32
 }
 
 // blockDoc owns the blocks, the row index and the materialisation window.
 type blockDoc struct {
-	mu     sync.Mutex
-	load   func(i int) *diff.File
-	src    *diff.File   // non-nil for a single file split into line blocks
-	pre    []contentRow // rows before the first block (notes, file header)
-	preTxt []string     // searchable text of those rows
-	base   int          // flat index of the document's first line
-	blocks []docBlock
-	idx    [2]rowIndex
-	mode   int
-	lines  int
-	widest int   // widest rendered line
-	preW   int   // widest row above the document
-	gutter int   // width of the unified number gutter
-	numW   int   // width of one split column's number gutter
-	order  []int // materialised blocks, least recently used first
-	loads  int   // materialisations, exposed for tests
+	mu sync.Mutex
+	// loadMu serialises loader calls: wrap measurement may visit blocks in
+	// parallel, and a block outside the resident window still recovers its
+	// source through load.
+	loadMu  sync.Mutex
+	load    func(i int) *diff.File
+	onEvict func(*diff.File)
+	src     *diff.File   // non-nil for a single file split into line blocks
+	pre     []contentRow // rows before the first block (notes, file header)
+	preTxt  []string     // searchable text of those rows
+	base    int          // flat index of the document's first line
+	blocks  []docBlock
+	split   *splitPlan
+	idx     [2]rowIndex
+	mode    int
+	lines   int
+	widest  int   // widest rendered line
+	preW    int   // widest row above the document
+	gutter  int   // width of the unified number gutter
+	numW    int   // width of one split column's number gutter
+	order   []int // materialised blocks, least recently used first
+	loads   int   // materialisations, exposed for tests
 }
 
 func newBlockDoc(load func(int) *diff.File) *blockDoc {
@@ -190,8 +202,7 @@ func blockEnd(f *diff.File, start, blockLines int) int {
 	return end
 }
 
-// add ingests the next files, one block each; tags carries each band's label.
-func (d *blockDoc) add(files []*diff.File, base int, tags []string) {
+func (d *blockDoc) addPending(files []*diff.File, base int, tags []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -217,7 +228,6 @@ func (d *blockDoc) add(files []*diff.File, base int, tags []string) {
 		}
 		d.appendBlock(&b)
 	}
-	d.evict()
 }
 
 // replace swaps in new diffs for blocks already laid out, so a live change updates
@@ -240,15 +250,22 @@ func (d *blockDoc) replace(files map[int]*diff.File) bool {
 		b.lineCount = 1 + f.NLines()
 		sep := docSeparator(f, b.tag)
 		b.sep = &sep
+		clear(b.built[0])
+		clear(b.built[1])
 		b.built = [2][]contentRow{}
-		// The replaced block left the window.
-		for j, v := range d.order {
-			if v == i {
-				d.order = append(d.order[:j], d.order[j+1:]...)
-				break
-			}
+		b.rowSources = nil
+		b.lineRows = nil
+		b.plan = nil
+		b.metrics = nil
+		b.heights = nil
+		resident := false
+		for _, block := range d.order {
+			resident = resident || block == i
 		}
 		b.rows[modeUnified], b.rows[modeSplit], b.hunks[modeUnified], b.hunks[modeSplit], b.widest = blockMetrics(b, d.scanLines(b))
+		if !resident {
+			b.file = nil
+		}
 		changed = true
 	}
 	if !changed {
@@ -280,18 +297,26 @@ func (d *blockDoc) fileAt(i int) *diff.File {
 	return d.blocks[i].file
 }
 
-// blockFile is the diff a block paints: the single file of a line document, or the
-// block's own diff in an aggregate.
-func (d *blockDoc) blockFile(i int) *diff.File {
+func (d *blockDoc) pathAt(i int) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if i < 0 || i >= len(d.blocks) {
+		return ""
+	}
+	return d.blocks[i].path
+}
+
+func (d *blockDoc) materialiseFile(i int) *diff.File {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.src != nil {
 		return d.src
 	}
-	if i < 0 || i >= len(d.blocks) {
+	b := d.materialise(i)
+	if b == nil {
 		return nil
 	}
-	return d.blocks[i].file
+	return b.file
 }
 
 // rowOfFileRow maps a row of a file's diff onto the document row that paints it: the
@@ -305,6 +330,12 @@ func (d *blockDoc) rowOfFileRow(block, row int) int {
 		return -1
 	}
 	if d.src != nil {
+		if d.mode == modeSplit {
+			if row >= d.src.NLines() {
+				return -1
+			}
+			return d.rowOffset() + int(d.split.lineRows[row])
+		}
 		for i := range d.blocks {
 			b := &d.blocks[i]
 			if row >= b.first && row < b.first+b.lineCount {
@@ -316,7 +347,21 @@ func (d *blockDoc) rowOfFileRow(block, row int) int {
 		row -= d.blocks[block].first
 	}
 	b := &d.blocks[block]
-	if row < 0 || row >= b.rows[d.mode] {
+	if row < 0 {
+		return -1
+	}
+	if d.mode == modeSplit {
+		b = d.materialise(block)
+		if b == nil {
+			return -1
+		}
+		d.splitSources(b, d.source(b))
+		if row >= len(b.lineRows) {
+			return -1
+		}
+		return d.rowOffset() + d.idx[d.mode].prefix(block) + int(b.lineRows[row])
+	}
+	if row >= b.rows[d.mode] {
 		return -1
 	}
 	band := 0
@@ -332,7 +377,7 @@ func (d *blockDoc) relayout() {
 	d.idx[modeUnified].reset()
 	d.idx[modeSplit].reset()
 	d.lines = d.rowOffset()
-	d.widest = d.preW
+	d.widest = 0
 	for i := range d.blocks {
 		b := &d.blocks[i]
 		b.lineStart = d.lines
@@ -349,6 +394,9 @@ func (d *blockDoc) appendBlock(b *docBlock) {
 		b.widest = ansi.StringWidth(b.sep.Text)
 	}
 	b.rows[modeUnified], b.rows[modeSplit], b.hunks[modeUnified], b.hunks[modeSplit], b.widest = blockMetrics(b, d.scanLines(b))
+	if d.split != nil {
+		d.indexLineDocSplit(b)
+	}
 	d.widest = max(d.widest, b.widest)
 
 	d.blocks = append(d.blocks, *b)
@@ -403,7 +451,7 @@ func (d *blockDoc) scanLines(b *docBlock) func(func(kind diff.LineKind, width in
 	return func(yield func(diff.LineKind, int)) {
 		if b.lines != nil {
 			for _, l := range b.lines {
-				yield(l.Kind, len(l.Text))
+				yield(l.Kind, len(l.Text)+3*strings.Count(l.Text, "\t"))
 			}
 			return
 		}
@@ -452,42 +500,48 @@ func (d *blockDoc) blockLines(b *docBlock) []diff.Line {
 	return f.LinesRange(b.first, b.first+b.lineCount)
 }
 
+func (d *blockDoc) evictAfterAppend() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.evict()
+}
+
 // evict drops the rows of blocks outside the window, keeping their layout.
 func (d *blockDoc) evict() {
 	for len(d.order) > docWindow {
 		i := d.order[0]
 		d.order = d.order[1:]
+		clear(d.blocks[i].built[0])
+		clear(d.blocks[i].built[1])
 		d.blocks[i].built = [2][]contentRow{}
 		if d.src == nil {
 			// File blocks recover their lines through the loader.
-			d.blocks[i].file = nil
+			if old := d.blocks[i].file; old != nil {
+				d.blocks[i].file = nil
+				if d.onEvict != nil {
+					d.onEvict(old)
+				}
+			}
 		}
 	}
 }
 
-// materialise makes sure block i has rows, marking it recently used.
+// materialise makes sure block i has its source, marking it recently used.
 func (d *blockDoc) materialise(i int) *docBlock {
 	if i < 0 || i >= len(d.blocks) {
 		return nil
 	}
 	b := &d.blocks[i]
-
-	if b.built[d.mode] == nil {
-		var sep *diff.Line
-		if d.src == nil {
-			if b.file == nil {
-				d.loads++
-				if d.load != nil {
-					b.file = d.load(i)
-				}
-			}
-			if b.file == nil {
-				return nil
-			}
-			sep = b.sep
+	if d.src == nil && b.file == nil {
+		d.loads++
+		if d.load != nil {
+			d.loadMu.Lock()
+			b.file = d.load(i)
+			d.loadMu.Unlock()
 		}
-		lines := d.blockLines(b)
-		b.built[d.mode] = docRows(lines, d.base+b.lineStart, d.mode == modeSplit, sep)
+		if b.file == nil {
+			return nil
+		}
 	}
 
 	for j, v := range d.order {
@@ -505,10 +559,32 @@ func (d *blockDoc) materialise(i int) *docBlock {
 func (d *blockDoc) setMode(split bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if split && d.src != nil && d.split == nil {
+		d.split = buildFileSplitPlan(d.src)
+		for i := range d.blocks {
+			d.indexLineDocSplit(&d.blocks[i])
+		}
+		d.relayout()
+	}
 	if split {
 		d.mode = modeSplit
 	} else {
 		d.mode = modeUnified
+	}
+}
+
+func (d *blockDoc) indexLineDocSplit(b *docBlock) {
+	start := int(d.split.lineRows[b.first])
+	end := len(d.split.sources)
+	if b.first+b.lineCount < d.src.NLines() {
+		end = int(d.split.lineRows[b.first+b.lineCount])
+	}
+	b.rows[modeSplit] = end - start
+	b.hunks[modeSplit] = nil
+	for i := b.first; i < b.first+b.lineCount; i++ {
+		if d.src.LineKindAt(i) == diff.HunkHeader {
+			b.hunks[modeSplit] = append(b.hunks[modeSplit], int(d.split.lineRows[i])-start)
+		}
 	}
 }
 
@@ -519,9 +595,35 @@ func (d *blockDoc) setMode(split bool) {
 func (d *blockDoc) setPre(pre []contentRow, preTxt []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if len(pre) == len(d.pre) && len(preTxt) == len(d.preTxt) {
+		same := true
+		for i := range pre {
+			if pre[i].text != d.pre[i].text {
+				same = false
+				break
+			}
+		}
+		if same {
+			for i := range preTxt {
+				if preTxt[i] != d.preTxt[i] {
+					same = false
+					break
+				}
+			}
+		}
+		if same {
+			return
+		}
+	}
 	d.pre = pre
 	d.preTxt = preTxt
 	d.measurePre()
+	for i := range d.blocks {
+		clear(d.blocks[i].built[0])
+		clear(d.blocks[i].built[1])
+		d.blocks[i].built = [2][]contentRow{}
+	}
+	d.relayout()
 }
 
 // measurePre records the width of the rows above the document.
@@ -542,6 +644,41 @@ func (d *blockDoc) rowOffset() int {
 
 // single reports whether the document is one file split into line blocks.
 func (d *blockDoc) single() bool { return d.src != nil }
+
+// blockAtRow reports the block that owns document row and the row range it
+// covers. It is the bulk counterpart of wrapHeight's per-row lookup: a whole
+// block can be appended without walking its rows one at a time.
+func (d *blockDoc) blockAtRow(row int) (bi, start, end int, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.blocks) == 0 || row < d.rowOffset() {
+		return 0, 0, 0, false
+	}
+	bi, _ = d.idx[modeUnified].find(row - d.rowOffset())
+	if bi < 0 || bi >= len(d.blocks) {
+		return 0, 0, 0, false
+	}
+	start = d.rowOffset() + d.idx[modeUnified].prefix(bi)
+	end = start + d.blocks[bi].rows[modeUnified]
+	return bi, start, end, true
+}
+
+// blockHeights returns the measured wrap heights of block bi and the document
+// row they begin at. It reports false until the block has been measured.
+func (d *blockDoc) blockHeights(bi int) (heights []int32, start int, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if bi < 0 || bi >= len(d.blocks) {
+		return nil, 0, false
+	}
+	b := &d.blocks[bi]
+	rows := b.rows[modeUnified]
+	if rows == 0 || len(b.heights) != rows {
+		return nil, 0, false
+	}
+	start = d.rowOffset() + d.idx[modeUnified].prefix(bi)
+	return b.heights, start, true
+}
 
 // flatBase is the flat index of the document's first line. File blocks are
 // offset by the notes and header rows that a flat aggregate would have had;
@@ -588,11 +725,7 @@ func (d *blockDoc) row(i int) contentRow {
 	if b == nil {
 		return contentRow{}
 	}
-	rows := b.built[d.mode]
-	if off < 0 || off >= len(rows) {
-		return contentRow{}
-	}
-	return rows[off]
+	return d.windowRow(b, off)
 }
 
 // lineForRow returns the diff line behind a unified row, for the gutter.
@@ -611,11 +744,11 @@ func (d *blockDoc) lineForRow(i int) (diff.Line, bool) {
 	if b == nil {
 		return diff.Line{}, false
 	}
-	rows := b.built[modeUnified]
-	if off < 0 || off >= len(rows) {
+	if off < 0 {
 		return diff.Line{}, false
 	}
-	return rows[off].line, true
+	row := d.windowRow(b, off)
+	return row.line, true
 }
 
 // textAt returns the searchable text of document line i.
@@ -755,9 +888,30 @@ func (d *blockDoc) rowForLine(line int) int {
 	}
 	b := &d.blocks[i]
 	local := min(max(line-b.lineStart, 0), b.lineCount-1)
-
-	rows := b.rows[d.mode]
-	local = min(local, max(0, rows-1))
+	if d.src != nil && d.mode == modeSplit {
+		source := min(max(0, line-len(d.pre)), d.src.NLines()-1)
+		return d.rowOffset() + int(d.split.lineRows[source])
+	}
+	if d.mode == modeSplit {
+		if b.sep != nil && local == 0 {
+			return d.rowOffset() + d.idx[d.mode].prefix(i)
+		}
+		b = d.materialise(i)
+		if b == nil {
+			return 0
+		}
+		d.splitSources(b, d.source(b))
+		source := local
+		if b.sep != nil {
+			source--
+		}
+		source = min(max(0, source), len(b.lineRows)-1)
+		if len(b.lineRows) == 0 {
+			return d.rowOffset() + d.idx[d.mode].prefix(i)
+		}
+		return d.rowOffset() + d.idx[d.mode].prefix(i) + int(b.lineRows[source])
+	}
+	local = min(local, max(0, b.rows[d.mode]-1))
 	return d.rowOffset() + d.idx[d.mode].prefix(i) + local
 }
 
@@ -767,18 +921,47 @@ func (d *blockDoc) lineAtRow(row int) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	row = max(0, row-d.rowOffset())
-	if len(d.blocks) == 0 {
+	if row < 0 {
 		return 0
 	}
 	if d.src != nil && row < len(d.pre) {
 		return row
+	}
+	row = max(0, row-d.rowOffset())
+	if len(d.blocks) == 0 {
+		return 0
 	}
 	i, offset := d.idx[d.mode].find(row)
 	if i < 0 || i >= len(d.blocks) {
 		return 0
 	}
 	b := &d.blocks[i]
+	if d.mode == modeSplit {
+		if d.src != nil {
+			if row >= 0 && row < len(d.split.sources) {
+				return len(d.pre) + int(d.split.sources[row])
+			}
+			return len(d.pre)
+		}
+		band := 0
+		if b.sep != nil {
+			band = 1
+			if offset == 0 {
+				return b.lineStart
+			}
+		}
+		lineStart := b.lineStart
+		b = d.materialise(i)
+		if b == nil {
+			return lineStart
+		}
+		sources := d.splitSources(b, d.source(b))
+		at := min(max(0, offset), max(0, len(sources)-1))
+		if len(sources) == 0 {
+			return b.lineStart
+		}
+		return b.lineStart + band + int(sources[at])
+	}
 	return b.lineStart + min(offset, max(0, b.lineCount-1))
 }
 
@@ -843,7 +1026,13 @@ func docRows(lines []diff.Line, flatBase int, split bool, sep *diff.Line) []cont
 
 	off := flatBase
 	if sep != nil {
-		rows = append(rows, contentRow{fullWidth: true, line: *sep, flat: off, hunk: true})
+		row := contentRow{fullWidth: true, line: *sep, flat: off, hunk: true}
+		if split {
+			row.left, row.right = *sep, *sep
+			row.hasLeft, row.hasRight = true, true
+			row.leftFlat, row.rightFlat = off, off
+		}
+		rows = append(rows, row)
 		off++
 	}
 	if split {

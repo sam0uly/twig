@@ -48,8 +48,8 @@ func TestViewIsIndependentOfFileSize(t *testing.T) {
 	if len(m.rows) < 10000 {
 		t.Fatalf("expected a large diff, got %d rows", len(m.rows))
 	}
-	if m.rendered != nil {
-		t.Fatal("non-wrapped mode should not pre-render every row")
+	if len(m.cache.wrapped) != 0 {
+		t.Fatal("non-wrapped mode should not pre-render wrapped rows")
 	}
 
 	lines := strings.Split(m.View(), "\n")
