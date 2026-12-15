@@ -3028,6 +3028,15 @@ func newSynMeta() *synMeta {
 	}
 }
 
+func (m *Model) ensureSyntaxState() {
+	if m.syn == nil {
+		m.syn = make(map[rowSource]*crayondiff.Index)
+	}
+	if m.synMeta == nil {
+		m.synMeta = newSynMeta()
+	}
+}
+
 func (m *Model) clearSyntax() {
 	if m.synMeta != nil {
 		m.synMeta.mu.Lock()
