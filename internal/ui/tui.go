@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -47,15 +48,15 @@ const (
 
 // Options configures the TUI.
 type Options struct {
-	Config config.Config
-	// ConfigPath is the config file twig read and writes toggles back to.
-	ConfigPath    string
-	Source        git.Source
-	ShowLogPicker bool
 	// Document is a diff read from outside the repository, which is what the
 	// pager hands over: there is no worktree behind it, so nothing refreshes,
 	// nothing is staged, and no ref can be reloaded.
 	Document *diff.Diff
+	Config   config.Config
+	// ConfigPath is the config file twig read and writes toggles back to.
+	ConfigPath    string
+	Source        git.Source
+	ShowLogPicker bool
 }
 
 type state int
@@ -84,14 +85,185 @@ func Run(ctx context.Context, opts Options) error {
 	// Opening the repository and resolving HEAD happens in a command: the first frame
 	// must never wait for git.
 	m := newModel(opts, "", "")
+	m.readOwner = newReadOwnership(ctx)
+	if !m.pinned {
+		m.statusPending = true
+		m.statusSeq++
+	}
 
 	p := tea.NewProgram(m, tea.WithContext(ctx))
 	final, err := p.Run()
-	// Release the inotify descriptor and the goroutines parked on it.
-	if m, ok := final.(model); ok {
-		m.stopWatch()
-	}
+	shutdownModel(final, m)
 	return err
+}
+
+type readStream uint8
+
+const (
+	fileRead readStream = iota
+	commitRead
+	allRead
+	blockRead
+	prefetchRead
+	statusRead
+)
+
+type readCall struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+type readOwnership struct {
+	mu     sync.Mutex
+	root   context.Context
+	cancel context.CancelFunc
+	active map[readStream]readCall
+	closed bool
+}
+
+func newReadOwnership(parent context.Context) *readOwnership {
+	if parent == nil {
+		parent = context.Background()
+	}
+	root, cancel := context.WithCancel(parent)
+	return &readOwnership{root: root, cancel: cancel, active: make(map[readStream]readCall)}
+}
+
+func (o *readOwnership) base() context.Context {
+	if o == nil {
+		return context.Background()
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.root
+}
+
+func (o *readOwnership) begin(stream readStream) context.Context {
+	if o == nil {
+		return context.Background()
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if previous, ok := o.active[stream]; ok {
+		previous.cancel()
+	}
+	ctx, cancel := context.WithCancel(o.root)
+	if o.closed {
+		cancel()
+	} else {
+		o.active[stream] = readCall{ctx: ctx, cancel: cancel}
+	}
+	return ctx
+}
+
+func (o *readOwnership) current(stream readStream) context.Context {
+	if o == nil {
+		return context.Background()
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if call, ok := o.active[stream]; ok {
+		return call.ctx
+	}
+	return o.root
+}
+
+func (o *readOwnership) stop(stream readStream) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if call, ok := o.active[stream]; ok {
+		call.cancel()
+		delete(o.active, stream)
+	}
+}
+
+func (o *readOwnership) shutdown() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.closed = true
+	o.cancel()
+	for stream, call := range o.active {
+		call.cancel()
+		delete(o.active, stream)
+	}
+}
+
+func shutdownModel(final tea.Model, initial model) {
+	initial.readOwner.shutdown()
+	if finalModel, ok := final.(model); ok {
+		finalModel.readOwner.shutdown()
+		// Release the inotify descriptor and the goroutines parked on it.
+		finalModel.shutdownWatch()
+		return
+	}
+	m := initial
+	m.shutdownWatch()
+}
+
+func (m model) readContext() context.Context {
+	return m.readOwner.base()
+}
+
+func (m model) beginRead(stream readStream) context.Context {
+	return m.readOwner.begin(stream)
+}
+
+func (m model) currentRead(stream readStream) context.Context {
+	return m.readOwner.current(stream)
+}
+
+func (m model) cancelRead(stream readStream) {
+	m.readOwner.stop(stream)
+}
+
+func (m *model) invalidateFileRead() {
+	m.seq++
+	m.cancelRead(fileRead)
+}
+
+func (m *model) invalidateCommitRead() {
+	m.commitSeq++
+	m.cancelRead(commitRead)
+}
+
+func (m *model) invalidateBlockReads() {
+	m.blockSeq++
+	m.blockBusy = false
+	m.blockWork = nil
+	m.cancelRead(blockRead)
+}
+
+func (m *model) invalidateAllRead() {
+	m.allGen++
+	m.cancelRead(allRead)
+	m.invalidateBlockReads()
+}
+
+func (m *model) leaveContentTab(tab int) {
+	if tab == filelist.TabCommits {
+		m.invalidateCommitRead()
+		return
+	}
+	m.invalidateFileRead()
+	m.invalidateAllRead()
+}
+
+func (m model) fileContentActive() bool {
+	return !m.pinned && m.files.Tab() == filelist.TabFiles && !m.allChanges
+}
+
+func (m model) commitContentActive() bool {
+	return !m.pinned && m.files.Tab() == filelist.TabCommits
+}
+
+func (m model) allContentActive() bool {
+	return !m.pinned && m.files.Tab() == filelist.TabFiles && m.allChanges
 }
 
 // model is the root tea.Model.
@@ -130,7 +302,9 @@ type model struct {
 	// or the two scrolls fight.
 	anchorWait bool
 	// liveNews is what each path looked like when the viewer last saw it.
-	liveNews map[livePath]*liveFile
+	liveNews  map[livePath]*liveFile
+	liveOrder []livePath
+	liveBytes int
 	// allFollow is the file a rebuilt all-changes document opens on, until spent.
 	allFollow       string
 	allFollowStaged bool
@@ -139,6 +313,7 @@ type model struct {
 	// allEntries is the listing the all-changes document was built from, which tells a
 	// changed file from a changed set of files.
 	allEntries []filelist.Entry
+	allSides   []diffview.BlockSide
 	// followBack is the file the reader was on, so a false alarm can be undone.
 	followBack sideRef
 	// advanceList marks a whole-file operation: the reader is moved on to the
@@ -182,7 +357,10 @@ type model struct {
 	allChanges bool
 	allLoading bool
 	// allGen numbers the running all-changes load, so stale chunks are dropped.
-	allGen int
+	allGen    int
+	blockSeq  int
+	blockBusy bool
+	blockWork map[livePath]*diff.File
 	// allPendingJump defers the jump to a file until its band arrives.
 	allPendingJump bool
 	// allAdds and allDels total the document's stats, which the header shows.
@@ -205,6 +383,7 @@ type model struct {
 	// watcher reports filesystem activity. watchOff records that there is no watcher
 	// to have, watchStarting covers one still being created.
 	watcher       *watch.Watcher
+	watchOwner    *watchOwnership
 	watchOff      bool
 	watchStarting bool
 	// watchPaths are the changed paths the current watch set was built from.
@@ -217,6 +396,8 @@ type model struct {
 	watchLastEvent time.Time
 	// statusPending marks a status run in flight, so nothing stacks a second one.
 	statusPending bool
+	statusSeq     int
+	pollGen       int
 	// repoFingerprint is the tree state last painted; a refresh with the same one is
 	// dropped without touching the view.
 	repoFingerprint string
@@ -230,6 +411,7 @@ type model struct {
 	// commitFileList holds the files of that commit for the right sidebar.
 	commitFileList []*diff.File
 
+	readOwner *readOwnership
 	// cache holds recently generated diffs so navigating back is instant.
 	cache *diffCache
 	// prefetchAt is the file index whose neighbours are already queued.
@@ -298,6 +480,8 @@ func newModel(opts Options, branch, project string) model {
 		noteInput:  newNoteInput(),
 		compose:    newComposer(st),
 		spinner:    spinner.New(spinner.WithSpinner(spinner.Dot), spinner.WithStyle(st.SpinnerStyle())),
+		watchOwner: &watchOwnership{},
+		readOwner:  newReadOwnership(context.Background()),
 	}
 	m.view.SetWrap(opts.Config.Wrap)
 	m.view.SetLineNumbers(opts.Config.LineNumbers)
@@ -323,17 +507,17 @@ func (m model) Init() tea.Cmd {
 		// A commit or a range is a fixed diff: no status poll, no watcher, no log.
 		return tea.Batch(
 			tea.RequestBackgroundColor,
-			loadRepoInfoCmd(),
-			loadPinnedCmd(m.src, m.diffOptions()),
+			loadRepoInfoCmd(m.readContext()),
+			loadPinnedCmd(m.readContext(), m.src, m.diffOptions()),
 			configTick(),
 		)
 	}
 	return tea.Batch(
 		tea.RequestBackgroundColor,
-		loadRepoInfoCmd(),
-		loadStatusCmd(false),
+		loadRepoInfoCmd(m.readContext()),
+		loadStatusCmd(m.beginRead(statusRead), m.statusSeq, false),
 		loadNotesCmd(),
-		loadLogCmd(m.cfg.LogLimit),
+		loadLogCmd(m.readContext(), m.cfg.LogLimit),
 		configTick(),
 		notesTick(),
 		m.statusTick(),
@@ -397,6 +581,19 @@ func isSpinnerTick(msg tea.Msg) bool {
 	return ok
 }
 
+func readCanceled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func readResultError(ctx context.Context, err error) error {
+	if ctx != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+	}
+	return err
+}
+
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(tea.KeyPressMsg); ok {
 		// A key means the reader is driving: the courtesy of putting them back
@@ -437,7 +634,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case statusLoadedMsg:
+		if msg.seq != m.statusSeq {
+			return m, nil
+		}
 		m.statusPending = false
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			m.state = stateFatal
@@ -458,6 +661,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Nothing about the working tree changed, so there is nothing to
 			// rebuild: the selection and scroll position survive a refresh
 			// that found the same state.
+			if m.allContentActive() && !m.blockBusy && len(m.blockWork) > 0 {
+				reload := m.reloadBlocksCmd(nil, filelist.Entry{})
+				return m, tea.Batch(watchCmd, reload)
+			}
 			return m, watchCmd
 		}
 		m.repoFingerprint = msg.fingerprint
@@ -491,7 +698,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Everything was staged or reverted: drop the stale diff so the
 			// welcome screen can take over. Invalidate a load that is still in
 			// flight too, or it could put a diff back behind the playground.
-			m.seq++
+			m.invalidateFileRead()
+			m.invalidateAllRead()
 			m.allChanges = false
 			m.allLoading = false
 			m.allPendingJump = false
@@ -540,7 +748,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					// document away and streaming it back in.
 					m.files.SelectSide(follow.Status.Path, follow.Staged)
 					m.clearAllFollow()
-					return m, tea.Batch(watchCmd, m.reloadBlocksCmd(changed, follow))
+					reload := m.reloadBlocksCmd(changed, follow)
+					return m, tea.Batch(watchCmd, reload)
 				}
 				// The set of rows changed, so the document has to be rebuilt.
 				// It opens on the file that changed, and the sidebar has to say
@@ -573,10 +782,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, tea.Batch(cmd, watchCmd)
 
 	case repoInfoMsg:
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		m.branch, m.project = msg.branch, msg.project
 		return m, nil
 
 	case logLoadedMsg:
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			m.state = stateFatal
@@ -608,12 +823,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case watchStartedMsg:
 		m.watchStarting = false
+		if msg.closed {
+			return m, nil
+		}
 		if msg.err != nil || msg.w == nil || !m.cfg.Watch {
 			// No watcher is not a failure: the poll backstop covers the
 			// repository without one, so it is only worth remembering; a watcher that arrived
 			// after watching was turned off is closed rather than parked on.
 			if msg.w != nil {
-				_ = msg.w.Close()
+				m.ownership().close(msg.w)
 			}
 			m.watchOff = msg.err != nil
 			return m, nil
@@ -630,9 +848,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.watchLastEvent = time.Now()
-		return m, tea.Batch(waitForChange(m.watcher), m.requestStatus(false))
+		status := m.requestStatus(false)
+		return m, tea.Batch(waitForChange(m.watcher), status)
 
 	case statusPollMsg:
+		if !m.cfg.Watch || msg.gen != m.pollGen {
+			return m, nil
+		}
 		// The poll chain re-arms here and only here.
 		cmds := []tea.Cmd{m.statusTick()}
 		if m.loaded {
@@ -645,7 +867,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.loaded || !m.cfg.Watch {
 			return m, nil
 		}
-		return m, m.requestStatus(false)
+		status := m.requestStatus(false)
+		return m, status
 
 	case welcomeTickMsg:
 		if !m.showWelcome() {
@@ -659,8 +882,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, welcomeTick()
 
 	case allLoadedMsg:
+		if !m.allContentActive() {
+			return m, nil
+		}
 		m.allLoading = false
 		m.anchorWait = false
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.message = msg.err.Error()
 			return m, setMessageCmd(m.message)
@@ -677,7 +906,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case blockUpdateMsg:
-		if !m.allChanges || m.files.Tab() != filelist.TabFiles || msg.gen != m.allGen || m.noteMode {
+		if !m.allContentActive() || msg.gen != m.allGen || msg.seq != m.blockSeq {
+			return m, nil
+		}
+		m.blockBusy = false
+		if m.noteMode || readCanceled(msg.err) {
 			return m, nil
 		}
 		// A block index is the listing's row, and the listing can change while the
@@ -695,6 +928,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		for _, s := range msg.remembers {
 			m.rememberDiff(s.path, s.file, s.staged)
+			delete(m.blockWork, livePath{path: s.path, staged: s.staged})
+		}
+		if len(m.blockWork) == 0 {
+			m.blockWork = nil
 		}
 		m.allAdds, m.allDels = m.view.DocCounts()
 		m.d = &diff.Diff{Additions: m.allAdds, Deletions: m.allDels}
@@ -706,7 +943,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case allChunkMsg:
-		if msg.gen != m.allGen || m.noteMode {
+		if !m.allContentActive() || msg.gen != m.allGen || m.noteMode {
+			return m, nil
+		}
+		if readCanceled(msg.err) {
+			m.allLoading = false
 			return m, nil
 		}
 		if msg.err != nil {
@@ -727,7 +968,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		first := msg.from == 0
-		m.view.AppendBlocksSided(m.annotateFiles(msg.files), blockSides(m.cfg, msg.entries, msg.from, len(msg.files)))
+		sides := msg.sides
+		if sides == nil && msg.from >= 0 && msg.from+len(msg.files) <= len(m.allSides) {
+			sides = m.allSides[msg.from : msg.from+len(msg.files)]
+		}
+		if sides == nil {
+			sides = blockSides(m.cfg, msg.entries, msg.from, len(msg.files))
+		}
+		m.view.AppendBlocksSided(m.annotateFiles(msg.files), sides)
 		for i, f := range msg.files {
 			m.allAdds += f.Additions
 			m.allDels += f.Deletions
@@ -762,7 +1010,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if !msg.done {
 			m.allLoading = true
-			return m, loadAllChunkCmd(msg.entries, msg.from+len(msg.files), msg.gen, m.diffOptions())
+			ctx := msg.ctx
+			if ctx == nil {
+				ctx = m.currentRead(allRead)
+			}
+			return m, loadAllChunkCmd(ctx, msg.entries, m.allSides, msg.from+len(msg.files), msg.gen, m.diffOptions())
 		}
 		m.allLoading = false
 		// The rebuilt document is complete: the operation's anchor can be replayed.
@@ -798,6 +1050,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, setMessageCmd(m.message)
 
 	case fileLoadedMsg:
+		if !m.fileContentActive() {
+			return m, nil
+		}
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			if errors.Is(msg.err, git.ErrNoChange) {
 				// The last change on this side is gone, which is what staging leaves behind.
@@ -865,6 +1123,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case commitListMsg:
+		if !m.commitContentActive() || msg.seq != m.commitSeq || msg.seq == 0 {
+			return m, nil
+		}
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.message = msg.err.Error()
 			if msg.seq == m.commitSeq {
@@ -874,21 +1138,22 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, setMessageCmd(m.message)
 		}
-		if msg.seq != m.commitSeq || msg.seq == 0 {
-			return m, nil
-		}
 		if len(msg.changes) == 0 {
 			m.message = "no changes"
 			return m, setMessageCmd(m.message)
 		}
+		ctx := msg.ctx
+		if ctx == nil {
+			ctx = m.currentRead(commitRead)
+		}
 		if len(msg.changes) > commitEagerFiles {
 			m.applyCommitLazy(msg.commit, msg.changes)
-			return m, loadCommitChunkCmd(msg.commit, msg.changes, 0, msg.seq, m.diffOptions())
+			return m, loadCommitChunkCmd(ctx, msg.commit, msg.changes, 0, msg.seq, m.diffOptions())
 		}
-		return m, loadCommitDiffCmd(msg.commit, m.diffOptions(), msg.seq)
+		return m, loadCommitDiffCmd(ctx, msg.commit, m.diffOptions(), msg.seq)
 
 	case commitChunkMsg:
-		if msg.seq != m.commitSeq {
+		if !m.commitContentActive() || msg.seq != m.commitSeq || msg.seq == 0 || readCanceled(msg.err) {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -906,11 +1171,21 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if next := msg.from + len(msg.files); next < len(msg.changes) {
-			return m, loadCommitChunkCmd(msg.commit, msg.changes, next, msg.seq, m.diffOptions())
+			ctx := msg.ctx
+			if ctx == nil {
+				ctx = m.currentRead(commitRead)
+			}
+			return m, loadCommitChunkCmd(ctx, msg.commit, msg.changes, next, msg.seq, m.diffOptions())
 		}
 		return m, nil
 
 	case commitLoadedMsg:
+		if !m.commitContentActive() || msg.seq != m.commitSeq {
+			return m, nil
+		}
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.message = msg.err.Error()
 			if msg.seq == m.commitSeq {
@@ -935,6 +1210,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case pinnedLoadedMsg:
+		if readCanceled(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			m.state = stateFatal
@@ -955,7 +1233,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			label = "change"
 		}
 		m.message = "undid " + label
-		return m, tea.Batch(loadStatusCmd(false), setMessageCmd(m.message))
+		status := m.reloadStatus(false)
+		return m, tea.Batch(status, setMessageCmd(m.message))
 
 	case committedMsg:
 		if msg.err != nil {
@@ -964,7 +1243,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.state = stateShowList
 		m.message = "committed " + msg.hash
-		return m, tea.Batch(m.requestStatus(false), loadLogCmd(m.cfg.LogLimit), setMessageCmd(m.message))
+		status := m.reloadStatus(false)
+		return m, tea.Batch(status, loadLogCmd(m.readContext(), m.cfg.LogLimit), setMessageCmd(m.message))
 
 	case pushedMsg:
 		m.pushing = false
@@ -1121,7 +1401,10 @@ func (m model) autoLoadFile() (tea.Model, tea.Cmd) {
 func (m model) showFile(path string, staged bool) (tea.Model, tea.Cmd) {
 	// The file on screen is about to be edited: its directory joins the watch set.
 	m.syncWatch()
+	m.seq++
+	ctx := m.beginRead(fileRead)
 	if e, ok := m.cache.Get(fileCacheKey(path, staged, m.cfg)); ok {
+		m.cancelRead(fileRead)
 		m.view.SetNotes(nil)
 		m.view.SetFile(withNotes(e.file, m.noteStore.For(path), m.noteWidth()))
 		m.d = &diff.Diff{Additions: e.file.Additions, Deletions: e.file.Deletions}
@@ -1129,19 +1412,20 @@ func (m model) showFile(path string, staged bool) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	// File diffs are cheap: load now, so holding an arrow key keeps up.
-	m.seq++
-	return m, loadFileDiffCmd(path, staged, m.diffOptions(), m.seq)
+	return m, loadFileDiffCmd(ctx, path, staged, m.diffOptions(), m.seq)
 }
 
 // showCommit displays a commit diff, from the cache when it is there.
 func (m model) showCommit(c git.Commit) (tea.Model, tea.Cmd) {
+	m.commitSeq++
+	ctx := m.beginRead(commitRead)
 	if e, ok := m.cache.Get(commitCacheKey(c.Hash, m.cfg)); ok {
+		m.cancelRead(commitRead)
 		m.applyCommit(c, e.file, e.files)
 		return m, nil
 	}
 	// Listing a commit is tree data only, so it is cheap; how much to load follows.
-	m.commitSeq++
-	return m, loadCommitListCmd(c, m.commitSeq)
+	return m, loadCommitListCmd(ctx, c, m.commitSeq)
 }
 
 // prefetchNeighbors warms the cache for the files above and below the cursor.
@@ -1154,6 +1438,7 @@ func (m model) prefetchNeighbors() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.prefetchAt = idx
+	ctx := m.beginRead(prefetchRead)
 
 	opts := m.diffOptions()
 	var cmds []tea.Cmd
@@ -1167,8 +1452,8 @@ func (m model) prefetchNeighbors() (model, tea.Cmd) {
 		// moved would put a stale diff into a cache that was just cleared.
 		fingerprint := m.repoFingerprint
 		cmds = append(cmds, func() tea.Msg {
-			f, err := git.FileDiff(path, staged, opts)
-			return prefetchedMsg{key: key, file: f, err: err, fingerprint: fingerprint}
+			f, err := git.FileDiffContext(ctx, path, staged, opts)
+			return prefetchedMsg{key: key, file: f, err: readResultError(ctx, err), fingerprint: fingerprint}
 		})
 	}
 	return m, tea.Batch(cmds...)
@@ -1244,7 +1529,7 @@ func (m *model) applyCommitLazy(c git.Commit, changes []git.CommitChange) {
 	m.d = &diff.Diff{}
 	m.files.SetCommitFiles(skeleta)
 	m.view.SetNotes(commitNotes(m.styles, c, skeleta))
-	m.view.SetDocument(commitBlockLoader(c.Hash, changes, m.diffOptions()))
+	m.view.SetDocument(commitBlockLoader(m.currentRead(commitRead), c.Hash, changes, m.diffOptions()))
 }
 
 // commitSkeleta is the sidebar payload for a lazy commit: paths and kinds.
@@ -1263,12 +1548,16 @@ func commitSkeleta(changes []git.CommitChange) []*diff.File {
 }
 
 // commitBlockLoader re-diffs one file of a lazy commit when it is needed again.
-func commitBlockLoader(hash string, changes []git.CommitChange, opts git.Options) func(int) *diff.File {
+func commitBlockLoader(ctx context.Context, hash string, changes []git.CommitChange, opts git.Options) func(int) *diff.File {
 	return func(i int) *diff.File {
 		if i < 0 || i >= len(changes) {
 			return nil
 		}
-		f, err := git.FileAtCommit(hash, changes[i], opts)
+		ctx = nonNilContext(ctx)
+		f, err := git.FileAtCommitContext(ctx, hash, changes[i], opts)
+		if err = readResultError(ctx, err); readCanceled(err) {
+			return nil
+		}
 		if err != nil {
 			return diff.Unavailable(changes[i].Path, err.Error())
 		}
@@ -1666,6 +1955,7 @@ func (m model) switchTab(tab int) (tea.Model, tea.Cmd) {
 	if m.files.Tab() == tab {
 		return m, nil
 	}
+	m.leaveContentTab(m.files.Tab())
 	m.files.SetTab(tab)
 	m.focus = focusSidebar
 	if !m.showLeft || m.showWelcome() {
@@ -1676,7 +1966,7 @@ func (m model) switchTab(tab int) (tea.Model, tea.Cmd) {
 	if tab == filelist.TabCommits {
 		if m.files.Total() == 0 && !m.logLoaded {
 			m.message = "loading commits…"
-			return m, tea.Batch(loadLogCmd(m.cfg.LogLimit), setMessageCmd(m.message))
+			return m, tea.Batch(loadLogCmd(m.readContext(), m.cfg.LogLimit), setMessageCmd(m.message))
 		}
 		if c, ok := m.files.SelectedCommit(); ok {
 			return m.showCommit(c)
@@ -1695,8 +1985,6 @@ func (m model) switchTab(tab int) (tea.Model, tea.Cmd) {
 	m.view.SetNotes(nil)
 	m.lastLoaded.path, m.lastLoaded.staged = "", false
 	if m.files.Total() == 0 {
-		m.seq++
-		m.commitSeq++
 		m.allChanges = false
 		m.allLoading = false
 		m.preparePlaygroundInput()
@@ -1952,6 +2240,7 @@ func (m model) toggleAllChanges() (tea.Model, tea.Cmd) {
 
 	m.allChanges = !m.allChanges
 	if !m.allChanges {
+		m.invalidateAllRead()
 		m.allLoading = false
 		m.allPendingJump = false
 		m.allAdds, m.allDels = 0, 0
@@ -1966,6 +2255,7 @@ func (m model) toggleAllChanges() (tea.Model, tea.Cmd) {
 		return m, setMessageCmd(m.message)
 	}
 
+	m.invalidateFileRead()
 	m.allLoading = true
 	m.lastLoaded.path, m.lastLoaded.staged = "", false
 	m.view.SetFile(nil)
@@ -1984,7 +2274,9 @@ func (m model) startAllChanges() (tea.Model, tea.Cmd) {
 	opts := m.diffOptions()
 
 	m.allEntries = entries
+	m.allSides = blockSides(m.cfg, entries, 0, len(entries))
 	m.allGen++
+	m.invalidateBlockReads()
 	m.allLoading = true
 	m.allPendingJump = false
 	m.allAdds, m.allDels = 0, 0
@@ -1992,22 +2284,27 @@ func (m model) startAllChanges() (tea.Model, tea.Cmd) {
 	// sidebar selects, which is what the reader just asked for.
 	m.allRestore, m.allAnchor = m.allAnchor, -1
 	m.view.SetNotes(nil)
-	m.view.SetDocument(blockLoader(entries, opts, m.noteStore, m.noteWidth()))
+	ctx := m.beginRead(allRead)
+	m.view.SetDocument(blockLoader(ctx, entries, opts, m.noteStore, m.noteWidth()))
 	m.d = &diff.Diff{}
 
-	return m, loadAllChangesCmd(entries, m.allGen, opts)
+	return m, loadAllChangesCmd(ctx, entries, m.allSides, m.allGen, opts)
 }
 
 // blockLoader re-diffs block i when the virtual document needs its rows
 // again. The status snapshot and the content-addressed diff cache make this a
 // map lookup in the common case.
-func blockLoader(entries []filelist.Entry, opts git.Options, store notes.Store, width int) func(i int) *diff.File {
+func blockLoader(ctx context.Context, entries []filelist.Entry, opts git.Options, store notes.Store, width int) func(i int) *diff.File {
 	return func(i int) *diff.File {
 		if i < 0 || i >= len(entries) {
 			return nil
 		}
+		ctx = nonNilContext(ctx)
 		e := entries[i]
-		f, err := git.FileDiff(e.Status.Path, e.Staged, opts)
+		f, err := git.FileDiffContext(ctx, e.Status.Path, e.Staged, opts)
+		if err = readResultError(ctx, err); readCanceled(err) {
+			return nil
+		}
 		if err != nil || f == nil {
 			return &diff.File{
 				OldPath: e.Status.Path,
@@ -2159,11 +2456,12 @@ func (m model) refresh() (tea.Model, tea.Cmd) {
 		// There is nothing to reload: the bytes were read once and are gone.
 		return m.notify("standard input is read once")
 	case m.files.Tab() == filelist.TabCommits:
-		return m, loadLogCmd(m.cfg.LogLimit)
+		return m, loadLogCmd(m.readContext(), m.cfg.LogLimit)
 	case m.pinned:
-		return m, loadPinnedCmd(m.src, m.diffOptions())
+		return m, loadPinnedCmd(m.readContext(), m.src, m.diffOptions())
 	default:
-		return m, m.requestStatus(false)
+		status := m.requestStatus(false)
+		return m, status
 	}
 }
 
@@ -2174,7 +2472,7 @@ func (m model) reloadContent() (tea.Model, tea.Cmd) {
 		return m.notify("standard input is read once")
 	}
 	if m.pinned {
-		return m, tea.Batch(loadPinnedCmd(m.src, m.diffOptions()), setMessageCmd(m.message))
+		return m, tea.Batch(loadPinnedCmd(m.readContext(), m.src, m.diffOptions()), setMessageCmd(m.message))
 	}
 	if m.files.Tab() == filelist.TabCommits {
 		m.cache.Delete(commitCacheKey(m.commit.Hash, m.cfg))
@@ -2187,7 +2485,8 @@ func (m model) reloadContent() (tea.Model, tea.Cmd) {
 	}
 	fs, staged := m.files.SelectedFile()
 	if fs.Path == "" {
-		return m, tea.Batch(m.requestStatus(false), setMessageCmd(m.message))
+		status := m.requestStatus(false)
+		return m, tea.Batch(status, setMessageCmd(m.message))
 	}
 	m.cache.Delete(fileCacheKey(fs.Path, staged, m.cfg))
 	next, cmd := m.showFile(fs.Path, staged)
@@ -2435,17 +2734,26 @@ func changedFileNotes(st styles.Styles, files []*diff.File) []string {
 	return lines
 }
 
-func loadStatusCmd(polled bool) tea.Cmd {
+func nonNilContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
+func loadStatusCmd(ctx context.Context, seq int, polled bool) tea.Cmd {
 	return func() tea.Msg {
+		ctx = nonNilContext(ctx)
 		start := time.Now()
-		st, err := git.WorkingTree()
+		st, err := git.WorkingTreeContext(ctx)
 		return statusLoadedMsg{
 			staged:      st.Staged,
 			unstaged:    st.Unstaged,
 			fingerprint: st.Fingerprint,
 			cost:        time.Since(start),
 			polled:      polled,
-			err:         err,
+			seq:         seq,
+			err:         readResultError(ctx, err),
 		}
 	}
 }
@@ -2453,23 +2761,34 @@ func loadStatusCmd(polled bool) tea.Cmd {
 // loadRepoInfoCmd resolves the header label: the branch and the repository name.
 // It opens the repository, so it runs as a command rather than in front of the
 // first frame.
-func loadRepoInfoCmd() tea.Cmd {
+func loadRepoInfoCmd(ctx context.Context) tea.Cmd {
 	return func() tea.Msg {
-		return repoInfoMsg{branch: git.Branch(), project: git.ProjectName()}
+		ctx = nonNilContext(ctx)
+		if err := ctx.Err(); err != nil {
+			return repoInfoMsg{err: err}
+		}
+		branch := git.BranchContext(ctx)
+		if err := ctx.Err(); err != nil {
+			return repoInfoMsg{err: err}
+		}
+		project := git.ProjectNameContext(ctx)
+		return repoInfoMsg{branch: branch, project: project, err: readResultError(ctx, nil)}
 	}
 }
 
-func loadFileDiffCmd(path string, staged bool, opts git.Options, seq int) tea.Cmd {
+func loadFileDiffCmd(ctx context.Context, path string, staged bool, opts git.Options, seq int) tea.Cmd {
 	return func() tea.Msg {
-		f, err := git.FileDiff(path, staged, opts)
-		return fileLoadedMsg{file: f, err: err, path: path, staged: staged, seq: seq}
+		ctx = nonNilContext(ctx)
+		f, err := git.FileDiffContext(ctx, path, staged, opts)
+		return fileLoadedMsg{file: f, err: readResultError(ctx, err), path: path, staged: staged, seq: seq}
 	}
 }
 
-func loadCommitDiffCmd(c git.Commit, opts git.Options, seq int) tea.Cmd {
+func loadCommitDiffCmd(ctx context.Context, c git.Commit, opts git.Options, seq int) tea.Cmd {
 	return func() tea.Msg {
-		d, err := git.Diff(git.Source{Kind: git.SourceCommit, Ref1: c.Hash}, opts)
-		if err != nil {
+		ctx = nonNilContext(ctx)
+		d, err := git.DiffContext(ctx, git.Source{Kind: git.SourceCommit, Ref1: c.Hash}, opts)
+		if err = readResultError(ctx, err); err != nil {
 			return commitLoadedMsg{commit: c, err: err, seq: seq}
 		}
 		return commitLoadedMsg{file: diff.Aggregate(d.Files), files: d.Files, commit: c, seq: seq}
@@ -2478,10 +2797,11 @@ func loadCommitDiffCmd(c git.Commit, opts git.Options, seq int) tea.Cmd {
 
 // loadPinnedCmd builds the diff a startup ref asked for: a commit or a range,
 // as one document, with the same aggregate the commits tab uses.
-func loadPinnedCmd(src git.Source, opts git.Options) tea.Cmd {
+func loadPinnedCmd(ctx context.Context, src git.Source, opts git.Options) tea.Cmd {
 	return func() tea.Msg {
-		d, err := git.Diff(src, opts)
-		if err != nil {
+		ctx = nonNilContext(ctx)
+		d, err := git.DiffContext(ctx, src, opts)
+		if err = readResultError(ctx, err); err != nil {
 			return pinnedLoadedMsg{src: src, err: err}
 		}
 		return pinnedLoadedMsg{src: src, file: diff.Aggregate(d.Files), files: d.Files}
@@ -2490,40 +2810,70 @@ func loadPinnedCmd(src git.Source, opts git.Options) tea.Cmd {
 
 // loadCommitListCmd asks for a commit's changed paths, which comes from tree
 // data alone and works even when the content is not present locally.
-func loadCommitListCmd(c git.Commit, seq int) tea.Cmd {
+func loadCommitListCmd(ctx context.Context, c git.Commit, seq int) tea.Cmd {
 	return func() tea.Msg {
-		changes, err := git.CommitChangeList(c.Hash)
-		return commitListMsg{commit: c, changes: changes, seq: seq, err: err}
+		ctx = nonNilContext(ctx)
+		changes, err := git.CommitChangeListContext(ctx, c.Hash)
+		return commitListMsg{ctx: ctx, commit: c, changes: changes, seq: seq, err: readResultError(ctx, err)}
 	}
 }
 
 // loadCommitChunkCmd diffs the next slice of a large commit's files.
-func loadCommitChunkCmd(c git.Commit, changes []git.CommitChange, from, seq int, opts git.Options) tea.Cmd {
+func loadCommitChunkCmd(ctx context.Context, c git.Commit, changes []git.CommitChange, from, seq int, opts git.Options) tea.Cmd {
 	return func() tea.Msg {
+		ctx = nonNilContext(ctx)
+		msg := commitChunkMsg{ctx: ctx, commit: c, changes: changes, from: from, seq: seq}
+		if err := ctx.Err(); err != nil {
+			msg.err = err
+			return msg
+		}
 		end := min(from+commitChunkFiles, len(changes))
-		files := make([]*diff.File, 0, max(0, end-from))
+		msg.files = make([]*diff.File, 0, max(0, end-from))
 		for _, ch := range changes[from:end] {
-			f, err := git.FileAtCommit(c.Hash, ch, opts)
+			f, err := git.FileAtCommitContext(ctx, c.Hash, ch, opts)
 			if err != nil {
+				if readCanceled(err) {
+					msg.err = err
+					msg.files = nil
+					return msg
+				}
 				f = diff.Unavailable(ch.Path, err.Error())
 			}
-			files = append(files, f)
+			msg.files = append(msg.files, f)
 		}
-		return commitChunkMsg{commit: c, changes: changes, files: files, from: from, seq: seq}
+		if msg.err = readResultError(ctx, nil); msg.err != nil {
+			msg.files = nil
+		}
+		return msg
 	}
 }
 
-func loadLogCmd(limit int) tea.Cmd {
+func loadLogCmd(ctx context.Context, limit int) tea.Cmd {
 	return func() tea.Msg {
-		commits, err := git.Log(limit)
-		return logLoadedMsg{commits: commits, err: err}
+		ctx = nonNilContext(ctx)
+		commits, err := git.LogContext(ctx, limit)
+		return logLoadedMsg{commits: commits, err: readResultError(ctx, err)}
 	}
 }
 
 // allChunkSize is how many files the all-changes loader diffs per message.
-// Small enough that the first paint is immediate, large enough that the
-// per-message overhead disappears.
+// Small enough that the per-message overhead disappears, large enough that the
+// background generation of a big repository stays far ahead of the reader.
 const allChunkSize = 24
+
+// allFirstChunkSize is how many files the very first all-changes message diffs.
+// It is deliberately tiny: the first frame must paint as soon as the reader asks
+// for all changes, before the rest of the stream has even been generated. Later
+// chunks jump to allChunkSize for throughput.
+const allFirstChunkSize = 2
+
+// allChunkFiles is how many files the chunk starting at from should hold.
+func allChunkFiles(from int) int {
+	if from == 0 {
+		return allFirstChunkSize
+	}
+	return allChunkSize
+}
 
 const (
 	// commitEagerFiles is how many changed files a commit may have before its
@@ -2540,25 +2890,30 @@ const (
 // loadAllChangesCmd starts the all-changes document. Files are diffed a chunk
 // at a time and appended to the document as they arrive, so a repository with
 // thousands of changed files still shows its first screen immediately.
-func loadAllChangesCmd(entries []filelist.Entry, gen int, opts git.Options) tea.Cmd {
-	return loadAllChunkCmd(entries, 0, gen, opts)
+func loadAllChangesCmd(ctx context.Context, entries []filelist.Entry, sides []diffview.BlockSide, gen int, opts git.Options) tea.Cmd {
+	return loadAllChunkCmd(ctx, entries, sides, 0, gen, opts)
 }
 
-func loadAllChunkCmd(entries []filelist.Entry, from, gen int, opts git.Options) tea.Cmd {
+func loadAllChunkCmd(ctx context.Context, entries []filelist.Entry, sides []diffview.BlockSide, from, gen int, opts git.Options) tea.Cmd {
 	return func() tea.Msg {
-		end := min(from+allChunkSize, len(entries))
+		ctx = nonNilContext(ctx)
+		end := min(from+allChunkFiles(from), len(entries))
 		targets := make([]git.DiffTarget, end-from)
 		for i, e := range entries[from:end] {
 			targets[i] = git.DiffTarget{Path: e.Status.Path, Staged: e.Staged}
 		}
-		files, err := git.DiffTargets(targets, opts)
+		files, err := git.DiffTargetsContext(ctx, targets, opts)
+		sideEnd := min(end, len(sides))
+		sideFrom := min(from, sideEnd)
 		return allChunkMsg{
+			ctx:     ctx,
 			entries: entries,
 			files:   files,
+			sides:   sides[sideFrom:sideEnd],
 			from:    from,
 			gen:     gen,
 			done:    end >= len(entries),
-			err:     err,
+			err:     readResultError(ctx, err),
 		}
 	}
 }
@@ -2755,26 +3110,28 @@ func (m *model) applyConfig(cfg config.Config) tea.Cmd {
 		cfg.Borderless != old.Borderless {
 		m.setSize()
 	}
+	var watchCmd tea.Cmd
+	if cfg.Watch != old.Watch {
+		m.pollGen++
+		if cfg.Watch {
+			// A watcher that failed before is worth retrying: the reason may
+			// have been a limit that was raised since.
+			m.watchOff = false
+			dirs, files := m.watchTargets()
+			watchCmd = tea.Batch(m.startWatch(dirs, files), m.statusTick())
+		} else {
+			m.stopWatch()
+		}
+	}
 	if cfg.Context != old.Context || cfg.IgnoreWhitespace != old.IgnoreWhitespace {
 		// The diffs change shape with the options, and a snapshot taken under
 		// the old ones cannot be compared with a diff taken under the new ones.
 		m.forgetDiffs()
 		next, cmd := m.reloadContent()
 		*m = next.(model)
-		return cmd
+		return tea.Batch(watchCmd, cmd)
 	}
-	if cfg.Watch != old.Watch {
-		if cfg.Watch {
-			// A watcher that failed before is worth retrying: the reason may
-			// have been a limit that was raised since.
-			m.watchOff = false
-			dirs, files := m.watchTargets()
-			return tea.Batch(m.startWatch(dirs, files), m.statusTick())
-		}
-		m.stopWatch()
-		return nil
-	}
-	return nil
+	return watchCmd
 }
 
 // saveSetting persists one TUI toggle, appending the failure to the current

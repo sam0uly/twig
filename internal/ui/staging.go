@@ -495,16 +495,19 @@ func (m model) applyStageDone(msg stageDoneMsg) (tea.Model, tea.Cmd) {
 		next, cmd := m.startAllChanges()
 		nm := next.(model)
 		nm.message = m.message
-		return nm, tea.Batch(loadStatusCmd(false), cmd, setMessageCmd(nm.message))
+		status := nm.reloadStatus(false)
+		return nm, tea.Batch(status, cmd, setMessageCmd(nm.message))
 	}
 	if fileScope || dirScope {
-		return m, tea.Batch(loadStatusCmd(false), setMessageCmd(m.message))
+		status := m.reloadStatus(false)
+		return m, tea.Batch(status, setMessageCmd(m.message))
 	}
 
 	next, load := m.showFile(msg.path, sideStaged)
 	nm := next.(model)
 	nm.message = m.message
-	return nm, tea.Batch(loadStatusCmd(false), load, setMessageCmd(nm.message))
+	status := nm.reloadStatus(false)
+	return nm, tea.Batch(status, load, setMessageCmd(nm.message))
 }
 
 // doneMessage says what happened in the terms the reader used: how many lines,
