@@ -28,7 +28,8 @@ jobs:
       - name: scan for known vulnerabilities
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          "$(go env GOPATH)/bin/govulncheck" -format sarif ./... > results.sarif
+          "$(go env GOPATH)/bin/govulncheck" -format sarif ./... > "$RUNNER_TEMP/raw.sarif"
+          jq '(.runs[]?.results[]? | select(.stacks != null) | .stacks) |= unique' "$RUNNER_TEMP/raw.sarif" > results.sarif
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: always()
         with:
