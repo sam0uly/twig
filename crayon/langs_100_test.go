@@ -311,662 +311,385 @@ func TestNew31ZeroAlloc(t *testing.T) {
 }
 
 // TestAll31NewLanguages exercises multi-line constructs, comments, strings,
-// escapes, interpolations, embeds, and clean EOF state across template, markup,
-// config, shader, and systems languages.
+// escapes, interpolations, embeds, and clean EOF state across all 31 newer
+// languages.
 func TestAll31NewLanguages(t *testing.T) {
-	scanAll := func(t *testing.T, lang *Language, lines []string) [][]tok {
-		t.Helper()
-		b := NewIndexBuilderCap(lang, len(lines))
-		for i, ln := range lines {
-			b.Add(ln, i+1)
-		}
-		if b.s.st&stateOpenMask != 0 || b.s.in.active() || b.s.hd.hasActive() {
-			t.Fatalf("%s left unclosed state at EOF: state=%#x embed=%v hd=%v", lang.name, uint64(b.s.st), b.s.in.active(), b.s.hd.hasActive())
-		}
-		idx := b.Build()
-		out := make([][]tok, len(lines))
-		for i, ln := range lines {
-			out[i] = spansOf(idx.Line(i+1), ln)
-		}
-		return out
+	type lineCheck struct {
+		line  int
+		exact bool
+		toks  []tok
+	}
+	cases := []struct {
+		name   string
+		lang   *Language
+		lines  []string
+		checks []lineCheck
+	}{
+		{
+			name:  "astro",
+			lang:  astroLang,
+			lines: []string{"---", "interface Props { title: string }", "const hr = `", "---", "`;", "---", `<Card title={title}>{items.map(x => x)}</Card>`, `<script>const n: number = 1;</script>`},
+			checks: []lineCheck{
+				{0, true, []tok{{Punct, "---"}}},
+				{1, false, []tok{{Keyword, "interface"}, {Type, "string"}}},
+				{3, true, []tok{{String, "---"}}},
+				{5, true, []tok{{Punct, "---"}}},
+				{6, false, []tok{{Tag, "Card"}, {Key, "title"}, {Function, "map"}}},
+				{7, false, []tok{{Type, "number"}, {Number, "1"}}},
+			},
+		},
+		{
+			name:  "jinja",
+			lang:  jinjaLang,
+			lines: []string{`{#- multi`, `line comment -#}`, `{%- for x in items if x is not none -%}`, `<a href="{{ url }}">{{ x | upper }}</a>`, `<!-- {{ ignored }} -->`, `{% endfor %}`},
+			checks: []lineCheck{
+				{0, false, []tok{{Tag, "{#-"}, {Comment, " multi"}}},
+				{1, false, []tok{{Comment, "line comment "}, {Tag, "-#}"}}},
+				{2, false, []tok{{Tag, "{%-"}, {Keyword, "for"}, {Constant, "none"}, {Tag, "-%}"}}},
+				{3, false, []tok{{Tag, "a"}, {Key, "href"}, {Tag, "{{"}, {Tag, "}}"}}},
+				{4, true, []tok{{Comment, `<!-- {{ ignored }} -->`}}},
+				{5, false, []tok{{Keyword, "endfor"}}},
+			},
+		},
+		{
+			name:  "handlebars",
+			lang:  handlebarsLang,
+			lines: []string{`{{!-- comment with }} inside --}}`, `{{! short }}`, `{{~#each items as |item|~}}`, `<li data-i="{{@index}}">{{{this.html}}}</li>`, `{{~/each~}}`},
+			checks: []lineCheck{
+				{0, true, []tok{{Tag, "{{!--"}, {Comment, " comment with }} inside "}, {Tag, "--}}"}}},
+				{1, true, []tok{{Tag, "{{!"}, {Comment, " short "}, {Tag, "}}"}}},
+				{2, false, []tok{{Tag, "{{~"}, {Keyword, "each"}, {Keyword, "as"}, {Tag, "~}}"}}},
+				{3, false, []tok{{Tag, "@index"}, {Tag, "{{{"}, {Constant, "this"}, {Tag, "}}}"}}},
+			},
+		},
+		{
+			name:  "erb",
+			lang:  erbLang,
+			lines: []string{`<%# ruby template comment %>`, `<p data-x="<%= @user.name -%>">`, `<% if ready == true %>`, `  <%= "literal %>" %>`, `<% end %>`, `</p>`},
+			checks: []lineCheck{
+				{0, true, []tok{{Tag, "<%#"}, {Comment, " ruby template comment "}, {Tag, "%>"}}},
+				{1, false, []tok{{Tag, "<%="}, {Constant, "@user"}, {Tag, "-%>"}}},
+				{2, false, []tok{{Keyword, "if"}, {Boolean, "true"}}},
+				{3, false, []tok{{String, `"literal %>"`}, {Tag, "%>"}}},
+			},
+		},
+		{
+			name:  "ejs",
+			lang:  ejsLang,
+			lines: []string{`<%# ejs comment %>`, `<%_ const ok = true; _%>`, `<%- item.html -%>`, `<% // don't break %>`, `<div><%= ` + "`%>`" + ` %></div>`},
+			checks: []lineCheck{
+				{0, false, []tok{{Comment, " ejs comment "}}},
+				{1, false, []tok{{Tag, "<%_"}, {Keyword, "const"}, {Boolean, "true"}, {Tag, "_%>"}}},
+				{2, false, []tok{{Tag, "<%-"}, {Tag, "-%>"}}},
+				{3, false, []tok{{Comment, "// don't break "}, {Tag, "%>"}}},
+				{4, false, []tok{{String, "`%>`"}, {Tag, "div"}}},
+			},
+		},
+		{
+			name:  "liquid",
+			lang:  liquidLang,
+			lines: []string{`{%- assign ok = true -%}`, `{% if item == nil %}`, `  <span>{{- item.title -}}</span>`, `{% endif %}`},
+			checks: []lineCheck{
+				{0, false, []tok{{Tag, "{%-"}, {Keyword, "assign"}, {Boolean, "true"}, {Tag, "-%}"}}},
+				{1, false, []tok{{Keyword, "if"}, {Constant, "nil"}}},
+				{2, false, []tok{{Tag, "{{-"}, {Tag, "-}}"}}},
+			},
+		},
+		{
+			name:  "diff",
+			lang:  diffLang,
+			lines: []string{`diff --git a/x.go b/x.go`, `index 111..222 100644`, `--- a/x.go`, `+++ b/x.go`, `@@ -1,2 +1,2 @@ func main()`, ` context`, `-removed`, `+added`, `\ No newline at end of file`},
+			checks: []lineCheck{
+				{0, true, []tok{{Keyword, "diff --git a/x.go b/x.go"}}},
+				{2, true, []tok{{Keyword, "--- a/x.go"}}},
+				{3, true, []tok{{Keyword, "+++ b/x.go"}}},
+				{4, true, []tok{{Tag, "@@ -1,2 +1,2 @@"}, {Comment, "func main()"}}},
+				{5, true, nil},
+				{6, true, []tok{{Operator, "-removed"}}},
+				{7, true, []tok{{String, "+added"}}},
+				{8, true, []tok{{Comment, `\ No newline at end of file`}}},
+			},
+		},
+		{
+			name:  "rst",
+			lang:  rstLang,
+			lines: []string{`.. note::`, "Use :ref:`intro` and ``code`` and **bold** with snake_case_ok"},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, ".. note::"}}},
+				{1, false, []tok{{Constant, ":ref"}, {String, "``code``"}, {String, "**bold**"}}},
+			},
+		},
+		{
+			name:  "asciidoc",
+			lang:  asciidocLang,
+			lines: []string{`= Document Title`, `////`, `hidden *block*`, `////`, `== Section`, `// trailing note`, "Run `twig` for *bold*"},
+			checks: []lineCheck{
+				{0, true, []tok{{Keyword, "= Document Title"}}},
+				{2, true, []tok{{Comment, "hidden *block*"}}},
+				{4, true, []tok{{Keyword, "== Section"}}},
+				{6, false, []tok{{String, "`twig`"}, {String, "*bold*"}}},
+			},
+		},
+		{
+			name:  "typst",
+			lang:  typstLang,
+			lines: []string{`= Heading`, `/* outer /* inner */ end */`, `#let x = if ok { auto } else { none }`, "```rust", `fn main() {}`, "```"},
+			checks: []lineCheck{
+				{0, true, []tok{{Keyword, "= Heading"}}},
+				{1, true, []tok{{Comment, "/* outer /* inner */ end */"}}},
+				{2, false, []tok{{Keyword, "let"}, {Constant, "auto"}, {Constant, "none"}}},
+				{4, false, []tok{{Keyword, "fn"}, {Function, "main"}}},
+			},
+		},
+		{
+			name:  "mermaid",
+			lang:  mermaidLang,
+			lines: []string{`%% diagram comment`, `stateDiagram-v2`, `flowchart LR`, `  subgraph Core`, `    A["Box"] --> B`, `  end`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "%% diagram comment"}}},
+				{1, false, []tok{{Keyword, "stateDiagram-v2"}}},
+				{2, false, []tok{{Keyword, "flowchart"}, {Constant, "LR"}}},
+				{4, false, []tok{{String, `"Box"`}}},
+			},
+		},
+		{
+			name:  "gleam",
+			lang:  gleamLang,
+			lines: []string{`//// module doc`, `/// fn doc`, `@deprecated("old")`, `pub fn ok() -> Result(Int, String) { Ok(1) }`, `let s = "line1`, `line2"`},
+			checks: []lineCheck{
+				{0, true, []tok{{Doc, "//// module doc"}}},
+				{1, true, []tok{{Doc, "/// fn doc"}}},
+				{2, false, []tok{{Tag, "@deprecated"}}},
+				{3, false, []tok{{Keyword, "pub"}, {Type, "Result"}, {Constant, "Ok"}}},
+				{5, true, []tok{{String, `line2"`}}},
+			},
+		},
+		{
+			name:  "odin",
+			lang:  odinLang,
+			lines: []string{`/* a /* b */ c */`, `@require_results`, `add :: proc(x: i32) -> (i32, bool) {`, "  s := `multi", "line`", `  return x, true`, `}`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "/* a /* b */ c */"}}},
+				{1, false, []tok{{Tag, "@require_results"}}},
+				{2, false, []tok{{Keyword, "proc"}, {Type, "i32"}, {Type, "bool"}}},
+				{4, true, []tok{{String, "line`"}}},
+			},
+		},
+		{
+			name:  "mojo",
+			lang:  mojoLang,
+			lines: []string{`@value`, `struct Vec2:`, `  fn norm(borrowed self) raises -> Float32:`, `    var s = f"x={self.x:.2f} %d"`, `    return 1.0f`},
+			checks: []lineCheck{
+				{0, false, []tok{{Tag, "@value"}}},
+				{1, false, []tok{{Keyword, "struct"}, {Type, "Vec2"}}},
+				{2, false, []tok{{Keyword, "fn"}, {Keyword, "borrowed"}, {Keyword, "raises"}, {Type, "Float32"}}},
+				{3, false, []tok{{Escape, ":.2f"}, {Escape, "%d"}}},
+			},
+		},
+		{
+			name:  "luau",
+			lang:  luauLang,
+			lines: []string{`export type User = { name: string, ok: boolean }`, `local raw = [=[raw]=]`, "local s = `hi {user.name}!`"},
+			checks: []lineCheck{
+				{0, false, []tok{{Keyword, "export"}, {Keyword, "type"}, {Type, "boolean"}}},
+				{1, false, []tok{{String, "[=[raw]=]"}}},
+				{2, false, []tok{{String, "`hi "}, {Punct, "{"}, {Punct, "}"}}},
+			},
+		},
+		{
+			name:  "gdscript",
+			lang:  gdscriptLang,
+			lines: []string{`## Doc comment`, `@export var pos: Vector2 = Vector2.ZERO`, `func run() -> void:`, `  var s = """a`, `b"""`},
+			checks: []lineCheck{
+				{0, true, []tok{{Doc, "## Doc comment"}}},
+				{1, false, []tok{{Tag, "@export"}, {Keyword, "var"}, {Type, "Vector2"}}},
+				{4, true, []tok{{String, `b"""`}}},
+			},
+		},
+		{
+			name:  "glsl",
+			lang:  glslLang,
+			lines: []string{`#version 450 core`, `uniform mat4 uMVP;`, `void main() { gl_Position = uMVP * vec4(1.0f); }`},
+			checks: []lineCheck{
+				{0, false, []tok{{Keyword, "#"}, {Keyword, "version"}}},
+				{1, false, []tok{{Keyword, "uniform"}, {Type, "mat4"}}},
+				{2, false, []tok{{Constant, "gl_Position"}, {Number, "1.0f"}}},
+			},
+		},
+		{
+			name:  "wgsl",
+			lang:  wgslLang,
+			lines: []string{`/* a /* b */ c */`, `@group(0) @binding(1) var<uniform> u: mat4x4f;`, `@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0f); }`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "/* a /* b */ c */"}}},
+				{1, false, []tok{{Tag, "@group"}, {Tag, "@binding"}, {Type, "mat4x4f"}}},
+				{2, false, []tok{{Tag, "@fragment"}, {Function, "fs_main"}, {Type, "vec4f"}}},
+			},
+		},
+		{
+			name:  "hlsl",
+			lang:  hlslLang,
+			lines: []string{`#include "common.hlsli"`, `cbuffer CB : register(b0) { float4x4 mvp; };`, `Texture2D tex : register(t0);`},
+			checks: []lineCheck{
+				{0, false, []tok{{Keyword, "include"}, {String, `"common.hlsli"`}}},
+				{1, false, []tok{{Keyword, "cbuffer"}, {Keyword, "register"}, {Type, "float4x4"}}},
+				{2, false, []tok{{Type, "Texture2D"}}},
+			},
+		},
+		{
+			name:  "prisma",
+			lang:  prismaLang,
+			lines: []string{`/// Schema doc`, `datasource db { provider = "postgresql" }`, `model User { id Int @id @@index([id]) }`},
+			checks: []lineCheck{
+				{0, true, []tok{{Doc, "/// Schema doc"}}},
+				{1, false, []tok{{Keyword, "datasource"}, {Key, "provider"}}},
+				{2, false, []tok{{Keyword, "model"}, {Type, "Int"}, {Tag, "@id"}, {Tag, "@@index"}}},
+			},
+		},
+		{
+			name:  "cue",
+			lang:  cueLang,
+			lines: []string{`package deploy`, `name: string`, `img: "repo/\(name):v1"`},
+			checks: []lineCheck{
+				{0, false, []tok{{Keyword, "package"}}},
+				{1, false, []tok{{Key, "name"}, {Type, "string"}}},
+				{2, false, []tok{{Key, "img"}, {Punct, `\(`}, {Punct, `)`}}},
+			},
+		},
+		{
+			name:  "rego",
+			lang:  regoLang,
+			lines: []string{`# policy`, `package authz`, `default allow := false`, `allow if { some x in input; not x.blocked }`, "raw := `a", "b`"},
+			checks: []lineCheck{
+				{1, false, []tok{{Keyword, "package"}}},
+				{2, false, []tok{{Keyword, "default"}, {Boolean, "false"}}},
+				{3, false, []tok{{Keyword, "if"}, {Keyword, "some"}, {Keyword, "not"}}},
+				{5, true, []tok{{String, "b`"}}},
+			},
+		},
+		{
+			name:  "jsonnet",
+			lang:  jsonnetLang,
+			lines: []string{`# hash comment`, `/* block */`, `local x = if true then std.extVar('k') else null;`, `{ raw: @"a ""b""" }`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "# hash comment"}}},
+				{1, true, []tok{{Comment, "/* block */"}}},
+				{2, false, []tok{{Keyword, "local"}, {Constant, "std"}, {Constant, "null"}}},
+				{3, false, []tok{{Key, "raw"}, {String, `@"a ""b"""`}}},
+			},
+		},
+		{
+			name:  "kdl",
+			lang:  kdlLang,
+			lines: []string{`/* outer /* inner */ end */`, `node max-conns=128 tls=true fallback=null`, `raw r#"C:\path"#`, `text """`, `hello`, `"""`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "/* outer /* inner */ end */"}}},
+				{1, false, []tok{{Key, "max-conns"}, {Boolean, "true"}, {Constant, "null"}}},
+				{2, false, []tok{{String, `r#"C:\path"#`}}},
+				{4, true, []tok{{String, "hello"}}},
+			},
+		},
+		{
+			name:  "nushell",
+			lang:  nushellLang,
+			lines: []string{`export def run [p: cell-path]: nothing -> record {`, `  let x = { foo-bar: $p, tag: a#b } # trailing`, `}`},
+			checks: []lineCheck{
+				{0, false, []tok{{Keyword, "export"}, {Keyword, "def"}, {Type, "cell-path"}, {Type, "record"}}},
+				{1, false, []tok{{Key, "foo-bar"}, {Constant, "$p"}, {Comment, "# trailing"}}},
+			},
+		},
+		{
+			name:  "thrift",
+			lang:  thriftLang,
+			lines: []string{`/** User service */`, `struct User { 1: required i64 id, 2: optional string name }`, `service API { oneway void ping() }`},
+			checks: []lineCheck{
+				{0, true, []tok{{Doc, "/** User service */"}}},
+				{1, false, []tok{{Keyword, "struct"}, {Keyword, "required"}, {Type, "i64"}}},
+				{2, false, []tok{{Keyword, "service"}, {Keyword, "oneway"}, {Type, "void"}}},
+			},
+		},
+		{
+			name:  "vhdl",
+			lang:  vhdlLang,
+			lines: []string{`-- line comment`, `/* block comment */`, `ENTITY Counter IS`, `  IF clk'event AND clk = '1' THEN`, `    msg := "say ""ok""";`, `  END IF;`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "-- line comment"}}},
+				{1, true, []tok{{Comment, "/* block comment */"}}},
+				{2, false, []tok{{Keyword, "ENTITY"}, {Keyword, "IS"}}},
+				{3, false, []tok{{Keyword, "IF"}, {Keyword, "AND"}, {String, "'1'"}, {Keyword, "THEN"}}},
+				{4, false, []tok{{Escape, `""`}}},
+			},
+		},
+		{
+			name:  "wat",
+			lang:  watLang,
+			lines: []string{`;; line comment`, `(; outer (; inner ;) end ;)`, `(module (func $add (param $x i32) (local.get $x) (i32.const 7)))`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, ";; line comment"}}},
+				{1, true, []tok{{Comment, "(; outer (; inner ;) end ;)"}}},
+				{2, false, []tok{{Keyword, "module"}, {Constant, "$add"}, {Type, "i32"}, {Number, "7"}}},
+			},
+		},
+		{
+			name:  "llvm",
+			lang:  llvmLang,
+			lines: []string{`; ir comment`, `define dso_local i32 @main(ptr %p) nounwind {`, `  ret i32 zeroinitializer`, `}`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "; ir comment"}}},
+				{1, false, []tok{{Keyword, "define"}, {Type, "i32"}, {Tag, "@main"}, {Type, "ptr"}}},
+				{2, false, []tok{{Keyword, "ret"}, {Constant, "zeroinitializer"}}},
+			},
+		},
+		{
+			name:  "pascal",
+			lang:  pascalLang,
+			lines: []string{`// line comment`, `{ brace`, `  comment }`, `(* paren-star *)`, `PROGRAM Demo; VAR s: STRING; BEGIN s := 'it''s'; END.`},
+			checks: []lineCheck{
+				{1, true, []tok{{Comment, "{ brace"}}},
+				{2, true, []tok{{Comment, "  comment }"}}},
+				{3, true, []tok{{Comment, "(* paren-star *)"}}},
+				{4, false, []tok{{Keyword, "PROGRAM"}, {Type, "STRING"}, {Escape, "''"}}},
+			},
+		},
+		{
+			name:  "vb",
+			lang:  vbLang,
+			lines: []string{`' quote comment`, `REM legacy comment`, `Dim remove As Integer = 1`, `If x Is Nothing Then Return "a""b"`},
+			checks: []lineCheck{
+				{0, true, []tok{{Comment, "' quote comment"}}},
+				{1, true, []tok{{Comment, "REM legacy comment"}}},
+				{2, false, []tok{{Keyword, "Dim"}, {Type, "Integer"}, {Number, "1"}}},
+				{3, false, []tok{{Keyword, "If"}, {Constant, "Nothing"}, {Escape, `""`}}},
+			},
+		},
 	}
 
-	t.Run("astro frontmatter, template expr, script and style", func(t *testing.T) {
-		got := scanAll(t, astroLang, []string{
-			"---",
-			"interface Props { title: string }",
-			"const hr = `",
-			"---",
-			"`;",
-			"---",
-			`<Card title={title}>{items.map(x => x)}</Card>`,
-			`<script>const n: number = 1;</script>`,
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := NewIndexBuilderCap(tc.lang, len(tc.lines))
+			for i, ln := range tc.lines {
+				b.Add(ln, i+1)
+			}
+			if b.s.st&stateOpenMask != 0 || b.s.in.active() || b.s.hd.hasActive() {
+				t.Fatalf("%s left unclosed state at EOF: state=%#x embed=%v hd=%v", tc.lang.name, uint64(b.s.st), b.s.in.active(), b.s.hd.hasActive())
+			}
+			idx := b.Build()
+			for _, chk := range tc.checks {
+				got := spansOf(idx.Line(chk.line+1), tc.lines[chk.line])
+				if chk.exact {
+					if !equalTokens(got, chk.toks) {
+						t.Fatalf("line %d = %v, want %v", chk.line, got, chk.toks)
+					}
+					continue
+				}
+				for _, want := range chk.toks {
+					if !hasTok(got, want) {
+						t.Fatalf("line %d missing %v in %v", chk.line, want, got)
+					}
+				}
+			}
 		})
-		if !equalTokens(got[0], []tok{{Punct, "---"}}) {
-			t.Fatalf("frontmatter opener = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "interface"}) || !hasTok(got[1], tok{Type, "string"}) {
-			t.Fatalf("frontmatter TS = %v", got[1])
-		}
-		if !equalTokens(got[3], []tok{{String, "---"}}) {
-			t.Fatalf("--- inside TS template literal prematurely closed frontmatter: %v", got[3])
-		}
-		if !equalTokens(got[5], []tok{{Punct, "---"}}) {
-			t.Fatalf("frontmatter closer = %v", got[5])
-		}
-		if !hasTok(got[6], tok{Tag, "Card"}) || !hasTok(got[6], tok{Key, "title"}) || !hasTok(got[6], tok{Function, "map"}) {
-			t.Fatalf("astro template = %v", got[6])
-		}
-		if !hasTok(got[7], tok{Type, "number"}) || !hasTok(got[7], tok{Number, "1"}) {
-			t.Fatalf("astro inline script = %v", got[7])
-		}
-	})
-
-	t.Run("jinja comments, control tags, expressions, trim, attributes", func(t *testing.T) {
-		got := scanAll(t, jinjaLang, []string{
-			`{#- multi`,
-			`line comment -#}`,
-			`{%- for x in items if x is not none -%}`,
-			`<a href="{{ url }}">{{ x | upper }}</a>`,
-			`<!-- {{ ignored }} -->`,
-			`{% endfor %}`,
-		})
-		if !hasTok(got[0], tok{Tag, "{#-"}) || !hasTok(got[0], tok{Comment, " multi"}) {
-			t.Fatalf("jinja comment start = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Comment, "line comment "}) || !hasTok(got[1], tok{Tag, "-#}"}) {
-			t.Fatalf("jinja comment end = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "{%-"}) || !hasTok(got[2], tok{Keyword, "for"}) || !hasTok(got[2], tok{Constant, "none"}) || !hasTok(got[2], tok{Tag, "-%}"}) {
-			t.Fatalf("jinja for = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Tag, "a"}) || !hasTok(got[3], tok{Key, "href"}) || !hasTok(got[3], tok{Tag, "{{"}) || !hasTok(got[3], tok{Tag, "}}"}) {
-			t.Fatalf("jinja attr+expr = %v", got[3])
-		}
-		if !equalTokens(got[4], []tok{{Comment, `<!-- {{ ignored }} -->`}}) {
-			t.Fatalf("jinja HTML comment = %v", got[4])
-		}
-		if !hasTok(got[5], tok{Keyword, "endfor"}) {
-			t.Fatalf("jinja endfor = %v", got[5])
-		}
-	})
-
-	t.Run("handlebars comments, triple-stache, trim, helpers", func(t *testing.T) {
-		got := scanAll(t, handlebarsLang, []string{
-			`{{!-- comment with }} inside --}}`,
-			`{{! short }}`,
-			`{{~#each items as |item|~}}`,
-			`<li data-i="{{@index}}">{{{this.html}}}</li>`,
-			`{{~/each~}}`,
-		})
-		if !equalTokens(got[0], []tok{{Tag, "{{!--"}, {Comment, " comment with }} inside "}, {Tag, "--}}"}}) {
-			t.Fatalf("hbs block comment = %v", got[0])
-		}
-		if !equalTokens(got[1], []tok{{Tag, "{{!"}, {Comment, " short "}, {Tag, "}}"}}) {
-			t.Fatalf("hbs short comment = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "{{~"}) || !hasTok(got[2], tok{Keyword, "each"}) || !hasTok(got[2], tok{Keyword, "as"}) || !hasTok(got[2], tok{Tag, "~}}"}) {
-			t.Fatalf("hbs each = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Tag, "@index"}) || !hasTok(got[3], tok{Tag, "{{{"}) || !hasTok(got[3], tok{Constant, "this"}) || !hasTok(got[3], tok{Tag, "}}}"}) {
-			t.Fatalf("hbs triple-stache = %v", got[3])
-		}
-	})
-
-	t.Run("erb ruby embeds, comments, trim, strings containing %>", func(t *testing.T) {
-		got := scanAll(t, erbLang, []string{
-			`<%# ruby template comment %>`,
-			`<p data-x="<%= @user.name -%>">`,
-			`<% if ready == true %>`,
-			`  <%= "literal %>" %>`,
-			`<% end %>`,
-			`</p>`,
-		})
-		if !equalTokens(got[0], []tok{{Tag, "<%#"}, {Comment, " ruby template comment "}, {Tag, "%>"}}) {
-			t.Fatalf("erb comment = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Tag, "<%="}) || !hasTok(got[1], tok{Constant, "@user"}) || !hasTok(got[1], tok{Tag, "-%>"}) {
-			t.Fatalf("erb attr = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "if"}) || !hasTok(got[2], tok{Boolean, "true"}) {
-			t.Fatalf("erb if = %v", got[2])
-		}
-		if !hasTok(got[3], tok{String, `"literal %>"`}) || !hasTok(got[3], tok{Tag, "%>"}) {
-			t.Fatalf("erb string with close marker = %v", got[3])
-		}
-	})
-
-	t.Run("ejs javascript embeds, comments, slurp tags, inline // comment", func(t *testing.T) {
-		got := scanAll(t, ejsLang, []string{
-			`<%# ejs comment %>`,
-			`<%_ const ok = true; _%>`,
-			`<%- item.html -%>`,
-			`<% // don't break %>`,
-			`<div><%= ` + "`%>`" + ` %></div>`,
-		})
-		if !hasTok(got[0], tok{Comment, " ejs comment "}) {
-			t.Fatalf("ejs comment = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Tag, "<%_"}) || !hasTok(got[1], tok{Keyword, "const"}) || !hasTok(got[1], tok{Boolean, "true"}) || !hasTok(got[1], tok{Tag, "_%>"}) {
-			t.Fatalf("ejs slurp = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "<%-"}) || !hasTok(got[2], tok{Tag, "-%>"}) {
-			t.Fatalf("ejs trim = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Comment, "// don't break "}) || !hasTok(got[3], tok{Tag, "%>"}) {
-			t.Fatalf("ejs line comment = %v", got[3])
-		}
-		if !hasTok(got[4], tok{String, "`%>`"}) || !hasTok(got[4], tok{Tag, "div"}) {
-			t.Fatalf("ejs template literal with close marker = %v", got[4])
-		}
-	})
-
-	t.Run("liquid tags, filters, trim, nil and bools", func(t *testing.T) {
-		got := scanAll(t, liquidLang, []string{
-			`{%- assign ok = true -%}`,
-			`{% if item == nil %}`,
-			`  <span>{{- item.title -}}</span>`,
-			`{% endif %}`,
-		})
-		if !hasTok(got[0], tok{Tag, "{%-"}) || !hasTok(got[0], tok{Keyword, "assign"}) || !hasTok(got[0], tok{Boolean, "true"}) || !hasTok(got[0], tok{Tag, "-%}"}) {
-			t.Fatalf("liquid assign = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "if"}) || !hasTok(got[1], tok{Constant, "nil"}) {
-			t.Fatalf("liquid if = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "{{-"}) || !hasTok(got[2], tok{Tag, "-}}"}) {
-			t.Fatalf("liquid output = %v", got[2])
-		}
-	})
-
-	t.Run("diff unified headers, hunks, adds, dels, context", func(t *testing.T) {
-		got := scanAll(t, diffLang, []string{
-			`diff --git a/x.go b/x.go`,
-			`index 111..222 100644`,
-			`--- a/x.go`,
-			`+++ b/x.go`,
-			`@@ -1,2 +1,2 @@ func main()`,
-			` context`,
-			`-removed`,
-			`+added`,
-			`\ No newline at end of file`,
-		})
-		if !equalTokens(got[0], []tok{{Keyword, "diff --git a/x.go b/x.go"}}) {
-			t.Fatalf("diff header = %v", got[0])
-		}
-		if !equalTokens(got[2], []tok{{Keyword, "--- a/x.go"}}) || !equalTokens(got[3], []tok{{Keyword, "+++ b/x.go"}}) {
-			t.Fatalf("diff ---/+++ = %v / %v", got[2], got[3])
-		}
-		if !equalTokens(got[4], []tok{{Tag, "@@ -1,2 +1,2 @@"}, {Comment, "func main()"}}) {
-			t.Fatalf("diff hunk = %v", got[4])
-		}
-		if len(got[5]) != 0 {
-			t.Fatalf("diff context should be plain, got %v", got[5])
-		}
-		if !equalTokens(got[6], []tok{{Operator, "-removed"}}) || !equalTokens(got[7], []tok{{String, "+added"}}) {
-			t.Fatalf("diff -/+ = %v / %v", got[6], got[7])
-		}
-		if !equalTokens(got[8], []tok{{Comment, `\ No newline at end of file`}}) {
-			t.Fatalf("diff no-newline = %v", got[8])
-		}
-	})
-
-	t.Run("rst comments, roles, inline code, emphasis", func(t *testing.T) {
-		got := scanAll(t, rstLang, []string{
-			`.. note::`,
-			"Use :ref:`intro` and ``code`` and **bold** with snake_case_ok",
-		})
-		if !equalTokens(got[0], []tok{{Comment, ".. note::"}}) {
-			t.Fatalf("rst directive/comment = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Constant, ":ref"}) || !hasTok(got[1], tok{String, "``code``"}) || !hasTok(got[1], tok{String, "**bold**"}) {
-			t.Fatalf("rst body = %v", got[1])
-		}
-	})
-
-	t.Run("asciidoc headings, line comments, //// block comments, emphasis", func(t *testing.T) {
-		got := scanAll(t, asciidocLang, []string{
-			`= Document Title`,
-			`////`,
-			`hidden *block*`,
-			`////`,
-			`== Section`,
-			`// trailing note`,
-			`Run ` + "`twig`" + ` for *bold*`,
-		})
-		if !equalTokens(got[0], []tok{{Keyword, "= Document Title"}}) {
-			t.Fatalf("adoc heading = %v", got[0])
-		}
-		if !equalTokens(got[2], []tok{{Comment, "hidden *block*"}}) {
-			t.Fatalf("adoc block comment = %v", got[2])
-		}
-		if !equalTokens(got[4], []tok{{Keyword, "== Section"}}) {
-			t.Fatalf("adoc h2 = %v", got[4])
-		}
-		if !hasTok(got[6], tok{String, "`twig`"}) || !hasTok(got[6], tok{String, "*bold*"}) {
-			t.Fatalf("adoc inline = %v", got[6])
-		}
-	})
-
-	t.Run("typst headings, nested comments, keywords, fenced rust block", func(t *testing.T) {
-		got := scanAll(t, typstLang, []string{
-			`= Heading`,
-			`/* outer /* inner */ end */`,
-			`#let x = if ok { auto } else { none }`,
-			"```rust",
-			`fn main() {}`,
-			"```",
-		})
-		if !equalTokens(got[0], []tok{{Keyword, "= Heading"}}) {
-			t.Fatalf("typst heading = %v", got[0])
-		}
-		if !equalTokens(got[1], []tok{{Comment, "/* outer /* inner */ end */"}}) {
-			t.Fatalf("typst nested comment = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "let"}) || !hasTok(got[2], tok{Constant, "auto"}) || !hasTok(got[2], tok{Constant, "none"}) {
-			t.Fatalf("typst code = %v", got[2])
-		}
-		if !hasTok(got[4], tok{Keyword, "fn"}) || !hasTok(got[4], tok{Function, "main"}) {
-			t.Fatalf("typst fenced rust = %v", got[4])
-		}
-	})
-
-	t.Run("mermaid comments, diagram keywords, directions, strings", func(t *testing.T) {
-		got := scanAll(t, mermaidLang, []string{
-			`%% diagram comment`,
-			`stateDiagram-v2`,
-			`flowchart LR`,
-			`  subgraph Core`,
-			`    A["Box"] --> B`,
-			`  end`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "%% diagram comment"}}) {
-			t.Fatalf("mermaid comment = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "stateDiagram-v2"}) {
-			t.Fatalf("mermaid hyphenated keyword = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "flowchart"}) || !hasTok(got[2], tok{Constant, "LR"}) {
-			t.Fatalf("mermaid flowchart = %v", got[2])
-		}
-		if !hasTok(got[4], tok{String, `"Box"`}) {
-			t.Fatalf("mermaid string = %v", got[4])
-		}
-	})
-
-	t.Run("gleam doc comments, decorators, multiline strings, constructors", func(t *testing.T) {
-		got := scanAll(t, gleamLang, []string{
-			`//// module doc`,
-			`/// fn doc`,
-			`@deprecated("old")`,
-			`pub fn ok() -> Result(Int, String) { Ok(1) }`,
-			`let s = "line1`,
-			`line2"`,
-		})
-		if !equalTokens(got[0], []tok{{Doc, "//// module doc"}}) || !equalTokens(got[1], []tok{{Doc, "/// fn doc"}}) {
-			t.Fatalf("gleam docs = %v / %v", got[0], got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "@deprecated"}) {
-			t.Fatalf("gleam decorator = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Keyword, "pub"}) || !hasTok(got[3], tok{Type, "Result"}) || !hasTok(got[3], tok{Constant, "Ok"}) {
-			t.Fatalf("gleam fn = %v", got[3])
-		}
-		if !equalTokens(got[5], []tok{{String, `line2"`}}) {
-			t.Fatalf("gleam multiline string = %v", got[5])
-		}
-	})
-
-	t.Run("odin nested comments, raw backtick strings, proc and types", func(t *testing.T) {
-		got := scanAll(t, odinLang, []string{
-			`/* a /* b */ c */`,
-			`@require_results`,
-			`add :: proc(x: i32) -> (i32, bool) {`,
-			"  s := `multi",
-			"line`",
-			`  return x, true`,
-			`}`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "/* a /* b */ c */"}}) {
-			t.Fatalf("odin nested = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Tag, "@require_results"}) {
-			t.Fatalf("odin attr = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "proc"}) || !hasTok(got[2], tok{Type, "i32"}) || !hasTok(got[2], tok{Type, "bool"}) {
-			t.Fatalf("odin proc = %v", got[2])
-		}
-		if !equalTokens(got[4], []tok{{String, "line`"}}) {
-			t.Fatalf("odin raw string = %v", got[4])
-		}
-	})
-
-	t.Run("mojo struct, fn, f-string, printf, decorator", func(t *testing.T) {
-		got := scanAll(t, mojoLang, []string{
-			`@value`,
-			`struct Vec2:`,
-			`  fn norm(borrowed self) raises -> Float32:`,
-			`    var s = f"x={self.x:.2f} %d"`,
-			`    return 1.0f`,
-		})
-		if !hasTok(got[0], tok{Tag, "@value"}) {
-			t.Fatalf("mojo decorator = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "struct"}) || !hasTok(got[1], tok{Type, "Vec2"}) {
-			t.Fatalf("mojo struct = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "fn"}) || !hasTok(got[2], tok{Keyword, "borrowed"}) || !hasTok(got[2], tok{Keyword, "raises"}) || !hasTok(got[2], tok{Type, "Float32"}) {
-			t.Fatalf("mojo fn = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Escape, ":.2f"}) || !hasTok(got[3], tok{Escape, "%d"}) {
-			t.Fatalf("mojo f-string = %v", got[3])
-		}
-	})
-
-	t.Run("luau typed exports, long bracket raw strings, backtick interpolation", func(t *testing.T) {
-		got := scanAll(t, luauLang, []string{
-			`export type User = { name: string, ok: boolean }`,
-			`local raw = [=[raw]=]`,
-			"local s = `hi {user.name}!`",
-		})
-		if !hasTok(got[0], tok{Keyword, "export"}) || !hasTok(got[0], tok{Keyword, "type"}) || !hasTok(got[0], tok{Type, "boolean"}) {
-			t.Fatalf("luau type = %v", got[0])
-		}
-		if !hasTok(got[1], tok{String, "[=[raw]=]"}) {
-			t.Fatalf("luau long string = %v", got[1])
-		}
-		if !hasTok(got[2], tok{String, "`hi "}) || !hasTok(got[2], tok{Punct, "{"}) || !hasTok(got[2], tok{Punct, "}"}) {
-			t.Fatalf("luau interp = %v", got[2])
-		}
-	})
-
-	t.Run("gdscript doc comments, decorators, triple strings, types", func(t *testing.T) {
-		got := scanAll(t, gdscriptLang, []string{
-			`## Doc comment`,
-			`@export var pos: Vector2 = Vector2.ZERO`,
-			`func run() -> void:`,
-			`  var s = """a`,
-			`b"""`,
-		})
-		if !equalTokens(got[0], []tok{{Doc, "## Doc comment"}}) {
-			t.Fatalf("gdscript doc = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Tag, "@export"}) || !hasTok(got[1], tok{Keyword, "var"}) || !hasTok(got[1], tok{Type, "Vector2"}) {
-			t.Fatalf("gdscript export = %v", got[1])
-		}
-		if !equalTokens(got[4], []tok{{String, `b"""`}}) {
-			t.Fatalf("gdscript triple string = %v", got[4])
-		}
-	})
-
-	t.Run("glsl preprocessor, uniforms, vectors, built-ins, float suffixes", func(t *testing.T) {
-		got := scanAll(t, glslLang, []string{
-			`#version 450 core`,
-			`uniform mat4 uMVP;`,
-			`void main() { gl_Position = uMVP * vec4(1.0f); }`,
-		})
-		if !hasTok(got[0], tok{Keyword, "#"}) || !hasTok(got[0], tok{Keyword, "version"}) {
-			t.Fatalf("glsl preproc = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "uniform"}) || !hasTok(got[1], tok{Type, "mat4"}) {
-			t.Fatalf("glsl uniform = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Constant, "gl_Position"}) || !hasTok(got[2], tok{Number, "1.0f"}) {
-			t.Fatalf("glsl main = %v", got[2])
-		}
-	})
-
-	t.Run("wgsl nested comments, attributes, vectors", func(t *testing.T) {
-		got := scanAll(t, wgslLang, []string{
-			`/* a /* b */ c */`,
-			`@group(0) @binding(1) var<uniform> u: mat4x4f;`,
-			`@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0f); }`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "/* a /* b */ c */"}}) {
-			t.Fatalf("wgsl nested = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Tag, "@group"}) || !hasTok(got[1], tok{Tag, "@binding"}) || !hasTok(got[1], tok{Type, "mat4x4f"}) {
-			t.Fatalf("wgsl binding = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Tag, "@fragment"}) || !hasTok(got[2], tok{Function, "fs_main"}) || !hasTok(got[2], tok{Type, "vec4f"}) {
-			t.Fatalf("wgsl fn = %v", got[2])
-		}
-	})
-
-	t.Run("hlsl preproc, cbuffer, Texture2D, float4", func(t *testing.T) {
-		got := scanAll(t, hlslLang, []string{
-			`#include "common.hlsli"`,
-			`cbuffer CB : register(b0) { float4x4 mvp; };`,
-			`Texture2D tex : register(t0);`,
-		})
-		if !hasTok(got[0], tok{Keyword, "include"}) || !hasTok(got[0], tok{String, `"common.hlsli"`}) {
-			t.Fatalf("hlsl include = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "cbuffer"}) || !hasTok(got[1], tok{Keyword, "register"}) || !hasTok(got[1], tok{Type, "float4x4"}) {
-			t.Fatalf("hlsl cbuffer = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Type, "Texture2D"}) {
-			t.Fatalf("hlsl Texture2D = %v", got[2])
-		}
-	})
-
-	t.Run("prisma doc comments, model, @id, @@index, key=val", func(t *testing.T) {
-		got := scanAll(t, prismaLang, []string{
-			`/// Schema doc`,
-			`datasource db { provider = "postgresql" }`,
-			`model User { id Int @id @@index([id]) }`,
-		})
-		if !equalTokens(got[0], []tok{{Doc, "/// Schema doc"}}) {
-			t.Fatalf("prisma doc = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "datasource"}) || !hasTok(got[1], tok{Key, "provider"}) {
-			t.Fatalf("prisma datasource = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "model"}) || !hasTok(got[2], tok{Type, "Int"}) || !hasTok(got[2], tok{Tag, "@id"}) || !hasTok(got[2], tok{Tag, "@@index"}) {
-			t.Fatalf("prisma model = %v", got[2])
-		}
-	})
-
-	t.Run("cue package, keys, types, backslash interpolation", func(t *testing.T) {
-		got := scanAll(t, cueLang, []string{
-			`package deploy`,
-			`name: string`,
-			`img: "repo/\(name):v1"`,
-		})
-		if !hasTok(got[0], tok{Keyword, "package"}) {
-			t.Fatalf("cue package = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Key, "name"}) || !hasTok(got[1], tok{Type, "string"}) {
-			t.Fatalf("cue field = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Key, "img"}) || !hasTok(got[2], tok{Punct, `\(`}) || !hasTok(got[2], tok{Punct, `)`}) {
-			t.Fatalf("cue interp = %v", got[2])
-		}
-	})
-
-	t.Run("rego package, rules, raw backtick strings", func(t *testing.T) {
-		got := scanAll(t, regoLang, []string{
-			`# policy`,
-			`package authz`,
-			`default allow := false`,
-			`allow if { some x in input; not x.blocked }`,
-			"raw := `a",
-			"b`",
-		})
-		if !hasTok(got[1], tok{Keyword, "package"}) || !hasTok(got[2], tok{Keyword, "default"}) || !hasTok(got[2], tok{Boolean, "false"}) {
-			t.Fatalf("rego header = %v / %v", got[1], got[2])
-		}
-		if !hasTok(got[3], tok{Keyword, "if"}) || !hasTok(got[3], tok{Keyword, "some"}) || !hasTok(got[3], tok{Keyword, "not"}) {
-			t.Fatalf("rego rule = %v", got[3])
-		}
-		if !equalTokens(got[5], []tok{{String, "b`"}}) {
-			t.Fatalf("rego raw = %v", got[5])
-		}
-	})
-
-	t.Run("jsonnet local, std, verbatim string, comments", func(t *testing.T) {
-		got := scanAll(t, jsonnetLang, []string{
-			`# hash comment`,
-			`/* block */`,
-			`local x = if true then std.extVar('k') else null;`,
-			`{ raw: @"a ""b""" }`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "# hash comment"}}) || !equalTokens(got[1], []tok{{Comment, "/* block */"}}) {
-			t.Fatalf("jsonnet comments = %v / %v", got[0], got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "local"}) || !hasTok(got[2], tok{Constant, "std"}) || !hasTok(got[2], tok{Constant, "null"}) {
-			t.Fatalf("jsonnet expr = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Key, "raw"}) || !hasTok(got[3], tok{String, `@"a ""b"""`}) {
-			t.Fatalf("jsonnet verbatim = %v", got[3])
-		}
-	})
-
-	t.Run("kdl nested comments, hyphenated props, raw and triple strings", func(t *testing.T) {
-		got := scanAll(t, kdlLang, []string{
-			`/* outer /* inner */ end */`,
-			`node max-conns=128 tls=true fallback=null`,
-			`raw r#"C:\path"#`,
-			`text """`,
-			`hello`,
-			`"""`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "/* outer /* inner */ end */"}}) {
-			t.Fatalf("kdl nested = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Key, "max-conns"}) || !hasTok(got[1], tok{Boolean, "true"}) || !hasTok(got[1], tok{Constant, "null"}) {
-			t.Fatalf("kdl props = %v", got[1])
-		}
-		if !hasTok(got[2], tok{String, `r#"C:\path"#`}) {
-			t.Fatalf("kdl raw = %v", got[2])
-		}
-		if !equalTokens(got[4], []tok{{String, "hello"}}) {
-			t.Fatalf("kdl triple = %v", got[4])
-		}
-	})
-
-	t.Run("nushell def, hyphenated types/keys, vars, hashSpace", func(t *testing.T) {
-		got := scanAll(t, nushellLang, []string{
-			`export def run [p: cell-path]: nothing -> record {`,
-			`  let x = { foo-bar: $p, tag: a#b } # trailing`,
-			`}`,
-		})
-		if !hasTok(got[0], tok{Keyword, "export"}) || !hasTok(got[0], tok{Keyword, "def"}) || !hasTok(got[0], tok{Type, "cell-path"}) || !hasTok(got[0], tok{Type, "record"}) {
-			t.Fatalf("nushell def = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Key, "foo-bar"}) || !hasTok(got[1], tok{Constant, "$p"}) || !hasTok(got[1], tok{Comment, "# trailing"}) {
-			t.Fatalf("nushell body = %v", got[1])
-		}
-	})
-
-	t.Run("thrift doc block, struct, service, types", func(t *testing.T) {
-		got := scanAll(t, thriftLang, []string{
-			`/** User service */`,
-			`struct User { 1: required i64 id, 2: optional string name }`,
-			`service API { oneway void ping() }`,
-		})
-		if !equalTokens(got[0], []tok{{Doc, "/** User service */"}}) {
-			t.Fatalf("thrift doc = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "struct"}) || !hasTok(got[1], tok{Keyword, "required"}) || !hasTok(got[1], tok{Type, "i64"}) {
-			t.Fatalf("thrift struct = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "service"}) || !hasTok(got[2], tok{Keyword, "oneway"}) || !hasTok(got[2], tok{Type, "void"}) {
-			t.Fatalf("thrift service = %v", got[2])
-		}
-	})
-
-	t.Run("vhdl nocase, bit literals, attributes, doubled quotes, block comments", func(t *testing.T) {
-		got := scanAll(t, vhdlLang, []string{
-			`-- line comment`,
-			`/* block comment */`,
-			`ENTITY Counter IS`,
-			`  IF clk'event AND clk = '1' THEN`,
-			`    msg := "say ""ok""";`,
-			`  END IF;`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "-- line comment"}}) || !equalTokens(got[1], []tok{{Comment, "/* block comment */"}}) {
-			t.Fatalf("vhdl comments = %v / %v", got[0], got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "ENTITY"}) || !hasTok(got[2], tok{Keyword, "IS"}) {
-			t.Fatalf("vhdl entity = %v", got[2])
-		}
-		if !hasTok(got[3], tok{Keyword, "IF"}) || !hasTok(got[3], tok{Keyword, "AND"}) || !hasTok(got[3], tok{String, "'1'"}) || !hasTok(got[3], tok{Keyword, "THEN"}) {
-			t.Fatalf("vhdl clk'event + bit lit = %v", got[3])
-		}
-		if !hasTok(got[4], tok{Escape, `""`}) {
-			t.Fatalf("vhdl doubled quote = %v", got[4])
-		}
-	})
-
-	t.Run("wat nested block comments, $vars, s-expr instructions", func(t *testing.T) {
-		got := scanAll(t, watLang, []string{
-			`;; line comment`,
-			`(; outer (; inner ;) end ;)`,
-			`(module (func $add (param $x i32) (local.get $x) (i32.const 7)))`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, ";; line comment"}}) || !equalTokens(got[1], []tok{{Comment, "(; outer (; inner ;) end ;)"}}) {
-			t.Fatalf("wat comments = %v / %v", got[0], got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "module"}) || !hasTok(got[2], tok{Constant, "$add"}) || !hasTok(got[2], tok{Type, "i32"}) || !hasTok(got[2], tok{Number, "7"}) {
-			t.Fatalf("wat body = %v", got[2])
-		}
-	})
-
-	t.Run("llvm ir comments, globals, types, instructions, constants", func(t *testing.T) {
-		got := scanAll(t, llvmLang, []string{
-			`; ir comment`,
-			`define dso_local i32 @main(ptr %p) nounwind {`,
-			`  ret i32 zeroinitializer`,
-			`}`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "; ir comment"}}) {
-			t.Fatalf("llvm comment = %v", got[0])
-		}
-		if !hasTok(got[1], tok{Keyword, "define"}) || !hasTok(got[1], tok{Type, "i32"}) || !hasTok(got[1], tok{Tag, "@main"}) || !hasTok(got[1], tok{Type, "ptr"}) {
-			t.Fatalf("llvm define = %v", got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "ret"}) || !hasTok(got[2], tok{Constant, "zeroinitializer"}) {
-			t.Fatalf("llvm ret = %v", got[2])
-		}
-	})
-
-	t.Run("pascal nocase, three comment forms, doubled single quotes", func(t *testing.T) {
-		got := scanAll(t, pascalLang, []string{
-			`// line comment`,
-			`{ brace`,
-			`  comment }`,
-			`(* paren-star *)`,
-			`PROGRAM Demo; VAR s: STRING; BEGIN s := 'it''s'; END.`,
-		})
-		if !equalTokens(got[1], []tok{{Comment, "{ brace"}}) || !equalTokens(got[2], []tok{{Comment, "  comment }"}}) {
-			t.Fatalf("pascal brace block = %v / %v", got[1], got[2])
-		}
-		if !equalTokens(got[3], []tok{{Comment, "(* paren-star *)"}}) {
-			t.Fatalf("pascal alt block = %v", got[3])
-		}
-		if !hasTok(got[4], tok{Keyword, "PROGRAM"}) || !hasTok(got[4], tok{Type, "STRING"}) || !hasTok(got[4], tok{Escape, "''"}) {
-			t.Fatalf("pascal code = %v", got[4])
-		}
-	})
-
-	t.Run("vb nocase, apostrophe + REM comments without breaking remove, doubled quotes", func(t *testing.T) {
-		got := scanAll(t, vbLang, []string{
-			`' quote comment`,
-			`REM legacy comment`,
-			`Dim remove As Integer = 1`,
-			`If x Is Nothing Then Return "a""b"`,
-		})
-		if !equalTokens(got[0], []tok{{Comment, "' quote comment"}}) || !equalTokens(got[1], []tok{{Comment, "REM legacy comment"}}) {
-			t.Fatalf("vb comments = %v / %v", got[0], got[1])
-		}
-		if !hasTok(got[2], tok{Keyword, "Dim"}) || !hasTok(got[2], tok{Type, "Integer"}) || !hasTok(got[2], tok{Number, "1"}) {
-			t.Fatalf("vb identifier starting with rem broke: %v", got[2])
-		}
-		if !hasTok(got[3], tok{Keyword, "If"}) || !hasTok(got[3], tok{Constant, "Nothing"}) || !hasTok(got[3], tok{Escape, `""`}) {
-			t.Fatalf("vb body = %v", got[3])
-		}
-	})
+	}
 }
 
 // TestLazyPreparedConcurrency exercises concurrent first-use initialization of
