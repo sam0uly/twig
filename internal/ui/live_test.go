@@ -571,6 +571,147 @@ func TestRememberDiffHoldsFewBaselines(t *testing.T) {
 	}
 }
 
+func TestRememberDiffDropsPagedSourceBytes(t *testing.T) {
+	const lines = 5000
+	line := strings.Repeat("x", 1024)
+	var before, after strings.Builder
+	before.Grow(lines * (len(line) + 1))
+	after.Grow(lines * (len(line) + 1))
+	for i := range lines {
+		before.WriteString(line)
+		before.WriteByte('\n')
+		if i == lines/2 {
+			after.WriteString("changed ")
+		}
+		after.WriteString(line)
+		after.WriteByte('\n')
+	}
+	f := diff.Generate("huge.go", diff.Modified, before.String(), after.String(),
+		diff.GenerateOptions{Context: lines})
+	if !f.Paged() || f.Additions+f.Deletions != 2 {
+		t.Fatalf("fixture is paged=%t with %d changes, want a paged two-change diff",
+			f.Paged(), f.Additions+f.Deletions)
+	}
+	if f.Bytes() <= maxLiveFileBytes {
+		t.Fatalf("fixture holds %d bytes, want more than the per-file budget", f.Bytes())
+	}
+	m := testModel(120, 24)
+	m.cfg.Follow = true
+	m.rememberDiff("huge.go", edited(map[int]string{10: "small"}), false)
+	m.rememberDiff("huge.go", f, false)
+	entry := m.liveNews[livePath{path: "huge.go"}]
+	if entry == nil {
+		t.Fatal("the stat baseline went with the oversized diff")
+	}
+	if entry.diff != nil || entry.bytes != 0 || m.liveBytes != 0 {
+		t.Fatal("an oversized paged source remained in live bookkeeping")
+	}
+	if got := m.heldDiffs(); got != 0 {
+		t.Fatalf("%d baselines held, want none", got)
+	}
+}
+
+func TestRememberDiffEvictsByBytesAndResets(t *testing.T) {
+	m := testModel(120, 24)
+	m.cfg.Follow = true
+	const files = 3
+	size := maxLiveFileBytes * 3 / 4
+	keys := make([]livePath, files)
+	m.liveNews = make(map[livePath]*liveFile, files)
+	for i := range files {
+		keys[i] = livePath{path: fmt.Sprintf("large%d.go", i)}
+		m.liveNews[keys[i]] = &liveFile{size: int64(i + 1), mtime: int64(i + 11)}
+	}
+	for _, key := range keys {
+		f := &diff.File{
+			NewPath:   key.path,
+			Additions: 1,
+			Lines:     []diff.Line{{Kind: diff.Addition, Text: strings.Repeat("x", size)}},
+		}
+		m.rememberDiff(key.path, f, false)
+	}
+
+	if got := m.heldDiffs(); got != 2 {
+		t.Fatalf("%d baselines held, want two within the byte budget", got)
+	}
+	if len(m.liveNews) != files || m.liveBytes > maxLiveBytes {
+		t.Fatalf("stats=%d bytes=%d, want all stats and at most %d bytes", len(m.liveNews), m.liveBytes, maxLiveBytes)
+	}
+	var accounted int
+	for _, key := range m.liveOrder {
+		entry := m.liveNews[key]
+		if entry == nil || entry.diff == nil {
+			t.Fatalf("eviction queue contains a stale key: %v", key)
+		}
+		accounted += entry.bytes
+	}
+	if accounted != m.liveBytes {
+		t.Fatalf("accounted bytes = %d, tracked %d", m.liveBytes, accounted)
+	}
+	if newest := m.liveNews[keys[files-1]]; newest.diff == nil {
+		t.Fatal("the newest baseline was evicted")
+	}
+	for i, key := range keys {
+		entry := m.liveNews[key]
+		if entry.size != int64(i+1) || entry.mtime != int64(i+11) {
+			t.Fatalf("stat for %v changed to %d/%d", key, entry.size, entry.mtime)
+		}
+	}
+
+	m.forgetDiffs()
+	if m.heldDiffs() != 0 || len(m.liveOrder) != 0 || m.liveBytes != 0 {
+		t.Fatal("reset kept diff bookkeeping")
+	}
+	if len(m.liveNews) != files {
+		t.Fatal("reset dropped stat baselines")
+	}
+	m.rememberDiff("after-reset.go", edited(map[int]string{10: "new"}), false)
+	if m.heldDiffs() != 1 || m.liveBytes <= 0 {
+		t.Fatal("remembering did not recover after reset")
+	}
+}
+
+func TestRememberDiffBookkeepingStaysBounded(t *testing.T) {
+	const rows = 8192
+	m := testModel(120, 24)
+	m.cfg.Follow = true
+	m.liveNews = make(map[livePath]*liveFile, rows)
+	keys := make([]livePath, rows)
+	for i := range rows {
+		keys[i] = livePath{path: fmt.Sprintf("row%d.go", i)}
+		m.liveNews[keys[i]] = &liveFile{size: int64(i)}
+	}
+	f := edited(map[int]string{10: "edit"})
+	for _, key := range keys {
+		m.rememberDiff(key.path, f, key.staged)
+	}
+	if len(m.liveNews) != rows || m.heldDiffs() != maxLiveDiffs {
+		t.Fatalf("stats=%d baselines=%d, want %d and %d", len(m.liveNews), m.heldDiffs(), rows, maxLiveDiffs)
+	}
+	if len(m.liveOrder) != maxLiveDiffs || cap(m.liveOrder) > maxLiveDiffs {
+		t.Fatalf("eviction queue length/capacity = %d/%d", len(m.liveOrder), cap(m.liveOrder))
+	}
+	if m.liveBytes != maxLiveDiffs*f.Bytes() {
+		t.Fatalf("tracked bytes = %d, want %d", m.liveBytes, maxLiveDiffs*f.Bytes())
+	}
+
+	stale := m.liveOrder[0]
+	delete(m.liveNews, stale)
+	m.dropSomeDiff(livePath{path: "unrelated"})
+	if m.liveBytes != (maxLiveDiffs-2)*f.Bytes() {
+		t.Fatalf("bytes after stale cleanup = %d, want %d", m.liveBytes, (maxLiveDiffs-2)*f.Bytes())
+	}
+	for _, key := range m.liveOrder {
+		if key == stale {
+			t.Fatal("a stale eviction key was retained")
+		}
+	}
+	m.changedFiles(nil)
+	if len(m.liveNews) != 0 || len(m.liveOrder) != 0 || m.liveBytes != 0 {
+		t.Fatal("removing rows left live diff bookkeeping behind")
+	}
+}
+
 // TestStaleBlockUpdateIsDropped: a block reload is numbered against the document it
 // was asked for. A rebuild, or a listing that renumbered the rows while the diffs
 // loaded, makes the answer name rows that no longer hold those files, and patching it

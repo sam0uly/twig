@@ -4,6 +4,8 @@ import (
 	"strings"
 )
 
+const maxAttributeEntries = 1024
+
 // attributes is what git would do to a path's bytes on the way from the
 // worktree into the index. Partial staging has to know, because the bytes on
 // disk are not always the bytes git stores.
@@ -26,6 +28,7 @@ func (rc *repoContext) attributesFor(path string) (attributes, error) {
 		rc.attrsMu.Unlock()
 		return a, nil
 	}
+	epoch := rc.attrEpoch
 	rc.attrsMu.Unlock()
 
 	a, err := rc.readAttributes(path)
@@ -34,12 +37,34 @@ func (rc *repoContext) attributesFor(path string) (attributes, error) {
 	}
 
 	rc.attrsMu.Lock()
+	if epoch == rc.attrEpoch {
+		rc.putAttributesLocked(path, a)
+	}
+	rc.attrsMu.Unlock()
+	return a, nil
+}
+
+func (rc *repoContext) putAttributes(path string, a attributes) {
+	rc.attrsMu.Lock()
+	defer rc.attrsMu.Unlock()
+	rc.putAttributesLocked(path, a)
+}
+
+func (rc *repoContext) putAttributesLocked(path string, a attributes) {
 	if rc.attrs == nil {
 		rc.attrs = make(map[string]attributes)
 	}
+	if _, exists := rc.attrs[path]; exists {
+		rc.attrs[path] = a
+		return
+	}
 	rc.attrs[path] = a
-	rc.attrsMu.Unlock()
-	return a, nil
+	rc.attrOrder = append(rc.attrOrder, path)
+	for len(rc.attrOrder) > maxAttributeEntries {
+		oldest := rc.attrOrder[0]
+		rc.attrOrder = rc.attrOrder[1:]
+		delete(rc.attrs, oldest)
+	}
 }
 
 // readAttributes parses git's own answer for one path. The -z form keeps
@@ -106,6 +131,7 @@ func (rc *repoContext) coreAutoCRLF() string {
 		rc.attrsMu.Unlock()
 		return v
 	}
+	epoch := rc.attrEpoch
 	rc.attrsMu.Unlock()
 
 	out, err := rc.git("config", "--get", "core.autocrlf")
@@ -115,7 +141,9 @@ func (rc *repoContext) coreAutoCRLF() string {
 	v := strings.TrimSpace(out)
 
 	rc.attrsMu.Lock()
-	rc.autocrlf, rc.autocrlfSet = v, true
+	if epoch == rc.attrEpoch {
+		rc.autocrlf, rc.autocrlfSet = v, true
+	}
 	rc.attrsMu.Unlock()
 	return v
 }

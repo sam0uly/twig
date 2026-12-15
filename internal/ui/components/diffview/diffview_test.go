@@ -1242,3 +1242,51 @@ func TestSplitSearchCountsEveryNote(t *testing.T) {
 		t.Fatalf("split count = %d, want 3", got)
 	}
 }
+
+func TestSpansForDoesNotAliasSearchMatches(t *testing.T) {
+	m := newSized(false, 80)
+	f := diff.Generate("a.go", diff.Modified, "foo one\nfoo two\n", "foo one\nfoo three\n", diff.GenerateOptions{Context: 3})
+	m.SetFile(f)
+	if _, cmd := m.Search("foo"); cmd != nil {
+		m.ApplySearchResults(cmd().(SearchResultsMsg))
+	}
+	if len(m.matches) < 2 {
+		t.Fatalf("need at least 2 matches, got %d", len(m.matches))
+	}
+	before := append([]Match(nil), m.matches...)
+	// Activate a character selection on the row holding match 0.
+	row := m.rowForLine(m.matches[0].Line)
+	m.readStart, m.readEnd = row, row
+	m.readStartCol, m.readEndCol = 0, 3
+	m.readSide = -1
+	_ = m.paintRow(row)
+	for i := range before {
+		if m.matches[i] != before[i] {
+			t.Fatalf("match %d mutated from %+v to %+v", i, before[i], m.matches[i])
+		}
+	}
+}
+
+// TestRegexSearchSurvivesExtendFile verifies that reindexing on ExtendFile
+// preserves active regex search matches instead of falling back to literal.
+func TestRegexSearchSurvivesExtendFile(t *testing.T) {
+	doc := diff.Aggregate([]*diff.File{
+		diff.Generate("a.go", diff.Modified, "alpha1\n", "alpha2\n", diff.GenerateOptions{Context: 3}),
+	})
+	m := newSized(false, 80)
+	m.SetFile(doc)
+	if _, cmd := m.Search("alpha[0-9]"); cmd != nil {
+		m.ApplySearchResults(cmd().(SearchResultsMsg))
+	}
+	if m.MatchCount() == 0 {
+		t.Fatal("initial regex search found nothing")
+	}
+	doc.Append(diff.Generate("b.go", diff.Modified, "alpha3\n", "alpha4\n", diff.GenerateOptions{Context: 3}))
+	m.ExtendFile(doc)
+	if m.MatchCount() < 4 {
+		t.Fatalf("regex matches after ExtendFile = %d, want >= 4", m.MatchCount())
+	}
+}
+
+// TestHugeCommitStillHighlightsSmallFiles verifies that an aggregate commit
+// exceeding hugeFileLines still syntax-highlights its small source files.

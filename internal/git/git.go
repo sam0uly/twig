@@ -6,6 +6,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -124,7 +125,14 @@ type Commit struct {
 
 // CheckRepository verifies the current directory is inside a git work tree.
 func CheckRepository() error {
-	if _, err := open(); err != nil {
+	return CheckRepositoryContext(context.Background())
+}
+
+func CheckRepositoryContext(ctx context.Context) error {
+	if _, err := openContext(ctx); err != nil {
+		if isContextError(err) {
+			return err
+		}
 		return ErrNotARepository
 	}
 	return nil
@@ -132,7 +140,11 @@ func CheckRepository() error {
 
 // Diff returns the parsed diff for the given source.
 func Diff(src Source, opts Options) (*diff.Diff, error) {
-	rc, err := open()
+	return DiffContext(context.Background(), src, opts)
+}
+
+func DiffContext(ctx context.Context, src Source, opts Options) (*diff.Diff, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,21 +154,24 @@ func Diff(src Source, opts Options) (*diff.Diff, error) {
 	case SourceStaged:
 		// A whole-document request is expected to be current, so refresh the
 		// snapshot instead of reusing whatever the last status left behind.
-		if _, err := rc.snapshotFor(true); err != nil {
+		if _, err := rc.snapshotForContext(ctx, true); err != nil {
 			return nil, err
 		}
-		files, err = rc.stagedFiles(opts)
+		files, err = rc.stagedFiles(ctx, opts)
 	case SourceCommit:
-		files, err = rc.commitFiles(src.Ref1, opts)
+		files, err = rc.commitFiles(ctx, src.Ref1, opts)
 	case SourceRange:
-		files, err = rc.rangeFiles(src.Ref1, src.Ref2, opts)
+		files, err = rc.rangeFiles(ctx, src.Ref1, src.Ref2, opts)
 	default:
-		if _, err := rc.snapshotFor(true); err != nil {
+		if _, err := rc.snapshotForContext(ctx, true); err != nil {
 			return nil, err
 		}
-		files, err = rc.worktreeFiles(opts)
+		files, err = rc.worktreeFiles(ctx, opts)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	files = src.Filter(files)
@@ -171,32 +186,36 @@ func Diff(src Source, opts Options) (*diff.Diff, error) {
 
 // commitFiles shows the changes a single commit introduced, relative to its
 // first parent (or an empty tree for root commits).
-func (rc *repoContext) commitFiles(ref string, opts Options) ([]*diff.File, error) {
-	out, err := rc.diffTreeOut(ref)
+func (rc *repoContext) commitFiles(ctx context.Context, ref string, opts Options) ([]*diff.File, error) {
+	out, err := rc.diffTreeOut(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	return rc.patchFiles(out, opts)
+	return rc.patchFiles(ctx, out, opts)
 }
 
 // rangeFiles shows the changes between two refs.
-func (rc *repoContext) rangeFiles(fromRef, toRef string, opts Options) ([]*diff.File, error) {
-	out, err := rc.git("diff-tree", "-r", "-M", "-z", fromRef, toRef)
+func (rc *repoContext) rangeFiles(ctx context.Context, fromRef, toRef string, opts Options) ([]*diff.File, error) {
+	out, err := rc.gitContext(ctx, "diff-tree", "-r", "-M", "-z", fromRef, toRef)
 	if err != nil {
 		return nil, fmt.Errorf("diff %q..%q: %w", fromRef, toRef, err)
 	}
-	return rc.patchFiles(out, opts)
+	return rc.patchFiles(ctx, out, opts)
 }
 
 // RefNames lists the refs a diff can name: HEAD, local branches, tags and
 // remote branches, in the order git prints them. It is what shell completion
 // offers for the positional argument.
 func RefNames() ([]string, error) {
-	rc, err := open()
+	return RefNamesContext(context.Background())
+}
+
+func RefNamesContext(ctx context.Context) ([]string, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out, err := rc.git("for-each-ref", "--format=%(refname:short)",
+	out, err := rc.gitContext(ctx, "for-each-ref", "--format=%(refname:short)",
 		"refs/heads", "refs/tags", "refs/remotes")
 	if err != nil {
 		return nil, err
@@ -204,6 +223,9 @@ func RefNames() ([]string, error) {
 
 	names := []string{"HEAD"}
 	for _, line := range strings.Split(out, "\n") {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if line = strings.TrimSpace(line); line != "" {
 			names = append(names, line)
 		}
@@ -213,12 +235,16 @@ func RefNames() ([]string, error) {
 
 // Log returns the most recent commits, most recent first.
 func Log(limit int) ([]Commit, error) {
-	rc, err := open()
+	return LogContext(context.Background(), limit)
+}
+
+func LogContext(ctx context.Context, limit int) ([]Commit, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := rc.git("log", "-n", fmt.Sprint(limit),
+	out, err := rc.gitContext(ctx, "log", "-n", fmt.Sprint(limit),
 		"--pretty=%H%x1f%h%x1f%an%x1f%ad%x1f%s%x1f%b%x1e", "--date=format:%b %d, %y")
 	if err != nil {
 		// An unborn branch has no log but is not an error to browse.
@@ -230,6 +256,9 @@ func Log(limit int) ([]Commit, error) {
 
 	var commits []Commit
 	for _, rec := range strings.Split(out, "\x1e") {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rec = strings.TrimLeft(rec, "\n")
 		if rec == "" {
 			continue
@@ -259,11 +288,15 @@ func Log(limit int) ([]Commit, error) {
 
 // Branch returns the current branch name, or "HEAD" when detached.
 func Branch() string {
-	rc, err := open()
+	return BranchContext(context.Background())
+}
+
+func BranchContext(ctx context.Context) string {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return ""
 	}
-	name, err := rc.git("branch", "--show-current")
+	name, err := rc.gitContext(ctx, "branch", "--show-current")
 	if err != nil {
 		return "HEAD"
 	}

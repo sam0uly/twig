@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"samouly.fun/twig/internal/diff"
 )
@@ -56,14 +58,26 @@ type snapFile struct {
 // current state (a block being re-materialised while painting) take the
 // cached pointer without waiting for a status run that is already in flight.
 func (rc *repoContext) snapshotFor(force bool) (*snapshot, error) {
+	return rc.snapshotForContext(context.Background(), force)
+}
+
+func (rc *repoContext) snapshotForContext(ctx context.Context, force bool) (*snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !force {
 		if snap := rc.snapshot.Load(); snap != nil {
 			return snap, nil
 		}
 	}
 
-	rc.mu.Lock()
-	defer rc.mu.Unlock()
+	if err := rc.lockSnapshot(ctx); err != nil {
+		return nil, err
+	}
+	defer rc.unlockSnapshot()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if !force {
 		if snap := rc.snapshot.Load(); snap != nil {
@@ -71,7 +85,7 @@ func (rc *repoContext) snapshotFor(force bool) (*snapshot, error) {
 		}
 	}
 
-	snap, err := rc.buildSnapshot()
+	snap, err := rc.buildSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +96,14 @@ func (rc *repoContext) snapshotFor(force bool) (*snapshot, error) {
 // buildSnapshot runs one status pass and parses it. The porcelain v2 format
 // carries the index and HEAD blob ids and file modes directly, so the two
 // sides of every diff are identified without walking the object database.
-func (rc *repoContext) buildSnapshot() (*snapshot, error) {
-	out, err := rc.git("status", "--porcelain=v2", "-z",
+func (rc *repoContext) buildSnapshot(ctx context.Context) (*snapshot, error) {
+	out, err := rc.gitContext(ctx, "status", "--porcelain=v2", "-z",
 		"--untracked-files=all", "--find-renames")
 	if err != nil {
 		return nil, fmt.Errorf("status: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	snap := &snapshot{files: make(map[string]*snapFile)}
@@ -96,6 +113,9 @@ func (rc *repoContext) buildSnapshot() (*snapshot, error) {
 	// is followed by a second token holding the original path.
 	tokens := strings.Split(out, "\x00")
 	for i := 0; i < len(tokens); i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		tok := tokens[i]
 		switch {
 		case strings.HasPrefix(tok, "1 "):
@@ -121,6 +141,9 @@ func (rc *repoContext) buildSnapshot() (*snapshot, error) {
 	}
 
 	for _, f := range snap.files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if f.staged {
 			snap.staged = append(snap.staged, FileStatus{
 				Path:    f.path,
@@ -131,6 +154,9 @@ func (rc *repoContext) buildSnapshot() (*snapshot, error) {
 		}
 	}
 	for _, f := range snap.files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if f.untracked {
 			snap.unstaged = append(snap.unstaged, FileStatus{
 				Path: f.path, Letter: "?", Untracked: true,
@@ -149,9 +175,13 @@ func (rc *repoContext) buildSnapshot() (*snapshot, error) {
 	sortStatus(snap.staged)
 	sortStatus(snap.unstaged)
 
+	fp, err := snapshotFingerprint(ctx, rc.root, stamp, snap.staged, snap.unstaged)
+	if err != nil {
+		return nil, err
+	}
 	rc.snapStamp = stamp
 	snap.stamp = stamp
-	snap.fp = snapshotFingerprint(rc.root, stamp, snap.staged, snap.unstaged)
+	snap.fp = fp
 	return snap, nil
 }
 
@@ -160,13 +190,16 @@ func (rc *repoContext) buildSnapshot() (*snapshot, error) {
 // listed path covers edits to the worktree, which never touch .git. A refresh
 // that produces the same fingerprint has nothing new to show, so it is dropped
 // without repainting instead of rebuilding the view.
-func snapshotFingerprint(root, stamp string, staged, unstaged []FileStatus) string {
+func snapshotFingerprint(ctx context.Context, root, stamp string, staged, unstaged []FileStatus) (string, error) {
 	// a hash write reports an error it can never return
 	h := fnv.New64a()
 	_, _ = io.WriteString(h, stamp)
 
 	var buf [32]byte
 	for i := range unstaged {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		f := unstaged[i]
 		_, _ = io.WriteString(h, f.Path)
 		_, _ = io.WriteString(h, f.Letter)
@@ -183,12 +216,15 @@ func snapshotFingerprint(root, stamp string, staged, unstaged []FileStatus) stri
 		h.Write([]byte{0})
 	}
 	for _, f := range staged {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		_, _ = io.WriteString(h, f.Path)
 		_, _ = io.WriteString(h, f.OldPath)
 		_, _ = io.WriteString(h, f.Letter)
 		h.Write([]byte{0})
 	}
-	return strconv.FormatUint(h.Sum64(), 16)
+	return strconv.FormatUint(h.Sum64(), 16), nil
 }
 
 // submoduleOID mode marks a gitlink entry: a submodule, never diffable text.
@@ -402,8 +438,11 @@ type diffJob struct {
 }
 
 // build generates the diff a job describes.
-func (j diffJob) build() *diff.File {
-	file := diff.Generate(j.path, j.kind, j.oldText, j.newText, j.opts)
+func (j diffJob) build(ctx context.Context) (*diff.File, error) {
+	file, err := diff.GenerateContext(ctx, j.path, j.kind, j.oldText, j.newText, j.opts)
+	if err != nil {
+		return nil, err
+	}
 	file.OldPath = j.path
 	file.NewPath = j.path
 	if j.staged && j.oldPath != "" {
@@ -424,12 +463,15 @@ func (j diffJob) build() *diff.File {
 			Text: "file mode changed",
 		})
 	}
-	return file
+	return file, nil
 }
 
 // prepareDiff reads both sides of one snapshot entry and answers from the diff
 // cache when the same contents were already diffed.
-func (rc *repoContext) prepareDiff(f *snapFile, staged bool, opts Options) (diffJob, error) {
+func (rc *repoContext) prepareDiff(ctx context.Context, f *snapFile, staged bool, opts Options) (diffJob, error) {
+	if err := ctx.Err(); err != nil {
+		return diffJob{}, err
+	}
 	kind := f.unstagedKind
 	if staged {
 		kind = f.stagedKind
@@ -474,49 +516,71 @@ func (rc *repoContext) prepareDiff(f *snapFile, staged bool, opts Options) (diff
 		j.file = cached
 		return j, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return diffJob{}, err
+	}
 
 	var err error
 	if staged {
-		if j.oldText, err = rc.blob(oldOID); err != nil {
+		if j.oldText, err = rc.blobContext(ctx, oldOID); err != nil {
 			return diffJob{}, err
 		}
-		if j.newText, err = rc.blob(newOID); err != nil {
+		if j.newText, err = rc.blobContext(ctx, newOID); err != nil {
 			return diffJob{}, err
 		}
 	} else {
-		if j.oldText, err = rc.blob(oldOID); err != nil {
+		if j.oldText, err = rc.blobContext(ctx, oldOID); err != nil {
 			return diffJob{}, err
 		}
 		if kind == diff.Deleted {
 			j.newText = ""
-		} else if j.newText, err = rc.worktreeContent(f.path); err != nil {
+		} else if j.newText, err = rc.worktreeContentContext(ctx, f.path); err != nil {
 			// An unreadable file is an error, not an empty file: showing the
 			// whole content as deleted would be a lie.
 			return diffJob{}, fmt.Errorf("read %q: %w", f.path, err)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return diffJob{}, err
 	}
 	j.cost = len(j.oldText) + len(j.newText)
 	return j, nil
 }
 
 // diffFile builds (or returns cached) the diff of one snapshot entry.
-func (rc *repoContext) diffFile(f *snapFile, staged bool, opts Options) (*diff.File, error) {
-	j, err := rc.prepareDiff(f, staged, opts)
+func (rc *repoContext) diffFile(ctx context.Context, f *snapFile, staged bool, opts Options) (*diff.File, error) {
+	j, err := rc.prepareDiff(ctx, f, staged, opts)
 	if err != nil {
 		return nil, err
 	}
 	if j.file != nil {
 		return j.file, nil
 	}
-	file := j.build()
+	file, err := rc.buildDiffFile(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	rc.diffs.put(j.key, file)
 	return file, nil
+}
+
+func (rc *repoContext) buildDiffFile(ctx context.Context, j diffJob) (*diff.File, error) {
+	if rc.buildDiff != nil {
+		return rc.buildDiff(ctx, j)
+	}
+	return j.build(ctx)
 }
 
 // buildJobs generates prepared diffs, keeping the order they came in and
 // spending the cores on the largest first so one huge file does not finish
 // alone after everything else.
-func (rc *repoContext) buildJobs(jobs []diffJob) []*diff.File {
+func (rc *repoContext) buildJobs(ctx context.Context, jobs []diffJob) ([]*diff.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	files := make([]*diff.File, len(jobs))
 	work := make([]int, 0, len(jobs))
 	for i := range jobs {
@@ -527,36 +591,49 @@ func (rc *repoContext) buildJobs(jobs []diffJob) []*diff.File {
 		work = append(work, i)
 	}
 	sort.Slice(work, func(a, b int) bool { return jobs[work[a]].cost > jobs[work[b]].cost })
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	var next atomic.Int64
+	next.Store(-1)
+	build := func() {
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			n := int(next.Add(1))
+			if n >= len(work) || ctx.Err() != nil {
+				return
+			}
+			i := work[n]
+			file, err := rc.buildDiffFile(ctx, jobs[i])
+			if err != nil || ctx.Err() != nil {
+				return
+			}
+			rc.diffs.put(jobs[i].key, file)
+			files[i] = file
+		}
+	}
 
 	workers := min(runtime.GOMAXPROCS(0), len(work))
 	if workers <= 1 {
-		for _, i := range work {
-			files[i] = jobs[i].build()
-			rc.diffs.put(jobs[i].key, files[i])
+		build()
+	} else {
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				build()
+			}()
 		}
-		return files
+		wg.Wait()
 	}
-
-	next := make(chan int, len(work))
-	for _, i := range work {
-		next <- i
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	close(next)
-
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for range workers {
-		go func() {
-			defer wg.Done()
-			for i := range next {
-				file := jobs[i].build()
-				rc.diffs.put(jobs[i].key, file)
-				files[i] = file
-			}
-		}()
-	}
-	wg.Wait()
-	return files
+	return files, nil
 }
 
 // workModeOf is the mode of a worktree file, in git's six digit form.
@@ -576,14 +653,17 @@ func workModeOf(path string) string {
 }
 
 // statusFiles diffs one column of the snapshot.
-func (rc *repoContext) statusFiles(staged bool, opts Options) ([]*diff.File, error) {
-	snap, err := rc.snapshotFor(false)
+func (rc *repoContext) statusFiles(ctx context.Context, staged bool, opts Options) ([]*diff.File, error) {
+	snap, err := rc.snapshotForContext(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 
 	var files []*diff.File
 	for _, f := range snap.files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if staged != f.staged {
 			continue
 		}
@@ -591,29 +671,38 @@ func (rc *repoContext) statusFiles(staged bool, opts Options) ([]*diff.File, err
 			continue
 		}
 		if f.unstagedKind == diff.Unmerged {
-			files = append(files, rc.mergedFile(f))
+			files = append(files, rc.mergedFile(ctx, f))
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		file, err := rc.diffFile(f, staged, opts)
+		file, err := rc.diffFile(ctx, f, staged, opts)
+		if isContextError(err) {
+			return nil, err
+		}
 		if err != nil {
 			continue
 		}
 		files = append(files, file)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sortFiles(files)
 	return files, nil
 }
 
-func (rc *repoContext) worktreeFiles(opts Options) ([]*diff.File, error) {
-	return rc.statusFiles(false, opts)
+func (rc *repoContext) worktreeFiles(ctx context.Context, opts Options) ([]*diff.File, error) {
+	return rc.statusFiles(ctx, false, opts)
 }
 
-func (rc *repoContext) stagedFiles(opts Options) ([]*diff.File, error) {
-	return rc.statusFiles(true, opts)
+func (rc *repoContext) stagedFiles(ctx context.Context, opts Options) ([]*diff.File, error) {
+	return rc.statusFiles(ctx, true, opts)
 }
 
 // mergedFile shows a conflicted path as it stands: both sides between markers.
-func (rc *repoContext) mergedFile(f *snapFile) *diff.File {
+func (rc *repoContext) mergedFile(ctx context.Context, f *snapFile) *diff.File {
 	file := &diff.File{Kind: diff.Unmerged, OldPath: f.path, NewPath: f.path}
 	file.OldMode, file.NewMode = f.indexMode, f.workMode
 	file.Lines = append(file.Lines, diff.Line{
@@ -621,7 +710,7 @@ func (rc *repoContext) mergedFile(f *snapFile) *diff.File {
 		Text: "unmerged: the working tree, conflict markers and all",
 	})
 
-	text, err := rc.worktreeContent(f.path)
+	text, err := rc.worktreeContentContext(ctx, f.path)
 	if err != nil {
 		file.Lines = append(file.Lines, diff.Line{Kind: diff.NoNewline, Text: err.Error()})
 		return file
@@ -707,9 +796,12 @@ func parseRaw(out string) []rawChange {
 // content is missing locally (a shallow or blobless partial clone) becomes a
 // one-line band instead of failing the whole view: the listing is still
 // true, and the reason is visible where the diff would be.
-func (rc *repoContext) patchFiles(out string, opts Options) ([]*diff.File, error) {
+func (rc *repoContext) patchFiles(ctx context.Context, out string, opts Options) ([]*diff.File, error) {
 	var files []*diff.File
 	for _, c := range parseRaw(out) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if c.path == "" {
 			continue
 		}
@@ -730,18 +822,27 @@ func (rc *repoContext) patchFiles(out string, opts Options) ([]*diff.File, error
 			oldPath = c.oldPath
 		}
 
-		oldText, err := rc.blob(c.fromOID)
+		oldText, err := rc.blobContext(ctx, c.fromOID)
+		if isContextError(err) {
+			return nil, err
+		}
 		if err != nil {
 			files = append(files, unavailableBlob(c.path, err))
 			continue
 		}
-		newText, err := rc.blob(c.toOID)
+		newText, err := rc.blobContext(ctx, c.toOID)
+		if isContextError(err) {
+			return nil, err
+		}
 		if err != nil {
 			files = append(files, unavailableBlob(c.path, err))
 			continue
 		}
 
-		f := diff.Generate(c.path, kind, oldText, newText, generateOptions(opts))
+		f, err := diff.GenerateContext(ctx, c.path, kind, oldText, newText, generateOptions(opts))
+		if err != nil {
+			return nil, err
+		}
 		f.OldPath = oldPath
 		f.NewPath = c.path
 		if c.fromMode != c.toMode && len(f.Hunks) == 0 {
@@ -751,6 +852,9 @@ func (rc *repoContext) patchFiles(out string, opts Options) ([]*diff.File, error
 			})
 		}
 		files = append(files, f)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	sortFiles(files)

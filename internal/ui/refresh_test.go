@@ -7,8 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"samouly.fun/twig/internal/config"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/git"
+	"samouly.fun/twig/internal/ui/components/filelist"
 )
 
 // longDiff builds a diff long enough to scroll: every line differs, so the
@@ -157,6 +161,103 @@ func TestPollInterval(t *testing.T) {
 	}
 }
 
+func TestAllChangesSidesAreGenerationScoped(t *testing.T) {
+	const paths = 4096
+	m := testModel(120, 24)
+	m.cfg.SideLabels = config.SideLabelsText
+	staged := make([]git.FileStatus, paths)
+	unstaged := make([]git.FileStatus, paths)
+	for i := range paths {
+		path := fmt.Sprintf("f%d.go", i)
+		staged[i] = git.FileStatus{Path: path, Letter: "M"}
+		unstaged[i] = git.FileStatus{Path: path, Letter: "M"}
+	}
+	m.files.SetFiles(staged, unstaged)
+	m.allChanges = true
+	next, _ := m.startAllChanges()
+	m = next.(model)
+	if len(m.allSides) != len(m.allEntries) || len(m.allSides) != 2*paths {
+		t.Fatalf("precomputed %d sides for %d entries", len(m.allSides), len(m.allEntries))
+	}
+	for i, side := range m.allSides {
+		entry := m.allEntries[i]
+		if side.Staged != entry.Staged || side.Tag != sideTag(config.SideLabelsText, entry.Staged) {
+			t.Fatalf("side %d = %+v for %+v", i, side, entry)
+		}
+	}
+
+	from := allChunkSize + 1
+	next, _ = m.update(allChunkMsg{
+		entries: m.allEntries,
+		files:   []*diff.File{refreshSideDiff(m.allEntries[from])},
+		from:    from,
+		gen:     m.allGen,
+	})
+	m = next.(model)
+	assertCurrentAllChunkSide(t, m, m.allEntries[from])
+
+	staleFrom := allChunkSize + 2
+	stale := allChunkMsg{
+		entries: m.allEntries,
+		files:   []*diff.File{refreshSideDiff(m.allEntries[staleFrom])},
+		sides:   m.allSides[staleFrom : staleFrom+1],
+		from:    staleFrom,
+		gen:     m.allGen,
+	}
+	generation := m.allGen
+	m.cfg.SideLabels = config.SideLabelsGlyph
+	next, _ = m.startAllChanges()
+	m = next.(model)
+	if m.allGen != generation+1 {
+		t.Fatalf("generation = %d, want %d", m.allGen, generation+1)
+	}
+	next, _ = m.update(stale)
+	m = next.(model)
+	if m.view.HasBand(0) {
+		t.Fatal("a stale generation appended a block")
+	}
+	adds, dels := m.view.DocCounts()
+	if adds != 0 || dels != 0 {
+		t.Fatalf("stale generation changed counts to +%d -%d", adds, dels)
+	}
+
+	from = allChunkSize + 3
+	next, _ = m.update(allChunkMsg{
+		entries: m.allEntries,
+		files:   []*diff.File{refreshSideDiff(m.allEntries[from])},
+		from:    from,
+		gen:     m.allGen,
+	})
+	m = next.(model)
+	assertCurrentAllChunkSide(t, m, m.allEntries[from])
+}
+
+func refreshSideDiff(entry filelist.Entry) *diff.File {
+	return diff.Generate(entry.Status.Path, diff.Modified, "old\n", "new\n", diff.GenerateOptions{})
+}
+
+func assertCurrentAllChunkSide(t *testing.T, m model, entry filelist.Entry) {
+	t.Helper()
+	if !m.view.HasBand(0) {
+		t.Fatal("the current generation did not append its block")
+	}
+	m.view.SetSelectable(true)
+	m.view.CursorToBand(0)
+	staged, ok := m.view.CursorStaged()
+	if !ok || staged != entry.Staged {
+		t.Fatalf("block staged = %t, %t for %+v", staged, ok, entry)
+	}
+	m.view.JumpToLine(0)
+	tag := sideTag(m.cfg.SideLabels, entry.Staged)
+	if got := ansi.Strip(m.view.View()); !strings.Contains(got, entry.Status.Path) || !strings.Contains(got, tag) {
+		t.Fatalf("current block lacks path or tag %q:\n%s", tag, got)
+	}
+	adds, dels := m.view.DocCounts()
+	if adds != 1 || dels != 1 {
+		t.Fatalf("current block counts = +%d -%d, want +1 -1", adds, dels)
+	}
+}
+
 func TestFinalAllChunkSynchronizesNonWrapContent(t *testing.T) {
 	testTerminalAllChunkSynchronizesContent(t, false, false)
 }
@@ -187,6 +288,7 @@ func testTerminalAllChunkSynchronizesContent(t *testing.T, wrap, terminalError b
 		next, _ = m.update(allChunkMsg{
 			entries: m.allEntries,
 			files:   []*diff.File{refreshChunkDiff(path)},
+			sides:   m.allSides[i : i+1],
 			from:    i,
 			gen:     m.allGen,
 		})
@@ -203,12 +305,14 @@ func testTerminalAllChunkSynchronizesContent(t *testing.T, wrap, terminalError b
 	terminal := allChunkMsg{
 		entries: m.allEntries,
 		files:   []*diff.File{refreshChunkDiff("c.go")},
+		sides:   m.allSides[2:3],
 		from:    2,
 		gen:     m.allGen,
 		done:    true,
 	}
 	if terminalError {
 		terminal.files = nil
+		terminal.sides = nil
 		terminal.err = errors.New("read stopped")
 	}
 	next, _ = m.update(terminal)

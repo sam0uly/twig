@@ -54,11 +54,15 @@ func lineIDs(a, b []string) ([]int32, []int32) {
 // myersEdits returns the minimal edit script between a and b, or false when the
 // edit distance exceeds maxD. Indexes are relative to a and b.
 func myersEdits(a, b []int32, maxD int) ([]edit, bool) {
+	return myersEditsGeneration(backgroundGeneration(), a, b, maxD)
+}
+
+func myersEditsGeneration(g *generationState, a, b []int32, maxD int) ([]edit, bool) {
 	if len(a) == 0 && len(b) == 0 {
 		return nil, true
 	}
 	es := make([]edit, 0, len(a)+len(b))
-	if !diffRange(a, b, 0, len(a), 0, len(b), maxD, &es) {
+	if !diffRangeGeneration(g, a, b, 0, len(a), 0, len(b), maxD, &es) {
 		return nil, false
 	}
 	return es, true
@@ -67,14 +71,17 @@ func myersEdits(a, b []int32, maxD int) ([]edit, bool) {
 // diffRange appends the edit script of a[alo:ahi] against b[blo:bhi], splitting
 // on the middle snake and recursing. It reports false when the region needs
 // more than maxD edits, leaving the caller to anchor.
-func diffRange(a, b []int32, alo, ahi, blo, bhi, maxD int, es *[]edit) bool {
+func diffRangeGeneration(g *generationState, a, b []int32, alo, ahi, blo, bhi, maxD int, es *[]edit) bool {
+	g.checkpoint()
 	for alo < ahi && blo < bhi && a[alo] == b[blo] {
+		g.checkpoint()
 		*es = append(*es, edit{kind: editEqual, oldIdx: int32(alo), newIdx: int32(blo)})
 		alo++
 		blo++
 	}
 	suffix := 0
 	for alo < ahi && blo < bhi && a[ahi-1] == b[bhi-1] {
+		g.checkpoint()
 		ahi--
 		bhi--
 		suffix++
@@ -83,14 +90,16 @@ func diffRange(a, b []int32, alo, ahi, blo, bhi, maxD int, es *[]edit) bool {
 	switch {
 	case alo == ahi:
 		for ; blo < bhi; blo++ {
+			g.checkpoint()
 			*es = append(*es, edit{kind: editInsert, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 	case blo == bhi:
 		for ; alo < ahi; alo++ {
+			g.checkpoint()
 			*es = append(*es, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 	default:
-		x, y, ok := middleSnake(a, b, alo, ahi, blo, bhi, maxD)
+		x, y, ok := middleSnakeGeneration(g, a, b, alo, ahi, blo, bhi, maxD)
 		if !ok {
 			return false
 		}
@@ -99,22 +108,25 @@ func diffRange(a, b []int32, alo, ahi, blo, bhi, maxD int, es *[]edit) bool {
 			// Once the common prefix and suffix are trimmed this cannot
 			// happen, but the guard keeps the recursion safe.
 			for ; alo < ahi; alo++ {
+				g.checkpoint()
 				*es = append(*es, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 			}
 			for ; blo < bhi; blo++ {
+				g.checkpoint()
 				*es = append(*es, edit{kind: editInsert, oldIdx: int32(ahi), newIdx: int32(blo)})
 			}
 			break
 		}
-		if !diffRange(a, b, alo, x, blo, y, maxD, es) {
+		if !diffRangeGeneration(g, a, b, alo, x, blo, y, maxD, es) {
 			return false
 		}
-		if !diffRange(a, b, x, ahi, y, bhi, maxD, es) {
+		if !diffRangeGeneration(g, a, b, x, ahi, y, bhi, maxD, es) {
 			return false
 		}
 	}
 
 	for i := 0; i < suffix; i++ {
+		g.checkpoint()
 		*es = append(*es, edit{kind: editEqual, oldIdx: int32(ahi + i), newIdx: int32(bhi + i)})
 	}
 	return true
@@ -123,16 +135,14 @@ func diffRange(a, b []int32, alo, ahi, blo, bhi, maxD int, es *[]edit) bool {
 // middleSnake runs the bidirectional search and returns a point on a shortest
 // edit path for the region: the start of the snake the forward path matched
 // last. Both subproblems are then strictly smaller than the region.
-func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
+func middleSnakeGeneration(g *generationState, a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
+	g.checkpoint()
 	n := ahi - alo
 	m := bhi - blo
 	delta := n - m
 	odd := delta&1 != 0
 
-	limit := (n + m + 1) / 2
-	if limit > maxD {
-		limit = maxD
-	}
+	limit := min((n+m+1)/2, maxD)
 	size := 2*limit + 3
 	off := limit + 1
 
@@ -146,8 +156,10 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 	vb[off+1] = 0
 
 	for d := 0; d <= limit; d++ {
+		g.checkpoint()
 		// Forward: furthest reaching d-path from the start, per diagonal.
 		for k := -d; k <= d; k += 2 {
+			g.checkpoint()
 			var x int
 			if k == -d || (k != d && vf[off+k-1] < vf[off+k+1]) {
 				x = vf[off+k+1]
@@ -159,6 +171,7 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 			}
 			y := x - k
 			for x < n && y < m && a[alo+x] == b[blo+y] {
+				g.checkpoint()
 				x++
 				y++
 			}
@@ -169,7 +182,7 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 				// diagonal delta-k. Overlap means the two halves meet.
 				kb := delta - k
 				if kb >= -(d-1) && kb <= d-1 && vb[off+kb] >= 0 && x+vb[off+kb] >= n {
-					sx, sy := snakeStart(a, b, alo, blo, x, y)
+					sx, sy := snakeStartGeneration(g, a, b, alo, blo, x, y)
 					return sx, sy, true
 				}
 			}
@@ -178,6 +191,7 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 		// Backward: furthest reaching d-path from the end, run on the reversed
 		// sequences, which is the same recurrence mirrored.
 		for k := -d; k <= d; k += 2 {
+			g.checkpoint()
 			var x int
 			if k == -d || (k != d && vb[off+k-1] < vb[off+k+1]) {
 				x = vb[off+k+1]
@@ -189,6 +203,7 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 			}
 			y := x - k
 			for x < n && y < m && a[ahi-1-x] == b[bhi-1-y] {
+				g.checkpoint()
 				x++
 				y++
 			}
@@ -198,7 +213,7 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 				kf := delta - k
 				if kf >= -d && kf <= d && vf[off+kf] >= 0 && vf[off+kf]+x >= n {
 					fx := vf[off+kf]
-					sx, sy := snakeStart(a, b, alo, blo, fx, fx-kf)
+					sx, sy := snakeStartGeneration(g, a, b, alo, blo, fx, fx-kf)
 					return sx, sy, true
 				}
 			}
@@ -210,8 +225,9 @@ func middleSnake(a, b []int32, alo, ahi, blo, bhi, maxD int) (int, int, bool) {
 
 // snakeStart walks back over the diagonal run ending at (x, y), so the returned
 // point sits at the start of a snake that a shortest path must contain.
-func snakeStart(a, b []int32, alo, blo, x, y int) (int, int) {
+func snakeStartGeneration(g *generationState, a, b []int32, alo, blo, x, y int) (int, int) {
 	for x > 0 && y > 0 && a[alo+x-1] == b[blo+y-1] {
+		g.checkpoint()
 		x--
 		y--
 	}

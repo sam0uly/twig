@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"context"
 	"fmt"
 	"hash/maphash"
 	"math"
@@ -49,17 +50,68 @@ func Generate(path string, kind ChangeKind, oldText, newText string, opts Genera
 	return generate(path, kind, oldText, newText, opts, pageRows)
 }
 
+func GenerateContext(ctx context.Context, path string, kind ChangeKind, oldText, newText string, opts GenerateOptions) (*File, error) {
+	return generateContext(ctx, path, kind, oldText, newText, opts, pageRows, nil)
+}
+
+type generationCanceled struct{ err error }
+
+type generationState struct {
+	ctx   context.Context
+	hook  func()
+	ticks uint64
+}
+
+func backgroundGeneration() *generationState {
+	return nil
+}
+
+func (g *generationState) cancel() {
+	if g == nil || g.ctx == nil {
+		return
+	}
+	if err := g.ctx.Err(); err != nil {
+		panic(generationCanceled{err: err})
+	}
+}
+
+func (g *generationState) checkpoint() {
+	if g == nil {
+		return
+	}
+	if g.hook != nil {
+		g.hook()
+	}
+	g.ticks++
+	if g.ticks&63 == 0 {
+		g.cancel()
+	}
+}
+
 // generate is Generate with an explicit page limit; zero pages every diff.
-func generate(path string, kind ChangeKind, oldText, newText string, opts GenerateOptions, pageLimit int) (f *File) {
+func generate(path string, kind ChangeKind, oldText, newText string, opts GenerateOptions, pageLimit int) *File {
+	f, _ := generateContext(context.Background(), path, kind, oldText, newText, opts, pageLimit, nil)
+	return f
+}
+
+func generateContext(ctx context.Context, path string, kind ChangeKind, oldText, newText string, opts GenerateOptions, pageLimit int, hook func()) (f *File, err error) {
 	f = &File{
 		OldPath: path,
 		NewPath: path,
 		Kind:    kind,
 	}
+	var g *generationState
+	if hook != nil || (ctx != nil && ctx.Done() != nil) {
+		g = &generationState{ctx: ctx, hook: hook}
+	}
 
 	// A diff engine bug must never take the viewer down: degrade to a notice.
 	defer func() {
 		if r := recover(); r != nil {
+			if canceled, ok := r.(generationCanceled); ok {
+				f, err = nil, canceled.err
+				return
+			}
 			f.Binary = false
 			f.page = nil
 			f.Additions, f.Deletions = 0, 0
@@ -68,43 +120,48 @@ func generate(path string, kind ChangeKind, oldText, newText string, opts Genera
 		}
 	}()
 
+	g.cancel()
 	if isBinary(oldText) || isBinary(newText) {
 		f.Binary = true
 		f.Lines = []Line{{Kind: NoNewline, Text: "Binary file differs"}}
-		return f
+		return f, nil
 	}
 
-	build(f, indexText(oldText), indexText(newText), opts, pageLimit)
-	return f
+	buildGeneration(g, f, indexTextGeneration(g, oldText), indexTextGeneration(g, newText), opts, pageLimit)
+	g.cancel()
+	return f, nil
 }
 
-// build runs the diff and keeps memory proportional to the change, not the file.
-func build(f *File, old, new text, opts GenerateOptions, pageLimit int) {
+func buildGeneration(g *generationState, f *File, old, new text, opts GenerateOptions, pageLimit int) {
 	// A file that only gained or lost lines has one hunk and needs no matching, which
 	// would intern every line to discover nothing.
 	if old.n() == 0 || new.n() == 0 {
-		install(f, wholeFilePlan(old, new), pageLimit)
+		installGeneration(g, f, wholeFilePlan(old, new), pageLimit)
 		return
 	}
 
 	// Content that only grew or shrank at its end needs no matching: its head is the
 	// same, so a file something is appending to costs a scan instead of a diff.
 	if delta, ok := tailEdit(old, new); ok {
-		install(f, tailPlan(old, new, delta, max(0, opts.Context)), pageLimit)
+		installGeneration(g, f, tailPlan(old, new, delta, max(0, opts.Context)), pageLimit)
 		return
 	}
 
-	buildEdits(f, old, new, opts, pageLimit)
+	buildEditsGeneration(g, f, old, new, opts, pageLimit)
 }
 
 // buildEdits is the general path: match the two sides, then page the result.
 func buildEdits(f *File, old, new text, opts GenerateOptions, pageLimit int) {
-	edits := lineDiff(old, new, opts.IgnoreWhitespace, time.Now().Add(generateBudget))
-	windows := hunkWindows(edits, old, new, max(0, opts.Context))
+	buildEditsGeneration(backgroundGeneration(), f, old, new, opts, pageLimit)
+}
+
+func buildEditsGeneration(g *generationState, f *File, old, new text, opts GenerateOptions, pageLimit int) {
+	edits := lineDiffGeneration(g, old, new, opts.IgnoreWhitespace, time.Now().Add(generateBudget))
+	windows := hunkWindowsGeneration(g, edits, old, new, max(0, opts.Context))
 	if len(windows) == 0 {
 		return
 	}
-	install(f, buildPlan(old, new, edits, windows), pageLimit)
+	installGeneration(g, f, buildPlanGeneration(g, old, new, edits, windows), pageLimit)
 }
 
 // tailEdit reports how many lines content gained at its end: positive for a tail
@@ -172,11 +229,17 @@ func tailPlan(old, new text, delta, context int) *plan {
 
 // install attaches a plan to the file in the representation it deserves.
 func install(f *File, p *plan, pageLimit int) {
+	installGeneration(backgroundGeneration(), f, p, pageLimit)
+}
+
+func installGeneration(g *generationState, f *File, p *plan, pageLimit int) {
+	g.checkpoint()
 	if p.empty() {
 		return
 	}
 	f.Additions, f.Deletions = p.adds, p.dels
 	f.Hunks = p.hunkSkeletons()
+	g.checkpoint()
 
 	// A run stores source lines in int32 fields: beyond that, keep rendered lines.
 	plannable := p.old.n() <= maxPlanLines && p.new.n() <= maxPlanLines
@@ -184,7 +247,8 @@ func install(f *File, p *plan, pageLimit int) {
 		f.page = p
 		return
 	}
-	f.Lines = p.lines(0, p.rows())
+	f.Lines = p.linesGeneration(g, 0, p.rows())
+	g.checkpoint()
 	f.attachHunks()
 }
 
@@ -245,59 +309,70 @@ type edit struct {
 // line hash per line (computed once, so a recursive split never rehashes), and the
 // work budget.
 type diffState struct {
-	old, new text
-	oldH     []uint64 // nil when the file is small enough to hash inline
-	newH     []uint64
-	ignoreWS bool
-	deadline time.Time
-	out      []edit
+	old, new   text
+	oldH       []uint64 // nil when the file is small enough to hash inline
+	newH       []uint64
+	ignoreWS   bool
+	deadline   time.Time
+	generation *generationState
+	out        []edit
 }
 
 // lineDiff computes the edit script between two indexed texts: it trims the common
 // ends, then anchors the middle (Bentley-McIlroy), so work is proportional to the
 // change and only the gaps get an exact Myers script.
 func lineDiff(old, new text, ignoreWS bool, deadline time.Time) []edit {
+	return lineDiffGeneration(backgroundGeneration(), old, new, ignoreWS, deadline)
+}
+
+func lineDiffGeneration(g *generationState, old, new text, ignoreWS bool, deadline time.Time) []edit {
+	st := &diffState{old: old, new: new, ignoreWS: ignoreWS, deadline: deadline, generation: g}
 	p := 0
 	for p < old.n() && p < new.n() && sameLine(old.line(p), new.line(p), ignoreWS) {
+		g.checkpoint()
 		p++
 	}
 	sfx := 0
 	for sfx < old.n()-p && sfx < new.n()-p &&
 		sameLine(old.line(old.n()-1-sfx), new.line(new.n()-1-sfx), ignoreWS) {
+		g.checkpoint()
 		sfx++
 	}
 
-	st := &diffState{old: old, new: new, ignoreWS: ignoreWS, deadline: deadline}
 	st.out = make([]edit, 0, p+sfx+16)
 	for i := range p {
+		g.checkpoint()
 		st.out = append(st.out, edit{kind: editEqual, oldIdx: int32(i), newIdx: int32(i)})
 	}
 
 	// Hash the middle once: a split recurses over the same lines many times.
 	ahi, bhi := old.n()-sfx, new.n()-sfx
 	if ahi-p > exactRows || bhi-p > exactRows {
-		st.oldH = hashLines(old, p, ahi, ignoreWS)
-		st.newH = hashLines(new, p, bhi, ignoreWS)
+		st.oldH = st.hashLines(old, p, ahi)
+		st.newH = st.hashLines(new, p, bhi)
 	}
 	st.gap(p, ahi, p, bhi)
 
 	for i := range sfx {
+		g.checkpoint()
 		st.out = append(st.out, edit{
 			kind:   editEqual,
 			oldIdx: int32(old.n() - sfx + i),
 			newIdx: int32(new.n() - sfx + i),
 		})
 	}
+	g.checkpoint()
 	return st.out
 }
 
 // hashLines hashes lines [from, to) of one side into a slice indexed by line.
 // Entries outside the range stay zero and are never read.
-func hashLines(t text, from, to int, ignoreWS bool) []uint64 {
+func (st *diffState) hashLines(t text, from, to int) []uint64 {
 	h := make([]uint64, t.n())
 	for i := from; i < to; i++ {
+		st.generation.checkpoint()
 		line := t.line(i)
-		if ignoreWS {
+		if st.ignoreWS {
 			line = normalizeWS(line)
 		}
 		h[i] = maphash.String(lineSeed, line)
@@ -334,14 +409,17 @@ func (st *diffState) expired() bool { return !time.Now().Before(st.deadline) }
 
 // gap appends the script for old[alo:ahi] against new[blo:bhi].
 func (st *diffState) gap(alo, ahi, blo, bhi int) {
+	st.generation.checkpoint()
 	old, new := st.old, st.new
 	for alo < ahi && blo < bhi && sameLine(old.line(alo), new.line(blo), st.ignoreWS) {
+		st.generation.checkpoint()
 		st.out = append(st.out, edit{kind: editEqual, oldIdx: int32(alo), newIdx: int32(blo)})
 		alo++
 		blo++
 	}
 	suffix := 0
 	for alo < ahi && blo < bhi && sameLine(old.line(ahi-1), new.line(bhi-1), st.ignoreWS) {
+		st.generation.checkpoint()
 		ahi--
 		bhi--
 		suffix++
@@ -350,10 +428,12 @@ func (st *diffState) gap(alo, ahi, blo, bhi int) {
 	switch {
 	case alo == ahi:
 		for ; blo < bhi; blo++ {
+			st.generation.checkpoint()
 			st.out = append(st.out, edit{kind: editInsert, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 	case blo == bhi:
 		for ; alo < ahi; alo++ {
+			st.generation.checkpoint()
 			st.out = append(st.out, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 	case ahi-alo <= exactRows && bhi-blo <= exactRows:
@@ -384,6 +464,7 @@ func (st *diffState) gap(alo, ahi, blo, bhi int) {
 		for _, pair := range pairs {
 			st.gap(pa, pair[0], pb, pair[1])
 			for i := range anchorBlock {
+				st.generation.checkpoint()
 				st.out = append(st.out, edit{
 					kind:   editEqual,
 					oldIdx: int32(pair[0] + i),
@@ -396,6 +477,7 @@ func (st *diffState) gap(alo, ahi, blo, bhi int) {
 	}
 
 	for i := range suffix {
+		st.generation.checkpoint()
 		st.out = append(st.out, edit{kind: editEqual, oldIdx: int32(ahi + i), newIdx: int32(bhi + i)})
 	}
 }
@@ -404,9 +486,11 @@ func (st *diffState) gap(alo, ahi, blo, bhi int) {
 // script and needs no matching at all.
 func (st *diffState) coarse(alo, ahi, blo, bhi int) {
 	for ; alo < ahi; alo++ {
+		st.generation.checkpoint()
 		st.out = append(st.out, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 	}
 	for ; blo < bhi; blo++ {
+		st.generation.checkpoint()
 		st.out = append(st.out, edit{kind: editInsert, oldIdx: int32(ahi), newIdx: int32(blo)})
 	}
 }
@@ -422,7 +506,7 @@ func (st *diffState) exact(alo, ahi, blo, bhi int) {
 		st.coarse(alo, ahi, blo, bhi)
 		return
 	}
-	for _, e := range diffIDs(a, b) {
+	for _, e := range diffIDsGeneration(st.generation, a, b) {
 		e.oldIdx += int32(alo)
 		e.newIdx += int32(blo)
 		st.out = append(st.out, e)
@@ -462,6 +546,7 @@ func (st *diffState) ids(alo, ahi, blo, bhi int) (x, y []int32, shared bool) {
 
 	x = make([]int32, ahi-alo)
 	for i := range x {
+		st.generation.checkpoint()
 		line := alo + i
 		x[i] = get(st.hashOld(line), norm(st.old.line(line)))
 	}
@@ -470,6 +555,7 @@ func (st *diffState) ids(alo, ahi, blo, bhi int) (x, y []int32, shared bool) {
 	oldIDs := int32(len(texts))
 	y = make([]int32, bhi-blo)
 	for i := range y {
+		st.generation.checkpoint()
 		line := blo + i
 		y[i] = get(st.hashNew(line), norm(st.new.line(line)))
 		if y[i] < oldIDs {
@@ -507,12 +593,14 @@ func (st *diffState) anchors(alo, ahi, blo, bhi int) [][2]int {
 	stats := make(map[uint64]blockStat, len(oldStarts)+len(newStarts))
 
 	for _, start := range oldStarts {
+		st.generation.checkpoint()
 		h := st.hashBlock(st.hashOld, start)
 		s := stats[h]
 		s.oldCount++
 		stats[h] = s
 	}
 	for i, start := range newStarts {
+		st.generation.checkpoint()
 		h := st.hashBlock(st.hashNew, start)
 		s := stats[h]
 		s.newCount++
@@ -524,6 +612,7 @@ func (st *diffState) anchors(alo, ahi, blo, bhi int) [][2]int {
 
 	cand := make([][2]int, 0, len(oldStarts))
 	for _, start := range oldStarts {
+		st.generation.checkpoint()
 		s, ok := stats[st.hashBlock(st.hashOld, start)]
 		if !ok || s.oldCount != 1 || s.newCount != 1 {
 			continue
@@ -537,7 +626,7 @@ func (st *diffState) anchors(alo, ahi, blo, bhi int) [][2]int {
 	if len(cand) < 1 {
 		return nil
 	}
-	return longestIncreasing(cand)
+	return longestIncreasingGeneration(st.generation, cand)
 }
 
 // blockStarts lists the first line of every whole anchorBlock in a range.
@@ -581,19 +670,26 @@ const coarseThreshold = 64
 // (patience-style anchors) and recurses into the gaps. The result is always a
 // valid script; it stays minimal for every region Myers can reach.
 func diffIDs(a, b []int32) []edit {
+	return diffIDsGeneration(backgroundGeneration(), a, b)
+}
+
+func diffIDsGeneration(g *generationState, a, b []int32) []edit {
 	var es []edit
-	diffRegion(a, b, 0, len(a), 0, len(b), &es)
+	diffRegionGeneration(g, a, b, 0, len(a), 0, len(b), &es)
 	return es
 }
 
-func diffRegion(a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
+func diffRegionGeneration(g *generationState, a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
+	g.checkpoint()
 	for alo < ahi && blo < bhi && a[alo] == b[blo] {
+		g.checkpoint()
 		*out = append(*out, edit{kind: editEqual, oldIdx: int32(alo), newIdx: int32(blo)})
 		alo++
 		blo++
 	}
 	suffix := 0
 	for alo < ahi && blo < bhi && a[ahi-1] == b[bhi-1] {
+		g.checkpoint()
 		ahi--
 		bhi--
 		suffix++
@@ -602,13 +698,15 @@ func diffRegion(a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
 	switch {
 	case alo == ahi || blo == bhi:
 		for ; alo < ahi; alo++ {
+			g.checkpoint()
 			*out = append(*out, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 		for ; blo < bhi; blo++ {
+			g.checkpoint()
 			*out = append(*out, edit{kind: editInsert, oldIdx: int32(alo), newIdx: int32(blo)})
 		}
 	default:
-		if es, ok := myersEdits(a[alo:ahi], b[blo:bhi], myersCap(ahi-alo, bhi-blo)); ok {
+		if es, ok := myersEditsGeneration(g, a[alo:ahi], b[blo:bhi], myersCap(ahi-alo, bhi-blo)); ok {
 			for _, e := range es {
 				e.oldIdx += int32(alo)
 				e.newIdx += int32(blo)
@@ -616,10 +714,11 @@ func diffRegion(a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
 			}
 			break
 		}
-		diffAnchored(a, b, alo, ahi, blo, bhi, out)
+		diffAnchoredGeneration(g, a, b, alo, ahi, blo, bhi, out)
 	}
 
 	for i := range suffix {
+		g.checkpoint()
 		*out = append(*out, edit{kind: editEqual, oldIdx: int32(ahi + i), newIdx: int32(bhi + i)})
 	}
 }
@@ -627,44 +726,49 @@ func diffRegion(a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
 // diffAnchored splits an oversized region on lines that occur exactly once on
 // each side, then diffs the gaps. Without anchors it halves the region, so every
 // recursion step strictly shrinks the problem.
-func diffAnchored(a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
-	pairs := anchorPairs(a, alo, ahi, b, blo, bhi)
+func diffAnchoredGeneration(g *generationState, a, b []int32, alo, ahi, blo, bhi int, out *[]edit) {
+	g.checkpoint()
+	pairs := anchorPairsGeneration(g, a, alo, ahi, b, blo, bhi)
 	if len(pairs) == 0 {
 		if ahi-alo+bhi-blo <= coarseThreshold {
 			for ; alo < ahi; alo++ {
+				g.checkpoint()
 				*out = append(*out, edit{kind: editDelete, oldIdx: int32(alo), newIdx: int32(blo)})
 			}
 			for ; blo < bhi; blo++ {
+				g.checkpoint()
 				*out = append(*out, edit{kind: editInsert, oldIdx: int32(ahi), newIdx: int32(blo)})
 			}
 			return
 		}
 		am := alo + (ahi-alo)/2
 		bm := blo + (bhi-blo)/2
-		diffRegion(a, b, alo, am, blo, bm, out)
-		diffRegion(a, b, am, ahi, bm, bhi, out)
+		diffRegionGeneration(g, a, b, alo, am, blo, bm, out)
+		diffRegionGeneration(g, a, b, am, ahi, bm, bhi, out)
 		return
 	}
 
 	pa, pb := alo, blo
 	for _, p := range pairs {
-		diffRegion(a, b, pa, p[0], pb, p[1], out)
+		diffRegionGeneration(g, a, b, pa, p[0], pb, p[1], out)
 		*out = append(*out, edit{kind: editEqual, oldIdx: int32(p[0]), newIdx: int32(p[1])})
 		pa, pb = p[0]+1, p[1]+1
 	}
-	diffRegion(a, b, pa, ahi, pb, bhi, out)
+	diffRegionGeneration(g, a, b, pa, ahi, pb, bhi, out)
 }
 
 // anchorPairs returns the longest order-preserving list of lines that appear
 // exactly once in both ranges.
-func anchorPairs(a []int32, alo, ahi int, b []int32, blo, bhi int) [][2]int {
+func anchorPairsGeneration(g *generationState, a []int32, alo, ahi int, b []int32, blo, bhi int) [][2]int {
 	countA := make(map[int32]int, ahi-alo)
 	for i := alo; i < ahi; i++ {
+		g.checkpoint()
 		countA[a[i]]++
 	}
 	countB := make(map[int32]int, bhi-blo)
 	firstB := make(map[int32]int, bhi-blo)
 	for j := blo; j < bhi; j++ {
+		g.checkpoint()
 		id := b[j]
 		countB[id]++
 		if countB[id] == 1 {
@@ -674,6 +778,7 @@ func anchorPairs(a []int32, alo, ahi int, b []int32, blo, bhi int) [][2]int {
 
 	var cand [][2]int
 	for i := alo; i < ahi; i++ {
+		g.checkpoint()
 		id := a[i]
 		if countA[id] != 1 || countB[id] != 1 {
 			continue
@@ -683,12 +788,10 @@ func anchorPairs(a []int32, alo, ahi int, b []int32, blo, bhi int) [][2]int {
 	if len(cand) < 2 {
 		return cand
 	}
-	return longestIncreasing(cand)
+	return longestIncreasingGeneration(g, cand)
 }
 
-// longestIncreasing keeps the longest subsequence of pairs whose second
-// coordinate also increases, which is the patience-diff LIS step.
-func longestIncreasing(pairs [][2]int) [][2]int {
+func longestIncreasingGeneration(g *generationState, pairs [][2]int) [][2]int {
 	tails := make([]int, 0, len(pairs)) // positions in pairs
 	prev := make([]int, len(pairs))
 	for i := range prev {
@@ -696,6 +799,7 @@ func longestIncreasing(pairs [][2]int) [][2]int {
 	}
 
 	for i, p := range pairs {
+		g.checkpoint()
 		lo, hi := 0, len(tails)
 		for lo < hi {
 			mid := (lo + hi) / 2
@@ -717,6 +821,7 @@ func longestIncreasing(pairs [][2]int) [][2]int {
 
 	out := make([][2]int, len(tails))
 	for i, k := len(tails)-1, tails[len(tails)-1]; i >= 0; i, k = i-1, prev[k] {
+		g.checkpoint()
 		out[i] = pairs[k]
 	}
 	return out
@@ -743,20 +848,30 @@ type hunkWindow struct{ start, end int }
 // It is the first of the two passes: nothing is emitted until the layout is
 // known, so rows can go straight into their final place.
 func hunkWindows(edits []edit, old, new text, context int) []hunkWindow {
-	valid := validEdits(edits, old, new)
+	return hunkWindowsGeneration(backgroundGeneration(), edits, old, new, context)
+}
+
+func hunkWindowsGeneration(g *generationState, edits []edit, old, new text, context int) []hunkWindow {
+	valid := validEditsGeneration(g, edits, old, new)
 	if len(valid) == 0 {
 		return nil
 	}
-	windows := naiveWindows(valid, context)
-	slideWindows(windows, valid, old, new, context)
+	windows := naiveWindowsGeneration(g, valid, context)
+	slideWindowsGeneration(g, windows, valid, old, new, context)
+	g.checkpoint()
 	return windows
 }
 
 // naiveWindows groups the changes into hunks with the configured context, the
 // way git's unified format does before any boundary tuning.
 func naiveWindows(valid []edit, context int) []hunkWindow {
+	return naiveWindowsGeneration(backgroundGeneration(), valid, context)
+}
+
+func naiveWindowsGeneration(g *generationState, valid []edit, context int) []hunkWindow {
 	var windows []hunkWindow
 	for i, e := range valid {
+		g.checkpoint()
 		if e.kind == editEqual {
 			continue
 		}
@@ -774,8 +889,13 @@ func naiveWindows(valid []edit, context int) []hunkWindow {
 // validEdits keeps the edits that address real lines: that aligned row stream is
 // what every window index refers to.
 func validEdits(edits []edit, old, new text) []edit {
+	return validEditsGeneration(backgroundGeneration(), edits, old, new)
+}
+
+func validEditsGeneration(g *generationState, edits []edit, old, new text) []edit {
 	out := make([]edit, 0, len(edits))
 	for _, e := range edits {
+		g.checkpoint()
 		if editValid(e, old, new) {
 			out = append(out, e)
 		}
@@ -789,9 +909,10 @@ func validEdits(edits []edit, old, new text) []edit {
 // heuristic applied to the context window; a hunk only ever travels over
 // context rows, so the change rows inside it never move. The travel is capped at
 // half the context, so a hunk never trades away all of its leading context.
-func slideWindows(windows []hunkWindow, valid []edit, old, new text, context int) {
+func slideWindowsGeneration(g *generationState, windows []hunkWindow, valid []edit, old, new text, context int) {
 	limit := max(1, (context+1)/2)
 	for i := range windows {
+		g.checkpoint()
 		w := &windows[i]
 		prevEnd := -1
 		if i > 0 {
@@ -817,6 +938,7 @@ func slideWindows(windows []hunkWindow, valid []edit, old, new text, context int
 
 		best, bestScore := 0, slideScore(0, *w, valid, old, new)
 		for step := 1; step <= max(maxUp, maxDown); step++ {
+			g.checkpoint()
 			for _, k := range [2]int{-step, step} {
 				if k < -maxUp || k > maxDown {
 					continue
@@ -895,6 +1017,11 @@ func rowLine(valid []edit, row int, old, new text) string {
 // followed by an addition run becomes one replacement run so word highlighting
 // can pair them.
 func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
+	return buildPlanGeneration(backgroundGeneration(), old, new, edits, windows)
+}
+
+func buildPlanGeneration(g *generationState, old, new text, edits []edit, windows []hunkWindow) *plan {
+	g.checkpoint()
 	p := &plan{
 		old:     old,
 		new:     new,
@@ -906,7 +1033,9 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 
 	ei, aligned := 0, 0
 	for _, w := range windows {
+		g.checkpoint()
 		for aligned < w.start && ei < len(edits) {
+			g.checkpoint()
 			if editValid(edits[ei], old, new) {
 				aligned++
 			}
@@ -927,6 +1056,7 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 		var change []edit
 		flush := func() {
 			for _, e := range change {
+				g.checkpoint()
 				if e.kind != editDelete {
 					continue
 				}
@@ -937,6 +1067,7 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 				}
 			}
 			for _, e := range change {
+				g.checkpoint()
 				if e.kind == editDelete {
 					continue
 				}
@@ -949,6 +1080,7 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 			change = change[:0]
 		}
 		for aligned < w.end && ei < len(edits) {
+			g.checkpoint()
 			e := edits[ei]
 			ei++
 			if !editValid(e, old, new) {
@@ -1006,6 +1138,7 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 
 	p.buildPrefix()
 	for _, o := range p.ops {
+		g.checkpoint()
 		switch o.kind {
 		case opDelete:
 			p.dels += int(o.oldLen)
@@ -1016,6 +1149,7 @@ func buildPlan(old, new text, edits []edit, windows []hunkWindow) *plan {
 			p.adds += int(o.newLen)
 		}
 	}
+	g.checkpoint()
 	return p
 }
 
