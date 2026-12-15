@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -53,12 +54,16 @@ type Status struct {
 // WorkingTree returns the changed files of the working tree. It forces a fresh
 // snapshot: everything else in the session reuses that one result.
 func WorkingTree() (Status, error) {
-	rc, err := open()
+	return WorkingTreeContext(context.Background())
+}
+
+func WorkingTreeContext(ctx context.Context) (Status, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return Status{}, err
 	}
 
-	snap, err := rc.snapshotFor(true)
+	snap, err := rc.snapshotForContext(ctx, true)
 	if err != nil {
 		return Status{}, err
 	}
@@ -77,10 +82,14 @@ func sortStatus(s []FileStatus) {
 // open. git reports paths relative to the work tree root, which is not where the
 // process started when twig runs in a subdirectory.
 func WorktreePath(path string) string {
+	return WorktreePathContext(context.Background(), path)
+}
+
+func WorktreePathContext(ctx context.Context, path string) string {
 	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
-	rc, err := open()
+	rc, err := openContext(ctx)
 	if err != nil {
 		return path
 	}
@@ -90,7 +99,11 @@ func WorktreePath(path string) string {
 // ProjectName returns the repository name: the base name of the work tree
 // root.
 func ProjectName() string {
-	rc, err := open()
+	return ProjectNameContext(context.Background())
+}
+
+func ProjectNameContext(ctx context.Context) string {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return ""
 	}
@@ -111,12 +124,16 @@ type DiffTarget struct {
 // File, even when its diff cannot be produced, so sidebar positions always
 // map onto diff bands.
 func DiffTargets(targets []DiffTarget, opts Options) ([]*diff.File, error) {
-	rc, err := open()
+	return DiffTargetsContext(context.Background(), targets, opts)
+}
+
+func DiffTargetsContext(ctx context.Context, targets []DiffTarget, opts Options) ([]*diff.File, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	snap, err := rc.snapshotFor(false)
+	snap, err := rc.snapshotForContext(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -127,16 +144,25 @@ func DiffTargets(targets []DiffTarget, opts Options) ([]*diff.File, error) {
 	// expensive part and are independent, so they are built on the cores.
 	jobs := make([]diffJob, len(targets))
 	for i, t := range targets {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		sf, ok := snap.fileFor(t.Path, t.Staged)
 		if !ok {
 			files[i] = unavailable(t.Path)
 			continue
 		}
-		if jobs[i], err = rc.prepareDiff(sf, t.Staged, opts); err != nil {
+		if jobs[i], err = rc.prepareDiff(ctx, sf, t.Staged, opts); isContextError(err) {
+			return nil, err
+		} else if err != nil {
 			files[i] = unavailable(t.Path)
 		}
 	}
-	for i, f := range rc.buildJobs(jobs) {
+	built, err := rc.buildJobs(ctx, jobs)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range built {
 		if files[i] == nil {
 			files[i] = f
 		}
@@ -155,16 +181,19 @@ func unavailable(path string) *diff.File {
 
 // diffTreeOut runs diff-tree for one commit against its first parent (the
 // empty tree for a root commit).
-func (rc *repoContext) diffTreeOut(ref string) (string, error) {
-	parent, err := rc.git("rev-parse", "--verify", "--quiet", ref+"^")
+func (rc *repoContext) diffTreeOut(ctx context.Context, ref string) (string, error) {
+	parent, err := rc.gitContext(ctx, "rev-parse", "--verify", "--quiet", ref+"^")
+	if isContextError(err) {
+		return "", err
+	}
 	if err != nil || strings.TrimSpace(parent) == "" {
-		out, err := rc.git("diff-tree", "-r", "-M", "-z", "--root", ref)
+		out, err := rc.gitContext(ctx, "diff-tree", "-r", "-M", "-z", "--root", ref)
 		if err != nil {
 			return "", fmt.Errorf("diff %q: %w", ref, err)
 		}
 		return out, nil
 	}
-	out, err := rc.git("diff-tree", "-r", "-M", "-z", strings.TrimSpace(parent), ref)
+	out, err := rc.gitContext(ctx, "diff-tree", "-r", "-M", "-z", strings.TrimSpace(parent), ref)
 	if err != nil {
 		return "", fmt.Errorf("diff %q: %w", ref, err)
 	}
@@ -185,12 +214,16 @@ type CommitChange struct {
 // CommitChangeList lists the paths a commit changed, relative to its first
 // parent.
 func CommitChangeList(ref string) ([]CommitChange, error) {
-	rc, err := open()
+	return CommitChangeListContext(context.Background(), ref)
+}
+
+func CommitChangeListContext(ctx context.Context, ref string) ([]CommitChange, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := rc.diffTreeOut(ref)
+	out, err := rc.diffTreeOut(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +231,9 @@ func CommitChangeList(ref string) ([]CommitChange, error) {
 	changes := parseRaw(out)
 	list := make([]CommitChange, 0, len(changes))
 	for _, c := range changes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		path, oldPath := c.path, c.oldPath
 		if path == "" {
 			path = oldPath
@@ -227,7 +263,11 @@ func CommitChangeList(ref string) ([]CommitChange, error) {
 
 // FileAtCommit builds one file's diff for a commit, on demand.
 func FileAtCommit(ref string, c CommitChange, opts Options) (*diff.File, error) {
-	rc, err := open()
+	return FileAtCommitContext(context.Background(), ref, c, opts)
+}
+
+func FileAtCommitContext(ctx context.Context, ref string, c CommitChange, opts Options) (*diff.File, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -242,22 +282,31 @@ func FileAtCommit(ref string, c CommitChange, opts Options) (*diff.File, error) 
 
 	// The same diff-tree run lists the two blob ids the content is read
 	// from; re-running it for one file is cheap next to the content reads.
-	out, err := rc.diffTreeOut(ref)
+	out, err := rc.diffTreeOut(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 	fromOID, toOID := rawOIDsFor(out, c.Path, c.OldPath)
 
-	oldText, err := rc.blob(fromOID)
+	oldText, err := rc.blobContext(ctx, fromOID)
+	if isContextError(err) {
+		return nil, err
+	}
 	if err != nil {
 		return unavailableBlob(c.Path, err), nil
 	}
-	newText, err := rc.blob(toOID)
+	newText, err := rc.blobContext(ctx, toOID)
+	if isContextError(err) {
+		return nil, err
+	}
 	if err != nil {
 		return unavailableBlob(c.Path, err), nil
 	}
 
-	f := diff.Generate(c.Path, c.Kind, oldText, newText, generateOptions(opts))
+	f, err := diff.GenerateContext(ctx, c.Path, c.Kind, oldText, newText, generateOptions(opts))
+	if err != nil {
+		return nil, err
+	}
 	f.OldPath = oldPath
 	f.NewPath = c.Path
 	return f, nil
@@ -278,17 +327,21 @@ func rawOIDsFor(out, path, oldPath string) (string, string) {
 // the index; unstaged compares the index with the working tree (untracked
 // files diff against an empty old side).
 func FileDiff(path string, staged bool, opts Options) (*diff.File, error) {
-	rc, err := open()
+	return FileDiffContext(context.Background(), path, staged, opts)
+}
+
+func FileDiffContext(ctx context.Context, path string, staged bool, opts Options) (*diff.File, error) {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return rc.fileDiff(path, staged, opts)
+	return rc.fileDiff(ctx, path, staged, opts)
 }
 
 // fileDiff answers from the snapshot: no extra status run and no repository
 // open, just the cached contents of the two sides.
-func (rc *repoContext) fileDiff(path string, staged bool, opts Options) (*diff.File, error) {
-	snap, err := rc.snapshotFor(false)
+func (rc *repoContext) fileDiff(ctx context.Context, path string, staged bool, opts Options) (*diff.File, error) {
+	snap, err := rc.snapshotForContext(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +349,7 @@ func (rc *repoContext) fileDiff(path string, staged bool, opts Options) (*diff.F
 	if !ok {
 		return nil, fmt.Errorf("%w for %q", ErrNoChange, path)
 	}
-	return rc.diffFile(f, staged, opts)
+	return rc.diffFile(ctx, f, staged, opts)
 }
 
 // ErrCommitMessageTooShort is returned when a commit message is empty.

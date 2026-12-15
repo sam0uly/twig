@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 )
@@ -11,7 +12,11 @@ import (
 // cannot change what twig shows, and watching the whole tree would cost one
 // watch per directory.
 func WatchDirs(paths []string) []string {
-	rc, err := open()
+	return WatchDirsContext(context.Background(), paths)
+}
+
+func WatchDirsContext(ctx context.Context, paths []string) []string {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil
 	}
@@ -34,15 +39,21 @@ func WatchDirs(paths []string) []string {
 	// refs and logs nest (refs/heads/topic/x), and a ref update that touches
 	// neither the index nor HEAD would otherwise go unnoticed until a poll
 	for _, sub := range []string{"refs", "logs"} {
-		walkDirs(filepath.Join(rc.gitDir, sub), 3, add)
+		walkDirs(ctx, filepath.Join(rc.gitDir, sub), 3, add)
 	}
 	if common := rc.commonDir(); common != "" {
 		add(common)
-		walkDirs(filepath.Join(common, "refs"), 3, add)
-		walkDirs(filepath.Join(common, "logs"), 3, add)
+		walkDirs(ctx, filepath.Join(common, "refs"), 3, add)
+		walkDirs(ctx, filepath.Join(common, "logs"), 3, add)
 	}
 	for _, p := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
 		add(filepath.Dir(filepath.Join(rc.root, filepath.FromSlash(p))))
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	return dirs
 }
@@ -52,7 +63,11 @@ func WatchDirs(paths []string) []string {
 // directory watch cannot see a content write use these; the rest ignore the
 // list, which is why callers can pass it everywhere.
 func WatchFiles(paths []string) []string {
-	rc, err := open()
+	return WatchFilesContext(context.Background(), paths)
+}
+
+func WatchFilesContext(ctx context.Context, paths []string) []string {
+	rc, err := openContext(ctx)
 	if err != nil {
 		return nil
 	}
@@ -83,7 +98,13 @@ func WatchFiles(paths []string) []string {
 		}
 	}
 	for _, p := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
 		add(filepath.Join(rc.root, filepath.FromSlash(p)))
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	return files
 }
@@ -91,8 +112,8 @@ func WatchFiles(paths []string) []string {
 // walkDirs adds every directory under root up to depth levels, stopping at the
 // first level that does not exist. Missing subtrees are normal: a fresh
 // repository has no logs, and a packed repository has no refs/heads.
-func walkDirs(root string, depth int, add func(string)) {
-	if depth < 0 {
+func walkDirs(ctx context.Context, root string, depth int, add func(string)) {
+	if depth < 0 || ctx.Err() != nil {
 		return
 	}
 	add(root)
@@ -101,10 +122,13 @@ func walkDirs(root string, depth int, add func(string)) {
 		return
 	}
 	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
 		if !entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
-		walkDirs(filepath.Join(root, name), depth-1, add)
+		walkDirs(ctx, filepath.Join(root, name), depth-1, add)
 	}
 }

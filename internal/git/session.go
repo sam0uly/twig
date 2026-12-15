@@ -2,6 +2,8 @@ package git
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,7 +22,8 @@ import (
 // machine-readable porcelain, so ignore rules, rename detection and the
 // index race checks behave exactly like git itself.
 type repoContext struct {
-	mu sync.Mutex
+	muOnce sync.Once
+	mu     chan struct{}
 
 	cwd    string
 	root   string
@@ -37,14 +40,18 @@ type repoContext struct {
 	// outside twig and the snapshot is stale.
 	snapStamp string
 
-	blobs *blobCache
-	work  *workCache
-	diffs *diffCache
+	blobs     *blobCache
+	work      *workCache
+	diffs     *diffCache
+	gitRead   func(context.Context, ...string) (string, error)
+	buildDiff func(context.Context, diffJob) (*diff.File, error)
 
 	// attrsMu guards attrs, which caches what git would do to a path's bytes
-	// between the worktree and the index.
-	attrsMu sync.Mutex
-	attrs   map[string]attributes
+	// between the worktree and the index, plus its eviction order and config.
+	attrsMu   sync.Mutex
+	attrs     map[string]attributes
+	attrOrder []string
+	attrEpoch uint64
 
 	// autocrlf is core.autocrlf, resolved once, and autocrlfSet says whether it
 	// has been. It decides whether a file with no attributes still converts.
@@ -63,6 +70,13 @@ var (
 // session is bound to the working directory it was opened from, so a process
 // that moves between repositories (tests do) gets a fresh one.
 func open() (*repoContext, error) {
+	return openContext(context.Background())
+}
+
+func openContext(ctx context.Context) (*repoContext, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	cwd, _ := os.Getwd()
 	// git answers with physical paths, while the process cwd can be a logical
 	// one reached through a symlink (macOS /var -> /private/var, or any
@@ -74,22 +88,31 @@ func open() (*repoContext, error) {
 	}
 
 	globalMu.Lock()
-	defer globalMu.Unlock()
-
-	if global != nil && global.cwd == cwd {
-		return global, nil
+	cached := global
+	globalMu.Unlock()
+	if cached != nil && cached.cwd == cwd {
+		return cached, nil
 	}
 
-	root, err := runGit(cwd, "rev-parse", "--show-toplevel")
+	root, err := runGitContext(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
+		if isContextError(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %v", ErrNotARepository, err)
 	}
-	gitDir, err := runGit(cwd, "rev-parse", "--absolute-git-dir")
+	gitDir, err := runGitContext(ctx, cwd, "rev-parse", "--absolute-git-dir")
 	if err != nil {
+		if isContextError(err) {
+			return nil, err
+		}
 		gitDir = ""
 	}
-	common, err := runGit(cwd, "rev-parse", "--git-common-dir")
+	common, err := runGitContext(ctx, cwd, "rev-parse", "--git-common-dir")
 	if err != nil {
+		if isContextError(err) {
+			return nil, err
+		}
 		common = ""
 	}
 
@@ -103,34 +126,69 @@ func open() (*repoContext, error) {
 		diffs:  newDiffCache(diffCacheBytes),
 	}
 
+	globalMu.Lock()
+	defer globalMu.Unlock()
+	if global != nil && global.cwd == cwd {
+		return global, nil
+	}
 	global = rc
 	return rc, nil
 }
 
-// invalidate drops the cached snapshot and worktree contents. Called after
-// staging, unstaging or committing: the repository changed underneath us.
+// invalidate drops cached state after staging, unstaging or committing: the
+// repository changed underneath us.
 func invalidate() {
 	globalMu.Lock()
 	defer globalMu.Unlock()
-	if global == nil {
-		return
+	if global != nil {
+		global.invalidate()
 	}
-	global.snapshot.Store(nil)
-	global.snapStamp = ""
-	global.work.reset()
+}
+
+func (rc *repoContext) lockSnapshot(ctx context.Context) error {
+	rc.muOnce.Do(func() { rc.mu = make(chan struct{}, 1) })
+	select {
+	case rc.mu <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (rc *repoContext) unlockSnapshot() {
+	<-rc.mu
+}
+
+func (rc *repoContext) invalidate() {
+	_ = rc.lockSnapshot(context.Background())
+	defer rc.unlockSnapshot()
+	rc.snapshot.Store(nil)
+	rc.snapStamp = ""
+	rc.work.reset()
+	rc.attrsMu.Lock()
+	rc.attrEpoch++
+	rc.attrs = nil
+	rc.attrOrder = nil
+	rc.autocrlf = ""
+	rc.autocrlfSet = false
+	rc.attrsMu.Unlock()
 }
 
 // git runs a git subcommand in the session's directory and returns its
 // standard output.
 func (rc *repoContext) git(args ...string) (string, error) {
-	return runGit(rc.cwd, args...)
+	return rc.gitContext(context.Background(), args...)
 }
 
-// runGit executes git in dir and returns its standard output. Output comes
-// from machine-readable porcelain, so the locale is pinned and git is kept
-// from taking optional index locks while twig is only reading.
-func runGit(dir string, args ...string) (string, error) {
-	out, _, err := runGitIO(dir, nil, false, args...)
+func (rc *repoContext) gitContext(ctx context.Context, args ...string) (string, error) {
+	if rc.gitRead != nil {
+		return rc.gitRead(ctx, args...)
+	}
+	return runGitContext(ctx, rc.cwd, args...)
+}
+
+func runGitContext(ctx context.Context, dir string, args ...string) (string, error) {
+	out, _, err := runGitIOContext(ctx, dir, nil, false, args...)
 	return out, err
 }
 
@@ -146,7 +204,11 @@ func runGitWrite(dir string, stdin []byte, args ...string) (stdout, stderr strin
 // a caller has bytes to send, so a command that reads the terminal is never
 // handed an empty pipe by accident.
 func runGitIO(dir string, stdin []byte, write bool, args ...string) (stdout, stderr string, err error) {
-	cmd := exec.Command("git", args...)
+	return runGitIOContext(context.Background(), dir, stdin, write, args...)
+}
+
+func runGitIOContext(ctx context.Context, dir string, stdin []byte, write bool, args ...string) (stdout, stderr string, err error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv(write)
 	if stdin != nil {
@@ -155,7 +217,10 @@ func runGitIO(dir string, stdin []byte, write bool, args ...string) (stdout, std
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
+	if err := runGitCommand(ctx, cmd); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", errBuf.String(), fmt.Errorf("git %s: %w", strings.Join(args, " "), ctxErr)
+		}
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
@@ -166,6 +231,10 @@ func runGitIO(dir string, stdin []byte, write bool, args ...string) (stdout, std
 		return "", errBuf.String(), fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
 	return outBuf.String(), errBuf.String(), nil
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // isUnknownRef recognises git's message for a revision that names nothing, so
@@ -204,6 +273,13 @@ func isZeroOID(oid string) bool {
 // raw: callers decide whether one missing blob degrades one band or fails
 // the whole view.
 func (rc *repoContext) blob(oid string) (string, error) {
+	return rc.blobContext(context.Background(), oid)
+}
+
+func (rc *repoContext) blobContext(ctx context.Context, oid string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if isZeroOID(oid) {
 		return "", nil
 	}
@@ -211,7 +287,7 @@ func (rc *repoContext) blob(oid string) (string, error) {
 		return s, nil
 	}
 
-	s, err := runGit(rc.cwd, "cat-file", "blob", oid)
+	s, err := runGitContext(ctx, rc.cwd, "cat-file", "blob", oid)
 	if err != nil {
 		return "", err
 	}
@@ -237,6 +313,13 @@ func readString(r io.Reader, size int64) (string, error) {
 // mtime so repeated selections do not hit the disk. Read errors are reported:
 // an unreadable file must not look like an empty one.
 func (rc *repoContext) worktreeContent(path string) (string, error) {
+	return rc.worktreeContentContext(context.Background(), path)
+}
+
+func (rc *repoContext) worktreeContentContext(ctx context.Context, path string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	full := filepath.Join(rc.root, filepath.FromSlash(path))
 	info, err := os.Lstat(full)
 	if err != nil {
@@ -245,6 +328,9 @@ func (rc *repoContext) worktreeContent(path string) (string, error) {
 	if e, ok := rc.work.get(path); ok && e.size == info.Size() && e.mod == info.ModTime().UnixNano() {
 		return e.data, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 
 	f, err := os.Open(full)
 	if err != nil {
@@ -252,12 +338,31 @@ func (rc *repoContext) worktreeContent(path string) (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	data, err := readString(f, info.Size())
+	data, err := readString(contextReader{ctx: ctx, reader: f}, info.Size())
 	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	rc.work.put(path, workEntry{size: info.Size(), mod: info.ModTime().UnixNano(), data: data})
 	return data, nil
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.reader.Read(p)
+	if ctxErr := r.ctx.Err(); ctxErr != nil {
+		return 0, ctxErr
+	}
+	return n, err
 }
 
 // stamp returns a fingerprint of the index and HEAD files. A repository used

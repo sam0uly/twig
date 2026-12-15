@@ -1,7 +1,10 @@
 package git
 
 import (
+	"context"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"samouly.fun/twig/internal/diff"
@@ -114,5 +117,137 @@ func TestDiffCacheKeepsExistingEntry(t *testing.T) {
 	}
 	if len(c.order) != 1 {
 		t.Fatalf("order = %v, want one entry", c.order)
+	}
+}
+
+func TestAttributeCacheEvictsOldestUniquePaths(t *testing.T) {
+	rc := &repoContext{}
+	for i := 0; i < 2*maxAttributeEntries; i++ {
+		rc.putAttributes(fmt.Sprintf("file-%d", i), attributes{})
+	}
+	if len(rc.attrs) != maxAttributeEntries || len(rc.attrOrder) != maxAttributeEntries {
+		t.Fatalf("cache sizes = %d map and %d order, want %d", len(rc.attrs), len(rc.attrOrder), maxAttributeEntries)
+	}
+	if _, ok := rc.attrs["file-0"]; ok {
+		t.Fatal("oldest path was not evicted")
+	}
+	newest := fmt.Sprintf("file-%d", 2*maxAttributeEntries-1)
+	if _, ok := rc.attrs[newest]; !ok {
+		t.Fatal("newest path is not cached")
+	}
+	for _, path := range rc.attrOrder {
+		if _, ok := rc.attrs[path]; !ok {
+			t.Fatalf("eviction order contains missing path %q", path)
+		}
+	}
+
+	rc.putAttributes(newest, attributes{Filtered: true})
+	if len(rc.attrs) != maxAttributeEntries || len(rc.attrOrder) != maxAttributeEntries {
+		t.Fatal("replacing a path grew the cache")
+	}
+	occurrences := 0
+	for _, path := range rc.attrOrder {
+		if path == newest {
+			occurrences++
+		}
+	}
+	if occurrences != 1 {
+		t.Fatalf("newest path occurs %d times in eviction order, want 1", occurrences)
+	}
+	if !rc.attrs[newest].Filtered {
+		t.Fatal("replacement did not update cached attributes")
+	}
+}
+
+func TestInvalidateClearsAttributeCache(t *testing.T) {
+	rc := &repoContext{
+		work:        newWorkCache(1024),
+		attrs:       map[string]attributes{"file": {Text: true}},
+		attrOrder:   []string{"file"},
+		autocrlf:    "true",
+		autocrlfSet: true,
+	}
+	rc.snapshot.Store(&snapshot{})
+	rc.snapStamp = "state"
+	rc.work.put("file", workEntry{data: "text"})
+
+	rc.invalidate()
+
+	if len(rc.attrs) != 0 || len(rc.attrOrder) != 0 {
+		t.Fatalf("attribute cache survived invalidation: %v / %v", rc.attrs, rc.attrOrder)
+	}
+	if rc.autocrlf != "" || rc.autocrlfSet {
+		t.Fatalf("autocrlf state survived invalidation: %q / %t", rc.autocrlf, rc.autocrlfSet)
+	}
+	if rc.snapshot.Load() != nil || rc.snapStamp != "" {
+		t.Fatal("snapshot state survived invalidation")
+	}
+	if len(rc.work.m) != 0 || len(rc.work.order) != 0 {
+		t.Fatal("worktree cache survived invalidation")
+	}
+}
+
+func TestAttributeReadCannotRepublishAcrossInvalidate(t *testing.T) {
+	oldConfigStarted := make(chan struct{})
+	finishOldConfig := make(chan struct{})
+	var configCalls atomic.Int32
+	rc := &repoContext{work: newWorkCache(1024)}
+	rc.gitRead = func(_ context.Context, args ...string) (string, error) {
+		switch args[0] {
+		case "check-attr":
+			return "", nil
+		case "config":
+			if configCalls.Add(1) == 1 {
+				close(oldConfigStarted)
+				<-finishOldConfig
+				return "true\n", nil
+			}
+			return "false\n", nil
+		default:
+			return "", fmt.Errorf("unexpected command %v", args)
+		}
+	}
+	type result struct {
+		attrs attributes
+		err   error
+	}
+	oldResult := make(chan result, 1)
+	go func() {
+		a, err := rc.attributesFor("file")
+		oldResult <- result{attrs: a, err: err}
+	}()
+	<-oldConfigStarted
+
+	rc.invalidate()
+	fresh, err := rc.attributesFor("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Text {
+		t.Fatal("fresh attributes used the old autocrlf setting")
+	}
+	close(finishOldConfig)
+	old := <-oldResult
+	if old.err != nil {
+		t.Fatal(old.err)
+	}
+	if !old.attrs.Text {
+		t.Fatal("old read did not finish with its own answer")
+	}
+
+	cached, err := rc.attributesFor("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.Text {
+		t.Fatal("old read poisoned the fresh cached attributes")
+	}
+	if got := configCalls.Load(); got != 2 {
+		t.Fatalf("config reads = %d, want 2", got)
+	}
+	rc.attrsMu.Lock()
+	defer rc.attrsMu.Unlock()
+	if !rc.autocrlfSet || rc.autocrlf != "false" {
+		t.Fatalf("cached autocrlf = %q / %t, want false / true", rc.autocrlf, rc.autocrlfSet)
 	}
 }
