@@ -395,7 +395,8 @@ func TestNoteTagPill(t *testing.T) {
 		t.Fatalf("the draft is not shown as typed:\n%s", view)
 	}
 	// The input uses the tag's colours.
-	if !strings.Contains(view, "104;255;214") || !strings.Contains(view, "28;54;52") {
+	_, _, _, inputStyle := m.styles.Note(notes.Todo)
+	if !strings.Contains(view, inputStyle.Render("todo: check this")) {
 		t.Fatalf("the input is not painted in the tag's colours:\n%s", view)
 	}
 

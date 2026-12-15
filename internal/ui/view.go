@@ -360,6 +360,7 @@ func (m model) composeModal() string {
 	paintCanvasRect(canvas, uv.Rect(
 		x+inputRect.Min.X, y+inputRect.Min.Y, inputRect.Dx(), inputRect.Dy(),
 	), m.styles.ModalInput().GetBackground())
+	paintCanvasRect(canvas, uv.Rect(x, y, modalW, modalH), m.styles.ModalPanel().GetBackground())
 
 	return fitBlock(canvas.Render(), max(1, m.width), max(1, m.height))
 }
@@ -395,6 +396,7 @@ func (m model) confirmModal() string {
 	canvas.Compose(lipgloss.NewLayer(base))
 	dimCanvas(canvas, 0.45)
 	lipgloss.NewLayer(modal).Draw(canvas, uv.Rect(x, y, mw, mh))
+	paintCanvasRect(canvas, uv.Rect(x, y, mw, mh), m.styles.ModalPanel().GetBackground())
 	return fitBlock(canvas.Render(), max(1, m.width), max(1, m.height))
 }
 
