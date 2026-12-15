@@ -78,7 +78,13 @@ func HeaderView(st styles.Styles, width int, info HeaderInfo) string {
 		}
 	}
 
-	used := lipgloss.Width(left) + lipgloss.Width(right)
+	rightWidth := lipgloss.Width(right)
+	if rightWidth >= width {
+		return fitStatusText(right, width)
+	}
+	left = ansi.Truncate(left, width-rightWidth, "")
+
+	used := lipgloss.Width(left) + rightWidth
 	fill := max(0, width-used)
 	fillText := ""
 	if fill > 0 {
@@ -90,8 +96,7 @@ func HeaderView(st styles.Styles, width int, info HeaderInfo) string {
 		fillText = strings.Repeat(" ", pad/2) + text + strings.Repeat(" ", pad-pad/2)
 	}
 
-	return lipgloss.NewStyle().Width(width).MaxWidth(width).
-		Render(left + fillText + right)
+	return padStatusText(left+fillText+right, width)
 }
 
 // Model holds the footer bar state.
@@ -118,37 +123,93 @@ func (m Model) FooterView(info Info) string {
 		return ""
 	}
 
-	key := info.KeyStyle.Render(" " + info.State + " ")
-	help := st.FooterHelp().Render(" ? Help ")
+	help := footerHelpSegment(st.FooterHelp(), w)
+	key := info.KeyStyle.Render(" " + statusLineText(info.State) + " ")
+	keyWidth := min(lipgloss.Width(key), max(0, w-lipgloss.Width(help)))
+	key = fitStatusText(key, keyWidth)
 
 	var infoSeg string
 	if info.Info != "" {
-		infoSeg = st.FooterInfo().Render(" " + info.Info + " ")
+		infoSeg = st.FooterInfo().Render(" " + statusLineText(info.Info) + " ")
 	}
 
 	// the refresh-mode pill only exists when kernel events are not carrying
 	// the view, so the slow path is visible rather than silent
 	var watchSeg string
 	if info.Watch != "" {
-		watchSeg = st.FooterInfo().Render(" " + info.Watch + " ")
+		watchSeg = st.FooterInfo().Render(" " + statusLineText(info.Watch) + " ")
 	}
 
 	maxValue := w - lipgloss.Width(key) - lipgloss.Width(watchSeg) - lipgloss.Width(infoSeg) - lipgloss.Width(help)
-	var value string
-	if info.Notice != nil {
-		value = m.noticeSegment(*info.Notice, max(0, maxValue))
-	} else if info.Message != "" {
-		msg := ansi.Truncate(" "+info.Message+" ", max(0, maxValue), "…")
-		pad := max(0, maxValue-lipgloss.Width(msg))
-		value = st.FooterMessage().Render(msg + strings.Repeat(" ", pad))
-	} else {
-		v := ansi.Truncate(info.Value, max(0, maxValue-2), "…")
-		pad := max(0, maxValue-lipgloss.Width(v)-2)
-		value = st.FooterValue().Render(" " + v + strings.Repeat(" ", pad+2))
+	if maxValue < 0 && infoSeg != "" {
+		infoSeg = ""
+		maxValue = w - lipgloss.Width(key) - lipgloss.Width(watchSeg) - lipgloss.Width(help)
 	}
+	if maxValue < 0 && watchSeg != "" {
+		watchSeg = ""
+		maxValue = w - lipgloss.Width(key) - lipgloss.Width(help)
+	}
+	value := m.valueSegment(info, max(0, maxValue))
 
-	return lipgloss.NewStyle().Width(w).MaxWidth(w).
-		Render(lipgloss.JoinHorizontal(lipgloss.Top, key, value, watchSeg, infoSeg, help))
+	return padStatusText(lipgloss.JoinHorizontal(lipgloss.Top, key, value, watchSeg, infoSeg, help), w)
+}
+
+func (m Model) valueSegment(info Info, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if info.Notice != nil {
+		return m.noticeSegment(*info.Notice, width)
+	}
+	if info.Message != "" {
+		return footerTextSegment(m.styles.FooterMessage(), " "+info.Message+" ", width)
+	}
+	return footerTextSegment(m.styles.FooterValue(), " "+info.Value+" ", width)
+}
+
+func footerTextSegment(style lipgloss.Style, text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	text = ansi.Truncate(statusLineText(text), width, "…")
+	pad := max(0, width-ansi.StringWidth(text))
+	return style.Render(text + strings.Repeat(" ", pad))
+}
+
+func footerHelpSegment(style lipgloss.Style, width int) string {
+	full := style.Render(" ? Help ")
+	if width >= lipgloss.Width(full) {
+		return full
+	}
+	compact := style.Padding(0, 0).Render("? Help")
+	return fitStatusText(compact, min(width, lipgloss.Width(compact)))
+}
+
+func fitStatusText(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	return padStatusText(ansi.Truncate(text, width, ""), width)
+}
+
+func padStatusText(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if pad := width - ansi.StringWidth(text); pad > 0 {
+		text += strings.Repeat(" ", pad)
+	}
+	return text
+}
+
+func statusLineText(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029':
+			return ' '
+		}
+		return r
+	}, text)
 }
 
 // FormatPercent renders a 0..1 fraction as a padded percentage.

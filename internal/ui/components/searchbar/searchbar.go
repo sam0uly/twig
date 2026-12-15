@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/tone"
 	"github.com/charmbracelet/x/ansi"
 
 	"samouly.fun/twig/internal/ui/styles"
@@ -87,7 +88,7 @@ func (m Model) View(width int, matchMsg string) string {
 	if matchMsg != "" {
 		// The count shares the muted tone of the rest of the line, so a live
 		// search reads as one quiet strip instead of a green callout.
-		count = " " + m.styles.SemiDimGreenFg(matchMsg)
+		count = m.styles.SearchBand().Foreground(tone.Pickle).Render(" " + matchMsg)
 	}
 
 	// Reserve the count's cells out of the input so both always fit on the
