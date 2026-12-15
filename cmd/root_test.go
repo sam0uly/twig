@@ -2,12 +2,15 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"samouly.fun/twig/internal/ui"
 )
 
 func runCLI(t *testing.T, stdin string, args ...string) (string, error) {
@@ -222,5 +225,112 @@ func TestAConfigPathThatIsNotThereIsReported(t *testing.T) {
 	_, err := runCLI(t, "", "--config", missing, "--patch")
 	if err == nil || !strings.Contains(err.Error(), "read config") {
 		t.Fatalf("--config missing = %v, want it to complain", err)
+	}
+}
+
+func TestAllFlagReachesInteractiveStartup(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "default"},
+		{name: "long", args: []string{"--all"}, want: true},
+		{name: "short", args: []string{"-a"}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patchRepo(t)
+
+			previousTerminal, previousRun := rootStdoutIsTerminal, runRootUI
+			rootStdoutIsTerminal = func() bool { return true }
+			var got ui.Options
+			called := false
+			runRootUI = func(_ context.Context, opts ui.Options) error {
+				called = true
+				got = opts
+				return nil
+			}
+			t.Cleanup(func() {
+				rootStdoutIsTerminal, runRootUI = previousTerminal, previousRun
+			})
+
+			if _, err := runCLI(t, "", tc.args...); err != nil {
+				t.Fatalf("twig %v: %v", tc.args, err)
+			}
+			if !called {
+				t.Fatal("the interactive viewer was not started")
+			}
+			if got.ShowAllChanges != tc.want {
+				t.Fatalf("ShowAllChanges = %v, want %v", got.ShowAllChanges, tc.want)
+			}
+		})
+	}
+}
+
+func TestAllFlagHelp(t *testing.T) {
+	root := New()
+	flag := root.Flags().Lookup("all")
+	if flag == nil {
+		t.Fatal("--all is not registered")
+	}
+	if flag.Shorthand != "a" {
+		t.Fatalf("--all shorthand = %q, want a", flag.Shorthand)
+	}
+	if got := root.Flags().ShorthandLookup("a"); got != flag {
+		t.Fatalf("-a resolves to %v, want --all", got)
+	}
+	if flag.DefValue != "false" {
+		t.Fatalf("--all default = %q, want false", flag.DefValue)
+	}
+
+	help, err := runCLI(t, "", "--help")
+	if err != nil {
+		t.Fatalf("twig --help: %v", err)
+	}
+	for _, want := range []string{"-a, --all", "start with all changes in one document", "twig --all"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help is missing %q:\n%s", want, help)
+		}
+	}
+}
+
+func TestAllFlagLeavesTextOutputUnchanged(t *testing.T) {
+	patchRepo(t)
+	previousTerminal, previousRun := rootStdoutIsTerminal, runRootUI
+	rootStdoutIsTerminal = func() bool { return false }
+	runRootUI = func(context.Context, ui.Options) error {
+		t.Fatal("non-terminal output opened the interactive viewer")
+		return nil
+	}
+	t.Cleanup(func() {
+		rootStdoutIsTerminal, runRootUI = previousTerminal, previousRun
+	})
+
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		baseline []string
+	}{
+		{name: "long with patch", args: []string{"--all", "--patch"}, baseline: []string{"--patch"}},
+		{name: "short with patch", args: []string{"-a", "--patch"}, baseline: []string{"--patch"}},
+		{name: "long redirected", args: []string{"--all"}},
+		{name: "short redirected", args: []string{"-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want, err := runCLI(t, "", tc.baseline...)
+			if err != nil {
+				t.Fatalf("baseline twig %v: %v", tc.baseline, err)
+			}
+			got, err := runCLI(t, "", tc.args...)
+			if err != nil {
+				t.Fatalf("twig %v: %v", tc.args, err)
+			}
+			if got != want {
+				t.Fatalf("twig %v changed text output:\n%q\nwant:\n%q", tc.args, got, want)
+			}
+			if !strings.Contains(got, "diff --git") {
+				t.Fatalf("text output is not a diff:\n%q", got)
+			}
+		})
 	}
 }

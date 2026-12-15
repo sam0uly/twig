@@ -24,6 +24,7 @@ type options struct {
 	cfgPath   string
 	dirs      []string
 	color     string
+	all       bool
 	noWatch   bool
 	exitCode  bool
 	patch     bool
@@ -47,6 +48,7 @@ func New() *cobra.Command {
 stageable as you read. Piped to another program, twig prints the diff.`,
 		Example: `
   twig
+  twig --all
   twig --staged
   twig HEAD~2
   twig main..HEAD
@@ -73,6 +75,13 @@ stageable as you read. Piped to another program, twig prints the diff.`,
 	return root
 }
 
+// These seams let the CLI tests exercise the interactive branch without opening
+// a real terminal or a Bubble Tea program.
+var (
+	rootStdoutIsTerminal = func() bool { return isTerminal(os.Stdout) }
+	runRootUI            = ui.Run
+)
+
 func run(ctx context.Context, c *cobra.Command, o *options, args []string) error {
 	revs, paths := splitAtDash(c, args)
 	src, err := resolveSource(revs, o)
@@ -86,7 +95,7 @@ func run(ctx context.Context, c *cobra.Command, o *options, args []string) error
 		return err
 	}
 
-	tty := isTerminal(os.Stdout)
+	tty := rootStdoutIsTerminal()
 	color, err := resolveColor(o.color, tty)
 	if err != nil {
 		return err
@@ -102,10 +111,11 @@ func run(ctx context.Context, c *cobra.Command, o *options, args []string) error
 		return describe(err, src)
 	}
 
-	return ui.Run(ctx, ui.Options{
-		Config:     cfg,
-		ConfigPath: path,
-		Source:     src,
+	return runRootUI(ctx, ui.Options{
+		Config:         cfg,
+		ConfigPath:     path,
+		Source:         src,
+		ShowAllChanges: o.all,
 	})
 }
 
@@ -151,6 +161,7 @@ func addRootFlags(root *cobra.Command, o *options) {
 	pf.StringVar(&o.color, "color", "auto", "color the text output")
 
 	f := root.Flags()
+	f.BoolVarP(&o.all, "all", "a", false, "start with all changes in one document")
 	f.BoolVarP(&o.staged, "staged", "s", false, "show staged changes")
 	f.IntVarP(&o.unified, "unified", "U", 0, "context lines around hunks")
 	f.BoolVarP(&o.ignoreWS, "ignore-whitespace", "w", false, "ignore whitespace changes")
