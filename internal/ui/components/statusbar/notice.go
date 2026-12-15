@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/tone"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/clipperhouse/displaywidth"
 
 	"samouly.fun/twig/internal/ui/styles"
 )
@@ -87,9 +88,24 @@ func (m Model) noticeSegment(n Notice, width int) string {
 
 	lead := min(1, max(0, width-lipgloss.Width(word)))
 	room := max(0, width-lipgloss.Width(word)-lead)
-	body := []rune(ansi.Truncate(n.Body, room, "…"))
+	truncated := ansi.Truncate(statusLineText(n.Body), room, "…")
+	type cluster struct {
+		text  string
+		width int
+	}
+	var body []cluster
+	used := 0
+	graphemes := displaywidth.StringGraphemes(truncated)
+	for graphemes.Next() {
+		w := graphemes.Width()
+		if w <= 0 || used+w > room {
+			continue
+		}
+		body = append(body, cluster{text: graphemes.Value(), width: w})
+		used += w
+	}
 	// The padding is there to fill the bar, not to be revealed: the scramble
-	// resolves the text's own runes, left to right.
+	// resolves the text's own clusters, left to right.
 	text := len(body)
 
 	progress, leaving := n.progress()
@@ -108,27 +124,22 @@ func (m Model) noticeSegment(n Notice, width int) string {
 	if lead > 0 {
 		b.WriteString(bodyStyle.Render(" "))
 	}
-	for i := 0; i < room; i++ {
-		c := ' '
-		noise := false
-		if i < text {
-			c = body[i]
-			// Each position settles at its own moment, so the body resolves in
-			// a scattered order instead of sweeping across.
-			noise = c != ' ' && progress < settleAt(seed, i)
-			if noise {
-				c = scrambleRune(frame, i)
-			}
-		}
+	for i, c := range body {
+		text := c.text
+		noise := strings.TrimSpace(c.text) != "" && progress < settleAt(seed, i)
 		style := bodyStyle
 		if noise {
+			text = string(scrambleRune(frame, i)) + strings.Repeat(" ", c.width-1)
 			// The noise shimmers through the family's ramp while the settled
 			// text sits beside it in the body tone.
 			style = lipgloss.NewStyle().
 				Foreground(ramp[(i+int(frame))%len(ramp)]).
 				Background(wash)
 		}
-		b.WriteString(style.Render(string(c)))
+		b.WriteString(style.Render(text))
+	}
+	if used < room {
+		b.WriteString(bodyStyle.Render(strings.Repeat(" ", room-used)))
 	}
 	return b.String()
 }
