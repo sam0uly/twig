@@ -711,6 +711,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.allLoading = false
+			m.view.SyncContent()
 			m.message = msg.err.Error()
 			// A failed stream is terminal, and a stuck anchor disables every later follow.
 			m.dropAnchor()
@@ -765,6 +766,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, loadAllChunkCmd(msg.entries, msg.from+len(msg.files), msg.gen, m.diffOptions())
 		}
 		m.allLoading = false
+		m.view.SyncContent()
 		// The rebuilt document is complete: the operation's anchor can be replayed.
 		m.anchorWait = false
 		if m.allRestore >= 0 {
@@ -1372,11 +1374,12 @@ func (m model) updateClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	// Main pane: a click moves the staging cursor or starts a reading selection.
 	if m.inPane(msg.X, msg.Y, m.mainRect) {
 		m.focus = focusMain
-		row := m.mainRow(msg.Y)
+		display := m.mainRow(msg.Y)
 		if m.view.Selectable() {
+			row, _ := m.view.DisplayRow(display)
 			m.view.CursorTo(row)
 		}
-		m.view.StartReadSelection(row, msg.X-m.mainRect.Min.X-m.paneInset())
+		m.view.StartReadSelectionDisplay(display, msg.X-m.mainRect.Min.X-m.paneInset())
 		return m, nil
 	}
 
@@ -1433,7 +1436,7 @@ func (m model) updateMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	if m.state != stateShowList || m.playgroundInput() || !m.view.ReadSelecting() || !m.inPane(msg.X, msg.Y, m.mainRect) {
 		return m, nil
 	}
-	m.view.ExtendReadSelection(m.mainRow(msg.Y), msg.X-m.mainRect.Min.X-m.paneInset())
+	m.view.ExtendReadSelectionDisplay(m.mainRow(msg.Y), msg.X-m.mainRect.Min.X-m.paneInset())
 	return m, nil
 }
 
@@ -1442,7 +1445,7 @@ func (m model) updateRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.inPane(msg.X, msg.Y, m.mainRect) {
-		m.view.ExtendReadSelection(m.mainRow(msg.Y), msg.X-m.mainRect.Min.X-m.paneInset())
+		m.view.ExtendReadSelectionDisplay(m.mainRow(msg.Y), msg.X-m.mainRect.Min.X-m.paneInset())
 	}
 	text, ok := m.view.FinishReadSelection()
 	if !ok || text == "" {
