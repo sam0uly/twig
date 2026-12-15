@@ -113,7 +113,7 @@ func TestPinnedCommitShowsThatCommit(t *testing.T) {
 	sourceRepo(t)
 
 	m := sourceModel(t, git.Source{Kind: git.SourceCommit, Ref1: "HEAD"})
-	msg := loadPinnedCmd(m.src, m.diffOptions())()
+	msg := loadPinnedCmd(m.readContext(), m.src, m.diffOptions())()
 
 	next, _ := m.Update(msg)
 	got := next.(model)
@@ -137,7 +137,7 @@ func TestPinnedRangeIsReadOnly(t *testing.T) {
 	sourceRepo(t)
 
 	m := sourceModel(t, git.Source{Kind: git.SourceRange, Ref1: "HEAD~1", Ref2: "HEAD"})
-	next, _ := m.Update(loadPinnedCmd(m.src, m.diffOptions())())
+	next, _ := m.Update(loadPinnedCmd(m.readContext(), m.src, m.diffOptions())())
 	got := next.(model)
 
 	if paths := listedPaths(got); len(paths) != 1 || paths[0] != "a.go" {
@@ -160,7 +160,7 @@ func TestBadRefFailsBeforeTheViewerOpens(t *testing.T) {
 	sourceRepo(t)
 
 	m := sourceModel(t, git.Source{Kind: git.SourceCommit, Ref1: "not-a-ref"})
-	next, _ := m.Update(loadPinnedCmd(m.src, m.diffOptions())())
+	next, _ := m.Update(loadPinnedCmd(m.readContext(), m.src, m.diffOptions())())
 
 	got := next.(model)
 	if got.state != stateFatal {

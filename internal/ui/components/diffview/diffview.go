@@ -6,6 +6,7 @@ package diffview
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -142,8 +144,16 @@ type Model struct {
 	matches   []Match
 	matchIdx  int
 	// matchStale says the reader has scrolled since a match was picked, so n and
+	// N re-anchor instead of stepping through matches elsewhere.
+	matchStale bool
 	// searchSeq numbers the running search so late results can be dropped.
 	searchSeq int
+	// search owns the in-flight background scan so ClearSearch and a new
+	// Search cancel an older scan instead of leaving it to finish.
+	search *searchScan
+	// searchRead, if set, is the background scan's line reader. Nil reads the
+	// document. A reader may block until the scan context is cancelled.
+	searchRead func(context.Context, int) string
 	// folded is an ASCII-lowercased mirror of plain, so search can use strings.Index
 	// and match offsets stay valid.
 	folded []string
@@ -197,8 +207,7 @@ type Model struct {
 	lastFrame time.Time
 
 	// syn is the token index of each drawn file, built on first paint; syntaxOn gates
-	// the feature so the off path is the plain renderer. synMeta holds LRU clocks
-	// and paged-file checkpoints by pointer so value-receiver View() updates them.
+	// the feature so the off path is the plain renderer.
 	syn      map[rowSource]*syntax.Index
 	syntaxOn bool
 
@@ -254,6 +263,7 @@ func New(smooth bool, st styles.Styles) Model {
 		readStart:       -1,
 		readEnd:         -1,
 		pending:         stage.NewSelection(),
+		search:          newSearchScan(),
 	}
 }
 
@@ -450,6 +460,7 @@ func (m *Model) setFlat(f *diff.File) {
 	m.file = f
 	m.gut.file = f
 	m.resetFolds()
+	m.cancelSearch()
 	m.term = ""
 	m.matches = nil
 	m.matchIdx = -1
@@ -500,6 +511,7 @@ func (m *Model) SetLines(f *diff.File) {
 	m.gut.file = nil
 	m.file = f
 	m.resetFolds()
+	m.cancelSearch()
 	m.term = ""
 	m.matches = nil
 	m.matchIdx = -1
@@ -635,6 +647,7 @@ func (m *Model) SetDocument(load func(i int) *diff.File) {
 	m.gut.lineFor = m.doc.lineForRow
 	m.file = nil
 	m.resetFolds()
+	m.cancelSearch()
 	m.term = ""
 	m.matches = nil
 	m.matchIdx = -1
@@ -848,6 +861,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.vp.SetXOffset(0)
 	}
 	after := m.vp.YOffset()
+	if scroll && after != before {
+		// The reader moved: a search step must start from here, not from the
+		// match the last n or N picked.
+		m.matchStale = true
+	}
 
 	// Only a message that moved the window may touch the cursor: a stray one arriving
 	// during a glide would drag the cursor and cancel the animation halfway.
@@ -1011,6 +1029,72 @@ func (m Model) MatchCount() int { return len(m.matches) }
 // SearchTerm returns the active search term, if any.
 func (m Model) SearchTerm() string { return m.term }
 
+// searchCancelEvery is the most lines a background scan may walk between
+// context checks. A superseded search has to stop, not finish the document.
+const searchCancelEvery = 256
+
+// searchScan is the in-flight background search. Stored by pointer so every
+// copy of Model cancels the same scan.
+type searchScan struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	ctx    context.Context
+}
+
+func newSearchScan() *searchScan { return &searchScan{} }
+
+// stop cancels the in-flight scan, if any.
+func (s *searchScan) stop() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopLocked()
+}
+
+func (s *searchScan) stopLocked() {
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.ctx = nil
+}
+
+// begin cancels any in-flight scan and returns the context of the next one.
+func (s *searchScan) begin() context.Context {
+	if s == nil {
+		return context.Background()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopLocked()
+	s.cancel = cancel
+	s.ctx = ctx
+	return ctx
+}
+
+// current is the context of the in-flight scan, or nil when none is running.
+func (s *searchScan) current() context.Context {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ctx
+}
+
+// cancelSearch stops the background scan. A zero model grows a slot so later
+// copies still share it.
+func (m *Model) cancelSearch() {
+	if m.search == nil {
+		m.search = newSearchScan()
+		return
+	}
+	m.search.stop()
+}
+
 // SearchResultsMsg carries the complete match list of a background search. Seq
 // identifies the search it belongs to, so stale results are dropped.
 type SearchResultsMsg struct {
@@ -1019,9 +1103,26 @@ type SearchResultsMsg struct {
 	Matches []Match
 }
 
+// searchMsg is the message a background scan publishes. A cancelled scan
+// carries no matches, so a partial list is never installed.
+func searchMsg(ctx context.Context, seq int, term string, matches []Match) SearchResultsMsg {
+	if ctx != nil && ctx.Err() != nil {
+		return SearchResultsMsg{Seq: seq, Term: term}
+	}
+	return SearchResultsMsg{Seq: seq, Term: term, Matches: matches}
+}
+
+// searchStopped reports whether a scan that has walked n lines should abandon
+// its work. n is counted from the start of this scan, so the first line is
+// checked too.
+func searchStopped(ctx context.Context, n int) bool {
+	return ctx != nil && n%searchCancelEvery == 0 && ctx.Err() != nil
+}
+
 // Search scans the rows in view first, so highlights appear at once, then the
 // whole document in the background, delivered as SearchResultsMsg.
 func (m *Model) Search(term string) (int, tea.Cmd) {
+	m.cancelSearch()
 	m.term = term
 	m.tagMatch, _ = noteFilter(term)
 	m.rx = nil
@@ -1052,26 +1153,38 @@ func (m Model) scanWindow(term string, from, to int) []Match {
 		return m.scanNotes(from, to)
 	}
 	if m.rx != nil {
-		return scanRegex(m.nlines(), m.lineAt, m.rx, from, to, m.lineBase())
+		return scanRegex(context.Background(), m.nlines(), m.lineAt, m.rx, from, to, m.lineBase())
 	}
 	if got, ok := m.sourceMatches(term, from, to); ok {
 		return got
 	}
-	return scanLines(m.nlines(), m.lineAt, m.foldedFor(), term, from, to, m.lineBase())
+	return scanLines(context.Background(), m.nlines(), m.lineAt, m.foldedFor(), term, from, to, m.lineBase())
 }
 
 // scanNotes finds note rows in document lines [from, to), one match per note: a
 // wrapped body is several rows of the same note.
 func (m Model) scanNotes(from, to int) []Match {
+	return m.scanNotesContext(context.Background(), from, to)
+}
+
+// scanNotesContext is scanNotes with a context. A cancelled scan returns no
+// matches, not the partial list.
+func (m Model) scanNotesContext(ctx context.Context, from, to int) []Match {
 	if m.tagMatch == nil {
 		return nil
 	}
 	if m.doc != nil {
 		var out []Match
-		for i := max(0, from); i < min(to, m.doc.nlines()); i++ {
+		for i, n := max(0, from), 0; i < min(to, m.doc.nlines()); i, n = i+1, n+1 {
+			if searchStopped(ctx, n) {
+				return nil
+			}
 			if l, ok := m.doc.lineForRow(i); ok && m.tagMatch(l) {
 				out = append(out, Match{Line: m.lineBase() + i})
 			}
+		}
+		if ctx != nil && ctx.Err() != nil {
+			return nil
 		}
 		return out
 	}
@@ -1082,10 +1195,16 @@ func (m Model) scanNotes(from, to int) []Match {
 	pre := len(m.plain) - len(m.file.Lines)
 	from, to = max(0, from-pre), min(to-pre, len(m.file.Lines))
 	var out []Match
-	for i := from; i < to; i++ {
+	for i, n := from, 0; i < to; i, n = i+1, n+1 {
+		if searchStopped(ctx, n) {
+			return nil
+		}
 		if m.tagMatch(m.file.Lines[i]) {
 			out = append(out, Match{Line: m.lineBase() + pre + i})
 		}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil
 	}
 	return out
 }
@@ -1110,40 +1229,63 @@ func noteFilter(term string) (func(diff.Line) bool, bool) {
 }
 
 // scanAllCmd scans the whole document off the UI goroutine. A single paged file
-// scans its sources; everything else folds line by line.
+// scans its sources; everything else folds line by line. Every path watches
+// the scan context, so a superseded search stops instead of finishing.
 func (m Model) scanAllCmd(term string) tea.Cmd {
 	if m.nlines() == 0 {
 		return nil
 	}
 	seq := m.searchSeq
+	ctx := m.search.begin()
 	if m.tagMatch != nil {
-		matches := m.scanNotes(0, m.nlines())
-		term := m.term
 		return func() tea.Msg {
-			return SearchResultsMsg{Seq: seq, Term: term, Matches: matches}
+			if ctx.Err() != nil {
+				return searchMsg(ctx, seq, term, nil)
+			}
+			return searchMsg(ctx, seq, term, m.scanNotesContext(ctx, 0, m.nlines()))
 		}
 	}
+	text, folded := m.backgroundLines(ctx)
 	if m.rx != nil {
-		rx := m.rx
-		count, text, base := m.nlines(), m.lineAt, m.lineBase()
+		rx, count, base := m.rx, m.nlines(), m.lineBase()
 		return func() tea.Msg {
-			return SearchResultsMsg{Seq: seq, Term: term, Matches: scanRegex(count, text, rx, 0, count, base)}
+			if ctx.Err() != nil {
+				return searchMsg(ctx, seq, term, nil)
+			}
+			return searchMsg(ctx, seq, term, scanRegex(ctx, count, text, rx, 0, count, base))
 		}
 	}
 	if m.doc != nil && m.doc.src != nil && m.doc.src.Paged() {
 		src, pre, preTxt, base := m.doc.src, len(m.doc.pre), m.doc.preTxt, m.lineBase()
-		count, text, folded := m.nlines(), m.lineAt, m.foldedFor()
+		count := m.nlines()
 		return func() tea.Msg {
-			matches, ok := sourceMatches(src, pre, preTxt, base, term, 0, pre+src.NLines())
+			if ctx.Err() != nil {
+				return searchMsg(ctx, seq, term, nil)
+			}
+			matches, ok := sourceMatches(ctx, src, pre, preTxt, base, term, 0, pre+src.NLines())
+			if ctx.Err() != nil {
+				return searchMsg(ctx, seq, term, nil)
+			}
 			if !ok {
 				// The term needs the rendered text (a sign, or non-ASCII):
 				// scan the lines instead.
-				matches = scanLines(count, text, folded, term, 0, count, base)
+				matches = scanLines(ctx, count, text, folded, term, 0, count, base)
 			}
-			return SearchResultsMsg{Seq: seq, Term: term, Matches: matches}
+			return searchMsg(ctx, seq, term, matches)
 		}
 	}
-	return scanLinesCmd(m.nlines(), m.lineAt, m.foldedFor(), term, seq, m.lineBase())
+	return scanLinesCmd(ctx, m.nlines(), text, folded, term, seq, m.lineBase())
+}
+
+// backgroundLines is the line reader the background scan uses. searchRead, a
+// test hook, lets a reader block on the scan context; folded stays nil for it
+// so the scanner calls the reader. Production keeps searchRead nil.
+func (m Model) backgroundLines(ctx context.Context) (func(int) string, []string) {
+	if m.searchRead != nil {
+		read := m.searchRead
+		return func(i int) string { return read(ctx, i) }, nil
+	}
+	return m.lineAt, m.foldedFor()
 }
 
 // sourceMatches finds term in document lines [from, to) by searching a paged file's
@@ -1152,15 +1294,19 @@ func (m Model) sourceMatches(term string, from, to int) ([]Match, bool) {
 	if m.doc == nil || m.doc.src == nil || !m.doc.src.Paged() {
 		return nil, false
 	}
-	return sourceMatches(m.doc.src, len(m.doc.pre), m.doc.preTxt, m.lineBase(), term, from, to)
+	return sourceMatches(context.Background(), m.doc.src, len(m.doc.pre), m.doc.preTxt, m.lineBase(), term, from, to)
 }
 
 // sourceMatches is the scan behind sourceMatches, split out so it never touches the
-// model.
-func sourceMatches(src *diff.File, pre int, preTxt []string, base int, term string, from, to int) ([]Match, bool) {
+// model. A cancelled context returns no rows and false, so the caller must
+// check ctx.Err() before treating false as a fallback.
+func sourceMatches(ctx context.Context, src *diff.File, pre int, preTxt []string, base int, term string, from, to int) ([]Match, bool) {
 	var out []Match
 	lo, hi := max(0, from), min(to, pre)
-	for line := lo; line < hi; line++ {
+	for line, n := lo, 0; line < hi; line, n = line+1, n+1 {
+		if searchStopped(ctx, n) {
+			return nil, false
+		}
 		for _, r := range findAllFold(preTxt[line], term) {
 			out = append(out, Match{Line: base + line, Start: r[0], End: r[1]})
 		}
@@ -1168,13 +1314,19 @@ func sourceMatches(src *diff.File, pre int, preTxt []string, base int, term stri
 
 	rowFrom, rowTo := from-pre, to-pre
 	if rowTo > 0 {
-		rows, ok := src.MatchRows(term, rowFrom, rowTo)
+		rows, ok := src.MatchRowsContext(ctx, term, rowFrom, rowTo)
+		if ctx != nil && ctx.Err() != nil {
+			return nil, false
+		}
 		if !ok {
 			return nil, false
 		}
 		for _, r := range rows {
 			out = append(out, Match{Line: base + pre + r.Row, Start: r.Start, End: r.End})
 		}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, false
 	}
 	return out, true
 }
@@ -1231,6 +1383,7 @@ func (m *Model) ApplySearchResults(msg SearchResultsMsg) bool {
 	if m.matchIdx >= 0 {
 		m.showMatch(false)
 	}
+	m.matchStale = false
 	return true
 }
 
@@ -1250,8 +1403,9 @@ func (m *Model) ensureFolded() {
 }
 
 // scanLines collects the matches of term in lines[from:to] in row coordinates;
-// folded is an optional lowercase mirror of the whole document.
-func scanLines(count int, text func(int) string, folded []string, term string, from, to, lineBase int) []Match {
+// folded is an optional lowercase mirror of the whole document. A cancelled
+// scan returns nil, not the partial list.
+func scanLines(ctx context.Context, count int, text func(int) string, folded []string, term string, from, to, lineBase int) []Match {
 	from = max(0, from)
 	to = min(to, count)
 	if from >= to || term == "" {
@@ -1267,7 +1421,10 @@ func scanLines(count int, text func(int) string, folded []string, term string, f
 
 		if folded != nil {
 			// Flat document: the mirror is built once, so every line is a plain search.
-			for i := from; i < to && i < len(folded); i++ {
+			for i, n := from, 0; i < to && i < len(folded); i, n = i+1, n+1 {
+				if searchStopped(ctx, n) {
+					return nil
+				}
 				line := folded[i]
 				for at := 0; at <= len(line)-len(lower); {
 					j := strings.Index(line[at:], lower)
@@ -1279,6 +1436,9 @@ func scanLines(count int, text func(int) string, folded []string, term string, f
 					at = start + len(lower)
 				}
 			}
+			if ctx != nil && ctx.Err() != nil {
+				return nil
+			}
 			return out
 		}
 
@@ -1286,7 +1446,10 @@ func scanLines(count int, text func(int) string, folded []string, term string, f
 		// allocation-free.
 		lowerB := []byte(lower)
 		var scratch []byte
-		for i := from; i < to; i++ {
+		for i, n := from, 0; i < to; i, n = i+1, n+1 {
+			if searchStopped(ctx, n) {
+				return nil
+			}
 			scratch = foldInto(scratch[:0], text(i))
 			for at := 0; at <= len(scratch)-len(lowerB); {
 				j := bytes.Index(scratch[at:], lowerB)
@@ -1298,14 +1461,23 @@ func scanLines(count int, text func(int) string, folded []string, term string, f
 				at = start + len(lowerB)
 			}
 		}
+		if ctx != nil && ctx.Err() != nil {
+			return nil
+		}
 		return out
 	}
 
 	var out []Match
-	for i := from; i < to; i++ {
+	for i, n := from, 0; i < to; i, n = i+1, n+1 {
+		if searchStopped(ctx, n) {
+			return nil
+		}
 		for _, r := range findAllFold(text(i), term) {
 			out = append(out, Match{Line: lineBase + i, Start: r[0], End: r[1]})
 		}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil
 	}
 	return out
 }
@@ -1323,17 +1495,24 @@ func searchRegexp(term string) *regexp.Regexp {
 	return rx
 }
 
-// scanRegex finds every match of rx in document lines [from, to).
-func scanRegex(count int, text func(int) string, rx *regexp.Regexp, from, to, lineBase int) []Match {
+// scanRegex finds every match of rx in document lines [from, to). A cancelled
+// scan returns nil, not the partial list.
+func scanRegex(ctx context.Context, count int, text func(int) string, rx *regexp.Regexp, from, to, lineBase int) []Match {
 	from = max(0, from)
 	to = min(to, count)
 	var out []Match
-	for i := from; i < to; i++ {
+	for i, n := from, 0; i < to; i, n = i+1, n+1 {
+		if searchStopped(ctx, n) {
+			return nil
+		}
 		for _, loc := range rx.FindAllStringIndex(text(i), -1) {
 			if loc[1] > loc[0] {
 				out = append(out, Match{Line: lineBase + i, Start: loc[0], End: loc[1]})
 			}
 		}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil
 	}
 	return out
 }
@@ -1350,17 +1529,17 @@ func foldInto(dst []byte, s string) []byte {
 	return dst
 }
 
-// scanLinesCmd scans the whole document off the UI goroutine.
-func scanLinesCmd(count int, text func(int) string, folded []string, term string, seq, lineBase int) tea.Cmd {
+// scanLinesCmd scans the whole document off the UI goroutine, watching the
+// scan context so a superseded search stops early.
+func scanLinesCmd(ctx context.Context, count int, text func(int) string, folded []string, term string, seq, lineBase int) tea.Cmd {
 	if count == 0 {
 		return nil
 	}
 	return func() tea.Msg {
-		return SearchResultsMsg{
-			Seq:     seq,
-			Term:    term,
-			Matches: scanLines(count, text, folded, term, 0, count, lineBase),
+		if ctx != nil && ctx.Err() != nil {
+			return searchMsg(ctx, seq, term, nil)
 		}
+		return searchMsg(ctx, seq, term, scanLines(ctx, count, text, folded, term, 0, count, lineBase))
 	}
 }
 
@@ -1371,10 +1550,13 @@ func (m *Model) indexAll() {
 		m.matchIdx = -1
 		return
 	}
-	if m.tagMatch != nil {
+	switch {
+	case m.tagMatch != nil:
 		m.matches = m.scanNotes(0, m.nlines())
-	} else {
-		m.matches = scanLines(m.nlines(), m.lineAt, m.foldedFor(), m.term, 0, m.nlines(), m.lineBase())
+	case m.rx != nil:
+		m.matches = scanRegex(context.Background(), m.nlines(), m.lineAt, m.rx, 0, m.nlines(), m.lineBase())
+	default:
+		m.matches = scanLines(context.Background(), m.nlines(), m.lineAt, m.foldedFor(), m.term, 0, m.nlines(), m.lineBase())
 	}
 	if m.matchIdx >= len(m.matches) {
 		m.matchIdx = len(m.matches) - 1
@@ -1420,33 +1602,56 @@ func isASCII(s string) bool {
 	return true
 }
 
-// ClearSearch removes the search highlights.
+// ClearSearch removes the search highlights and stops the background scan.
 func (m *Model) ClearSearch() {
+	m.cancelSearch()
+	m.searchSeq++
 	m.term = ""
 	m.tagMatch = nil
+	m.rx = nil
 	m.matches = nil
 	m.matchIdx = -1
+	m.matchStale = true
 	m.rebuild()
 }
 
-// HighlightNext moves to the first match below the reader. It is answered from
-// where the reader is, not from a remembered index, so a search and its n both
-// start from the same place.
+// HighlightNext moves to the next match. It starts from the reader, so a search
+// and its n begin from the same place; once a match is picked, pressing n again
+// walks on from it instead of landing on it a second time.
 func (m *Model) HighlightNext() {
-	if i, ok := m.matchAfter(m.readerRow(), false); ok {
+	if i, ok := m.stepMatch(false); ok {
 		m.matchIdx = i
+		m.matchStale = false
 		m.rebuild()
 		m.showMatch(true)
 	}
 }
 
-// HighlightPrevious moves to the last match above the reader.
+// HighlightPrevious moves to the previous match, the mirror of HighlightNext.
 func (m *Model) HighlightPrevious() {
-	if i, ok := m.matchAfter(m.readerRow(), true); ok {
+	if i, ok := m.stepMatch(true); ok {
 		m.matchIdx = i
+		m.matchStale = false
 		m.rebuild()
 		m.showMatch(true)
 	}
+}
+
+// stepMatch answers where n or N goes. A selected match steps to its neighbour,
+// which is what makes repeated presses walk the whole list; a reader who has
+// scrolled since gets the nearest match from where they now are.
+func (m Model) stepMatch(back bool) (int, bool) {
+	n := len(m.matches)
+	if n == 0 {
+		return 0, false
+	}
+	if m.matchIdx >= 0 && m.matchIdx < n && !m.matchStale {
+		if back {
+			return (m.matchIdx - 1 + n) % n, true
+		}
+		return (m.matchIdx + 1) % n, true
+	}
+	return m.matchAfter(m.readerRow(), back)
 }
 
 func (m *Model) showMatch(moveCursor bool) {
@@ -1579,6 +1784,7 @@ func (m *Model) JumpTo(line int) {
 	m.cancelAnim()
 	m.ensureContent()
 	m.vp.SetYOffset(max(0, line))
+	m.matchStale = true
 }
 
 // SetScroll puts the top of the viewport at a row, clamped to the document, which
@@ -1591,6 +1797,7 @@ func (m *Model) SetScroll(row int) {
 		limit = m.maxScroll()
 	}
 	m.vp.SetYOffset(max(0, min(row, limit)))
+	m.matchStale = true
 }
 
 // Anchor is where the reader is: the flat line at the top of the viewport, which a

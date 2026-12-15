@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"time"
 
 	"samouly.fun/twig/internal/diff"
@@ -22,6 +23,7 @@ type statusLoadedMsg struct {
 	// filesystem event, which is how a watcher that stopped delivering is
 	// caught.
 	polled bool
+	seq    int
 	err    error
 }
 
@@ -58,11 +60,13 @@ type pinnedLoadedMsg struct {
 type repoInfoMsg struct {
 	branch  string
 	project string
+	err     error
 }
 
 // commitListMsg carries a commit's changed paths, which is tree data only:
 // listing even a merge commit reads no blobs.
 type commitListMsg struct {
+	ctx     context.Context
 	commit  git.Commit
 	changes []git.CommitChange
 	seq     int
@@ -72,6 +76,7 @@ type commitListMsg struct {
 // commitChunkMsg carries the next slice of a large commit's files, already
 // diffed, so the document grows while the rest of the commit is still unloaded.
 type commitChunkMsg struct {
+	ctx     context.Context
 	commit  git.Commit
 	changes []git.CommitChange
 	files   []*diff.File
@@ -152,8 +157,10 @@ type allLoadedMsg struct {
 // still being assembled, so the first files appear long before the last ones
 // have been diffed.
 type allChunkMsg struct {
+	ctx     context.Context
 	entries []filelist.Entry
 	files   []*diff.File
+	sides   []diffview.BlockSide
 	from    int
 	gen     int
 	done    bool

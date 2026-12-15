@@ -1,8 +1,12 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"samouly.fun/twig/internal/git"
 	"samouly.fun/twig/internal/watch"
@@ -42,7 +46,7 @@ func TestRequestStatusIsSingleFlight(t *testing.T) {
 		t.Fatal("a second request was queued behind the first")
 	}
 
-	next, _ := m.Update(statusLoadedMsg{fingerprint: "f"})
+	next, _ := m.Update(statusLoadedMsg{fingerprint: "f", seq: m.statusSeq})
 	after := next.(model)
 	if after.statusPending {
 		t.Fatal("the result did not clear the in-flight mark")
@@ -119,5 +123,180 @@ func TestPollMissDegradesTheWatcher(t *testing.T) {
 	}
 	if m.watching() {
 		t.Fatal("a degraded watcher must not count as watching")
+	}
+}
+
+func TestWatchToggleKeepsOnePollGeneration(t *testing.T) {
+	m := testModel(120, 30)
+	cfg := m.cfg
+	if !cfg.Watch {
+		cfg.Watch = true
+		_ = m.applyConfig(cfg)
+	}
+
+	var stale []statusPollMsg
+	for range 4 {
+		superseded := statusPollMsg{gen: m.pollGen}
+		stale = append(stale, superseded)
+		cfg.Watch = false
+		_ = m.applyConfig(cfg)
+		next, cmd := m.update(superseded)
+		m = next.(model)
+		if cmd != nil || m.statusPending {
+			t.Fatal("a poll arrived after watching was disabled")
+		}
+
+		cfg.Watch = true
+		if cmd := m.applyConfig(cfg); cmd == nil {
+			t.Fatal("enabling watching did not schedule a poll")
+		}
+	}
+
+	for _, poll := range stale {
+		next, cmd := m.update(poll)
+		m = next.(model)
+		if cmd != nil || m.statusPending {
+			t.Fatalf("stale poll generation %d was rearmed", poll.gen)
+		}
+	}
+
+	next, cmd := m.update(statusPollMsg{gen: m.pollGen})
+	m = next.(model)
+	if cmd == nil || !m.statusPending {
+		t.Fatal("the current poll did not request status and rearm")
+	}
+	raw := cmd()
+	batch, ok := raw.(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("current poll returned %T, want one status request and one timer", raw)
+	}
+
+	next, cmd = m.update(statusPollMsg{gen: m.pollGen})
+	m = next.(model)
+	if cmd == nil || !m.statusPending {
+		t.Fatal("a pending status request stopped the timer or was duplicated")
+	}
+}
+
+func TestWatchAndDiffOptionApplyKeepPollAndReloadLifecycle(t *testing.T) {
+	for _, option := range []string{"context", "ignore whitespace"} {
+		for _, enable := range []bool{true, false} {
+			direction := "disable"
+			if enable {
+				direction = "enable"
+			}
+			t.Run(option+"/"+direction, func(t *testing.T) {
+				m := testModel(120, 30)
+				m.cfg.Watch = !enable
+				m.files.SetFiles(nil, []git.FileStatus{{Path: "a.go", Letter: "M"}})
+				cfg := m.cfg
+				cfg.Watch = enable
+				if option == "context" {
+					cfg.Context++
+				} else {
+					cfg.IgnoreWhitespace = !cfg.IgnoreWhitespace
+				}
+				stale := statusPollMsg{gen: m.pollGen}
+				generation := m.pollGen
+
+				cmd := m.applyConfig(cfg)
+				if m.pollGen != generation+1 {
+					t.Fatalf("poll generation = %d, want %d", m.pollGen, generation+1)
+				}
+				if cmd == nil {
+					t.Fatal("combined watcher and diff-option update dropped the reload")
+				}
+
+				reload := cmd
+				if enable {
+					raw := cmd()
+					batch, ok := raw.(tea.BatchMsg)
+					if !ok || len(batch) != 2 {
+						t.Fatalf("combined update returned %T, want watcher and reload commands", raw)
+					}
+					reload = batch[1]
+				}
+				m.readOwner.shutdown()
+				msg := reload()
+				if batch, ok := msg.(tea.BatchMsg); ok {
+					if len(batch) == 0 {
+						t.Fatal("reload batch has no file read")
+					}
+					msg = batch[0]()
+				}
+				loaded, ok := msg.(fileLoadedMsg)
+				if !ok || !errors.Is(loaded.err, context.Canceled) {
+					t.Fatalf("reload returned %T with error %v, want canceled file read", msg, loaded.err)
+				}
+
+				next, staleCmd := m.update(stale)
+				m = next.(model)
+				if staleCmd != nil || m.statusPending {
+					t.Fatal("stale poll restarted status work")
+				}
+			})
+		}
+	}
+}
+
+func TestWatchShutdownClosesUndeliveredWatcher(t *testing.T) {
+	m := testModel(120, 30)
+	cmd := m.startWatch([]string{t.TempDir()}, nil)
+	if cmd == nil {
+		t.Fatal("watcher construction was not scheduled")
+	}
+	msg, ok := cmd().(watchStartedMsg)
+	if !ok || msg.err != nil {
+		t.Skipf("no watcher on this platform: %v", msg.err)
+	}
+	if msg.closed {
+		t.Fatal("a live watcher was rejected before shutdown")
+	}
+
+	m.shutdownWatch()
+	requireWatcherClosed(t, msg.w)
+}
+
+func TestWatcherCreatedAfterShutdownIsClosed(t *testing.T) {
+	m := testModel(120, 30)
+	cmd := m.startWatch([]string{t.TempDir()}, nil)
+	if cmd == nil {
+		t.Fatal("watcher construction was not scheduled")
+	}
+
+	start := make(chan struct{})
+	result := make(chan watchStartedMsg, 1)
+	go func() {
+		<-start
+		msg, _ := cmd().(watchStartedMsg)
+		result <- msg
+	}()
+	m.shutdownWatch()
+	close(start)
+	msg := <-result
+	if msg.err != nil {
+		t.Skipf("no watcher on this platform: %v", msg.err)
+	}
+	if msg.w == nil || !msg.closed {
+		t.Fatal("late watcher was handed off after shutdown")
+	}
+	requireWatcherClosed(t, msg.w)
+}
+
+func requireWatcherClosed(t *testing.T, w *watch.Watcher) {
+	t.Helper()
+	if w == nil {
+		t.Fatal("no watcher was returned")
+	}
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case _, ok := <-w.Events():
+			if !ok {
+				return
+			}
+		case <-timeout:
+			t.Fatal("watcher events are still open")
+		}
 	}
 }

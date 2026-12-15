@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"os"
 
 	tea "charm.land/bubbletea/v2"
@@ -141,6 +142,7 @@ type liveFile struct {
 	size  int64
 	mtime int64
 	diff  *diff.File
+	bytes int
 }
 
 // maxLiveRows is the largest diff kept as a follow baseline. A file someone is
@@ -151,6 +153,11 @@ const maxLiveRows = 8000
 // maxLiveDiffs bounds how many baselines are held at once, so a burst that touches
 // several files cannot grow the model by everything that moved.
 const maxLiveDiffs = 8
+
+const (
+	maxLiveFileBytes = 8 << 20
+	maxLiveBytes     = 16 << 20
+)
 
 // rememberDiff records the diff one side of a path has now, so the next change can
 // be named. The stat is left alone: it is the baseline the next change is measured
@@ -165,7 +172,7 @@ func (m *model) rememberDiff(path string, f *diff.File, staged bool) {
 	key := livePath{path: path, staged: staged}
 	entry := m.liveNews[key]
 	if entry == nil {
-		size, mtime := statKey(path)
+		size, mtime := statKey(m.readContext(), path)
 		entry = &liveFile{size: size, mtime: mtime}
 		m.liveNews[key] = entry
 	}
@@ -173,44 +180,95 @@ func (m *model) rememberDiff(path string, f *diff.File, staged bool) {
 		m.dropDiff(key)
 		return
 	}
+	bytes := f.Bytes()
+	if bytes > maxLiveFileBytes {
+		m.dropDiff(key)
+		return
+	}
 	if entry.diff == nil && m.heldDiffs() >= maxLiveDiffs {
 		m.dropSomeDiff(key)
 	}
-	entry.diff = f
+	total := m.liveBytes - entry.bytes + bytes
+	for total > maxLiveBytes && m.dropSomeDiff(key) {
+		total = m.liveBytes - entry.bytes + bytes
+	}
+	if total > maxLiveBytes {
+		m.dropDiff(key)
+		return
+	}
+	if entry.diff == nil {
+		m.liveOrder = append(m.liveOrder, key)
+	}
+	entry.diff, entry.bytes = f, bytes
+	m.liveBytes = total
 }
 
 // dropDiff forgets one side's baseline but keeps its stat.
 func (m *model) dropDiff(key livePath) {
 	if entry := m.liveNews[key]; entry != nil {
-		entry.diff = nil
+		m.liveBytes -= entry.bytes
+		entry.diff, entry.bytes = nil, 0
+	}
+	m.removeLiveKey(key)
+}
+
+func (m *model) removeLiveKey(key livePath) {
+	for i, held := range m.liveOrder {
+		if held != key {
+			continue
+		}
+		last := len(m.liveOrder) - 1
+		copy(m.liveOrder[i:], m.liveOrder[i+1:])
+		m.liveOrder[last] = livePath{}
+		m.liveOrder = m.liveOrder[:last]
+		return
 	}
 }
 
 // dropSomeDiff forgets a baseline other than keep, so the newest one still fits.
-func (m *model) dropSomeDiff(keep livePath) {
-	for key, entry := range m.liveNews {
-		if key == keep || entry.diff == nil {
+func (m *model) dropSomeDiff(keep livePath) bool {
+	defer m.reaccountLiveBytes()
+	for i := 0; i < len(m.liveOrder); {
+		key := m.liveOrder[i]
+		if key == keep {
+			i++
 			continue
 		}
-		entry.diff = nil
-		return
+		entry := m.liveNews[key]
+		retained := entry != nil && entry.diff != nil
+		m.dropDiff(key)
+		if retained {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *model) reaccountLiveBytes() {
+	m.liveBytes = 0
+	for _, key := range m.liveOrder {
+		if entry := m.liveNews[key]; entry != nil && entry.diff != nil {
+			m.liveBytes += entry.bytes
+		}
 	}
 }
 
 // heldDiffs counts the baselines the model holds.
 func (m model) heldDiffs() int {
-	n := 0
-	for _, entry := range m.liveNews {
-		if entry.diff != nil {
-			n++
-		}
-	}
-	return n
+	return len(m.liveOrder)
 }
 
 // statKey is the cheap evidence that a file changed: its size and mtime.
-func statKey(path string) (size, mtime int64) {
-	info, err := os.Stat(git.WorktreePath(path))
+func statKey(ctx context.Context, path string) (size, mtime int64) {
+	ctx = nonNilContext(ctx)
+	if ctx.Err() != nil {
+		return -1, -1
+	}
+	resolved := git.WorktreePathContext(ctx, path)
+	if ctx.Err() != nil {
+		return -1, -1
+	}
+	info, err := os.Stat(resolved)
 	if err != nil {
 		return -1, -1
 	}
@@ -237,7 +295,7 @@ func (m *model) changedFiles(entries []filelist.Entry) []filelist.Entry {
 		path := e.Status.Path
 		key := livePath{path: path, staged: e.Staged}
 		seen[key] = struct{}{}
-		size, mtime := entryStat(e)
+		size, mtime := entryStat(m.readContext(), e)
 		entry := m.liveNews[key]
 		if entry == nil {
 			// A row that was not listed before is new work: its first change is the change.
@@ -258,8 +316,11 @@ func (m *model) changedFiles(entries []filelist.Entry) []filelist.Entry {
 		}
 	}
 	// A row that left the listing is not followed: forget its diff.
-	for key := range m.liveNews {
+	for key, entry := range m.liveNews {
 		if _, ok := seen[key]; !ok {
+			if entry.diff != nil {
+				m.dropDiff(key)
+			}
 			delete(m.liveNews, key)
 		}
 	}
@@ -273,10 +334,11 @@ func (m *model) liveFollow(changed []filelist.Entry) (filelist.Entry, bool) {
 	}
 	// A burst can touch several files: the one written last is where the tool is. The
 	// file on screen only wins a tie.
+	ctx := m.readContext()
 	newest := changed[0]
-	_, best := entryStat(newest)
+	_, best := entryStat(ctx, newest)
 	for _, e := range changed[1:] {
-		if _, at := entryStat(e); at > best {
+		if _, at := entryStat(ctx, e); at > best {
 			newest, best = e, at
 		}
 	}
@@ -284,7 +346,7 @@ func (m *model) liveFollow(changed []filelist.Entry) (filelist.Entry, bool) {
 		if e.Status.Path != m.lastLoaded.path {
 			continue
 		}
-		if _, at := entryStat(e); at >= best {
+		if _, at := entryStat(ctx, e); at >= best {
 			return e, true
 		}
 	}
@@ -351,6 +413,8 @@ func (m model) bandOf(path string, staged bool) int {
 // holds, so a live change patches one file instead of rebuilding the view.
 type blockUpdateMsg struct {
 	updates []diffview.BlockUpdate
+	seq     int
+	err     error
 	// remembers are the diffs to keep as the new baseline, one per block.
 	remembers []liveSide
 	// gen is the all-changes load these blocks were numbered against. A document
@@ -367,9 +431,12 @@ type blockUpdateMsg struct {
 // reloadBlocksCmd loads fresh diffs for the blocks a live change touched. The follow
 // line is named from snapshots copied before the load, so the command never reads a
 // map the update loop may be writing.
-func (m model) reloadBlocksCmd(changed []filelist.Entry, follow filelist.Entry) tea.Cmd {
+func (m *model) reloadBlocksCmd(changed []filelist.Entry, follow filelist.Entry) tea.Cmd {
 	rows := m.allEntries
 	opts := m.diffOptions()
+	if m.blockWork == nil {
+		m.blockWork = make(map[livePath]*diff.File)
+	}
 	type job struct {
 		index  int
 		path   string
@@ -378,7 +445,7 @@ func (m model) reloadBlocksCmd(changed []filelist.Entry, follow filelist.Entry) 
 	}
 	var work []job
 	for _, e := range changed {
-		for i, row := range rows {
+		for _, row := range rows {
 			if row.Status.Path != e.Status.Path || row.Staged != e.Staged {
 				continue
 			}
@@ -386,19 +453,42 @@ func (m model) reloadBlocksCmd(changed []filelist.Entry, follow filelist.Entry) 
 			if entry := m.liveNews[livePath{path: row.Status.Path, staged: row.Staged}]; entry != nil {
 				before = entry.diff
 			}
-			work = append(work, job{index: i, path: row.Status.Path, staged: row.Staged, before: before})
+			m.blockWork[livePath{path: row.Status.Path, staged: row.Staged}] = before
 			break
 		}
+	}
+	for i, row := range rows {
+		key := livePath{path: row.Status.Path, staged: row.Staged}
+		before, ok := m.blockWork[key]
+		if !ok {
+			continue
+		}
+		work = append(work, job{index: i, path: row.Status.Path, staged: row.Staged, before: before})
 	}
 	if len(work) == 0 {
 		return nil
 	}
+	m.blockBusy = true
+	m.blockSeq++
+	seq := m.blockSeq
 	gen := m.allGen
+	ctx := m.beginRead(blockRead)
 	return func() tea.Msg {
-		msg := blockUpdateMsg{gen: gen}
+		msg := blockUpdateMsg{gen: gen, seq: seq}
+		if err := ctx.Err(); err != nil {
+			msg.err = err
+			return msg
+		}
 		for _, w := range work {
-			f, err := git.FileDiff(w.path, w.staged, opts)
-			if err != nil || f == nil {
+			f, err := git.FileDiffContext(ctx, w.path, w.staged, opts)
+			if err != nil {
+				if readCanceled(err) {
+					msg.err = err
+					return blockUpdateMsg{gen: gen, seq: seq, err: err}
+				}
+				continue
+			}
+			if f == nil {
 				continue
 			}
 			msg.updates = append(msg.updates, diffview.BlockUpdate{Index: w.index, File: f})
@@ -413,6 +503,9 @@ func (m model) reloadBlocksCmd(changed []filelist.Entry, follow filelist.Entry) 
 			if ok {
 				msg.follow, msg.path, msg.staged, msg.ok = line, w.path, w.staged, true
 			}
+		}
+		if msg.err = readResultError(ctx, nil); msg.err != nil {
+			return blockUpdateMsg{gen: gen, seq: seq, err: msg.err}
 		}
 		return msg
 	}
@@ -463,19 +556,23 @@ type sideRef struct {
 }
 
 // entryStat is the worktree stat a row carries, or a fresh one for an index row.
-func entryStat(e filelist.Entry) (size, mtime int64) {
+func entryStat(ctx context.Context, e filelist.Entry) (size, mtime int64) {
 	if e.Status.ModTime != 0 {
 		return e.Status.Size, e.Status.ModTime
 	}
-	return statKey(e.Status.Path)
+	return statKey(ctx, e.Status.Path)
 }
 
 // forgetDiffs drops the remembered diffs and keeps the stat baselines, so a change of
 // diff options does not look like a new edit.
 func (m *model) forgetDiffs() {
-	for _, entry := range m.liveNews {
-		entry.diff = nil
+	for _, key := range m.liveOrder {
+		if entry := m.liveNews[key]; entry != nil {
+			entry.diff, entry.bytes = nil, 0
+		}
 	}
+	m.liveOrder = nil
+	m.liveBytes = 0
 }
 
 // blockSides is the side of each block in a chunk, and the label its band needs.

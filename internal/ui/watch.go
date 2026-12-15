@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -33,22 +34,72 @@ type watchChangedMsg struct{}
 
 // watchStartedMsg carries a live watcher, or the reason there is none.
 type watchStartedMsg struct {
-	w   *watch.Watcher
-	err error
+	w      *watch.Watcher
+	err    error
+	closed bool
 }
 
 // statusPollMsg asks for a background status pass.
-type statusPollMsg struct{}
+type statusPollMsg struct {
+	gen int
+}
+
+type watchOwnership struct {
+	mu       sync.Mutex
+	watchers map[*watch.Watcher]struct{}
+	stopped  bool
+}
+
+func (o *watchOwnership) handoff(w *watch.Watcher) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.stopped {
+		_ = w.Close()
+		return false
+	}
+	if o.watchers == nil {
+		o.watchers = make(map[*watch.Watcher]struct{})
+	}
+	o.watchers[w] = struct{}{}
+	return true
+}
+
+func (o *watchOwnership) close(w *watch.Watcher) {
+	if w == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.watchers, w)
+	_ = w.Close()
+}
+
+func (o *watchOwnership) shutdown() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.stopped = true
+	for w := range o.watchers {
+		_ = w.Close()
+	}
+	clear(o.watchers)
+}
+
+func (m *model) ownership() *watchOwnership {
+	if m.watchOwner == nil {
+		m.watchOwner = &watchOwnership{}
+	}
+	return m.watchOwner
+}
 
 // startWatchCmd creates a watcher for the current target set. It runs as a
 // command like any other work, since it touches the kernel.
-func startWatchCmd(dirs, files []string, quiet time.Duration) tea.Cmd {
+func startWatchCmd(owner *watchOwnership, dirs, files []string, quiet time.Duration) tea.Cmd {
 	return func() tea.Msg {
 		w, err := watch.New(watch.Options{Dirs: dirs, Files: files, Quiet: quiet})
 		if err != nil {
 			return watchStartedMsg{err: err}
 		}
-		return watchStartedMsg{w: w}
+		return watchStartedMsg{w: w, closed: !owner.handoff(w)}
 	}
 }
 
@@ -68,8 +119,9 @@ func (m model) statusTick() tea.Cmd {
 	if !m.cfg.Watch {
 		return nil
 	}
+	gen := m.pollGen
 	return tea.Tick(pollInterval(m.watching(), m.statusCost), func(time.Time) tea.Msg {
-		return statusPollMsg{}
+		return statusPollMsg{gen: gen}
 	})
 }
 
@@ -149,7 +201,7 @@ func (m *model) startWatch(dirs, files []string) tea.Cmd {
 		return nil
 	}
 	m.watchStarting = true
-	return startWatchCmd(dirs, files, m.watchQuiet())
+	return startWatchCmd(m.ownership(), dirs, files, m.watchQuiet())
 }
 
 // syncWatch moves an existing watch set to follow the selection. It never
@@ -184,8 +236,18 @@ func (m *model) stopWatch() {
 	if m.watcher == nil {
 		return
 	}
-	_ = m.watcher.Close()
+	m.ownership().close(m.watcher)
 	m.watcher = nil
+	m.watchHealth = watch.Health{}
+	m.watchSuspect = false
+}
+
+func (m *model) shutdownWatch() {
+	owner := m.ownership()
+	owner.close(m.watcher)
+	owner.shutdown()
+	m.watcher = nil
+	m.watchStarting = false
 	m.watchHealth = watch.Health{}
 	m.watchSuspect = false
 }
@@ -197,8 +259,13 @@ func (m *model) requestStatus(polled bool) tea.Cmd {
 	if m.statusPending {
 		return nil
 	}
+	return m.reloadStatus(polled)
+}
+
+func (m *model) reloadStatus(polled bool) tea.Cmd {
 	m.statusPending = true
-	return loadStatusCmd(polled)
+	m.statusSeq++
+	return loadStatusCmd(m.beginRead(statusRead), m.statusSeq, polled)
 }
 
 // refreshMode is the footer label for a view that kernel events are not

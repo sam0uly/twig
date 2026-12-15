@@ -23,17 +23,28 @@ const maxTextIndex = math.MaxInt32
 // indexText indexes the lines of s. It produces exactly the lines splitLines
 // would, including the trimming of the terminator.
 func indexText(s string) text {
+	return indexTextGeneration(backgroundGeneration(), s)
+}
+
+func indexTextGeneration(g *generationState, s string) text {
 	if s == "" {
 		return text{}
 	}
 	if len(s) > maxTextIndex {
-		return text{s: s, lines: splitLines(s)}
+		g.checkpoint()
+		lines := splitLines(s)
+		g.checkpoint()
+		return text{s: s, lines: lines}
 	}
 
+	g.checkpoint()
+	newlines := strings.Count(s, "\n")
+	g.checkpoint()
 	// Offsets of the bytes that start a line: the first byte, plus every byte
 	// after a newline that is not the content's final terminator.
-	offs := make([]int32, 1, 1+strings.Count(s, "\n"))
+	offs := make([]int32, 1, 1+newlines)
 	for i := 0; i < len(s)-1; i++ {
+		g.checkpoint()
 		if s[i] == '\n' {
 			offs = append(offs, int32(i+1))
 		}
