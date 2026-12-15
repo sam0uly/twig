@@ -90,12 +90,14 @@ type contentRow struct {
 // rows entering the window. Shared by pointer, since Model is copied by value.
 type rowCache struct {
 	rows        map[int]string
+	wrapped     map[int][]wrapPiece
 	xoff, width int
 }
 
 // reset drops every memoised row.
 func (c *rowCache) reset() {
 	clear(c.rows)
+	clear(c.wrapped)
 }
 
 // Model renders one file's diff.
@@ -114,9 +116,8 @@ type Model struct {
 	noteRows  []string
 	notePlain []string
 	rows      []contentRow
-	indexed   int      // rows already folded into hunks, bands and width
-	laid      int      // document lines already laid out as rows
-	rendered  []string // ANSI-rendered content lines
+	indexed   int // rows already folded into hunks, bands and width
+	laid      int // document lines already laid out as rows
 	// wrapPrefix[i] is the display line row i starts at when soft wrap is on.
 	wrapPrefix []int
 	// blank is the row placeholder buffer handed to the viewport, reused across
@@ -140,6 +141,7 @@ type Model struct {
 	noteDrift func(id string) bool
 	matches   []Match
 	matchIdx  int
+	// matchStale says the reader has scrolled since a match was picked, so n and
 	// searchSeq numbers the running search so late results can be dropped.
 	searchSeq int
 	// folded is an ASCII-lowercased mirror of plain, so search can use strings.Index
@@ -150,6 +152,7 @@ type Model struct {
 	// full layout so folding is reversible without rebuilding the document.
 	folds       map[string]bool
 	visibleRows []int
+	foldLaid    int
 
 	// cursor is the row the staging cursor sits on, or -1 before it is placed; anchor
 	// is the other end of a range, or -1. pending is the mark set select mode applies
@@ -194,7 +197,8 @@ type Model struct {
 	lastFrame time.Time
 
 	// syn is the token index of each drawn file, built on first paint; syntaxOn gates
-	// the feature so the off path is the plain renderer.
+	// the feature so the off path is the plain renderer. synMeta holds LRU clocks
+	// and paged-file checkpoints by pointer so value-receiver View() updates them.
 	syn      map[rowSource]*syntax.Index
 	syntaxOn bool
 
@@ -238,7 +242,7 @@ func New(smooth bool, st styles.Styles) Model {
 		vp:              vp,
 		styles:          st,
 		gut:             gut,
-		cache:           &rowCache{rows: make(map[int]string)},
+		cache:           &rowCache{rows: make(map[int]string), wrapped: make(map[int][]wrapPiece)},
 		syn:             make(map[rowSource]*syntax.Index),
 		syntaxOn:        true,
 		smooth:          smooth,
@@ -257,6 +261,10 @@ func New(smooth bool, st styles.Styles) Model {
 func (m *Model) SetStyles(st styles.Styles) {
 	m.styles = st
 	m.gut.theme = st
+	if m.doc == nil {
+		m.setContent()
+		return
+	}
 	m.rebuild()
 }
 
@@ -272,23 +280,25 @@ func (m *Model) SetSyntax(on bool) {
 
 // SetSize resizes the viewport; the scrollbars live inside the given box.
 func (m *Model) SetSize(width, height int) {
-	changed := m.width != width
+	widthChanged := m.width != width
+	changed := widthChanged || m.height != height
 	m.width, m.height = width, height
 	m.vp.SetWidth(m.vpWidth())
 	m.vp.SetHeight(m.vpHeight())
-	if changed && m.file != nil {
-		// Note rows are wrapped when they are set, so a window that changes
-		// width has to wrap them again: a document first measured at one cell
-		// would otherwise keep one character per row forever.
+	if changed && (m.file != nil || m.doc != nil) {
+		m.invalidateWrap(true)
 		m.refreshNoteRows()
 		m.gut.notes = len(m.noteRows)
-		// Line backgrounds are padded to the viewport width.
+		if widthChanged {
+			m.relayoutMetadata()
+			return
+		}
 		m.rebuild()
 	}
 }
 
-// bars reports whether the scrollbars are shown.
-func (m Model) bars() bool { return !m.vp.SoftWrap && m.width >= 3 && m.height >= 3 }
+// bars reports whether the vertical scrollbar has room to be shown.
+func (m Model) bars() bool { return m.width >= 3 && m.height >= 3 }
 
 func (m Model) vpWidth() int {
 	w := m.width
@@ -297,7 +307,7 @@ func (m Model) vpWidth() int {
 	}
 	// Wrapped rows carry the staging bar inside them; the unwrapped path paints it
 	// outside the row cache and rowBudget accounts for it instead.
-	if m.vp.SoftWrap && m.barWidth() > 0 {
+	if m.wrapMode() && m.barWidth() > 0 {
 		w -= m.barWidth()
 	}
 	return max(1, w)
@@ -306,7 +316,7 @@ func (m Model) vpWidth() int {
 // rowBudget is the cells a row's content may fill: the viewport minus the staging
 // bar that paintRow prepends.
 func (m Model) rowBudget() int {
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		// vpWidth already took the bar off.
 		return m.vpWidth()
 	}
@@ -326,24 +336,61 @@ func (m Model) vpHeight() int {
 
 // hscroll reports whether the horizontal scrollbar is needed at all.
 func (m Model) hscroll() bool {
-	return m.bars() && m.contentWidth > m.rowBudget()
+	return !m.wrapMode() && m.bars() && m.contentWidth > m.rowBudget()
 }
 
-// SetWrap toggles soft wrapping, which split mode disables.
+// SetWrap toggles soft wrapping, which split mode disables. The row the reader
+// has at the top of the pane stays there: wrap positions the viewport in display
+// lines, so reinterpreting its offset across the toggle would jump the view.
 func (m *Model) SetWrap(wrap bool) {
 	if m.wrap == wrap {
 		return
 	}
+	anchor := m.viewAnchor()
 	m.wrap = wrap
 	m.applyWrap()
-	m.rebuild()
+	m.invalidateWrap(true)
+	m.relayoutMetadata()
+	m.restoreViewAnchor(anchor)
+}
+
+// viewAnchor is the row, and the wrapped segment of it, at the top of the pane.
+// The row is a visible-row index, so folds map it the same in both modes.
+type viewAnchor struct {
+	row     int
+	segment int
+}
+
+func (m Model) viewAnchor() viewAnchor {
+	row := m.topRow()
+	segment := 0
+	if m.wrapMode() && row >= 0 && row < len(m.wrapPrefix) {
+		segment = max(0, m.vp.YOffset()-m.wrapPrefix[row])
+	}
+	return viewAnchor{row: row, segment: segment}
+}
+
+// restoreViewAnchor puts the anchored row back at the top after a re-layout.
+func (m *Model) restoreViewAnchor(anchor viewAnchor) {
+	if anchor.row < 0 || m.nrows() == 0 {
+		return
+	}
+	row := min(anchor.row, m.nrows()-1)
+	offset := row
+	if m.wrapMode() {
+		m.ensureContent()
+		offset = m.displayLineOf(row) + anchor.segment
+	}
+	m.vp.SetYOffset(max(0, min(offset, m.maxScroll())))
 }
 
 func (m *Model) applyWrap() {
-	m.vp.SoftWrap = m.wrap && !m.split
+	m.vp.SoftWrap = false
 	m.vp.SetWidth(m.vpWidth())
 	m.vp.SetHeight(m.vpHeight())
 }
+
+func (m Model) wrapMode() bool { return m.wrap && !m.split }
 
 // SetLineNumbers toggles the line-number gutter.
 func (m *Model) SetLineNumbers(show bool) {
@@ -352,6 +399,7 @@ func (m *Model) SetLineNumbers(show bool) {
 	}
 	m.showLineNumbers = show
 	m.gut.show = show
+	m.invalidateWrap(true)
 	m.rebuild()
 }
 
@@ -367,6 +415,7 @@ func (m *Model) SetSplit(split bool) {
 	m.split = split
 	m.gut.split = split
 	m.applyWrap()
+	m.invalidateWrap(true)
 	m.setContent()
 }
 
@@ -394,6 +443,8 @@ const hugeFileLines = 50_000
 // setFlat lays the diff out as one flat row slice, the reference the virtual
 // layout has to match.
 func (m *Model) setFlat(f *diff.File) {
+	m.releaseRows()
+	m.invalidateWrap(true)
 	m.doc = nil
 	m.gut.lineFor = nil
 	m.file = f
@@ -441,6 +492,9 @@ func (m Model) textAt(i int) string {
 // SetLines lays a single file's diff out as a virtual document: fixed-size
 // line blocks, only the ones in view carry rows.
 func (m *Model) SetLines(f *diff.File) {
+	m.releaseRows()
+	m.invalidateWrap(true)
+	m.refreshNoteRows()
 	m.doc = newLineDoc(f, m.preRows(f), m.preText(f), docBlockLines)
 	m.gut.lineFor = m.doc.lineForRow
 	m.gut.file = nil
@@ -452,9 +506,6 @@ func (m *Model) SetLines(f *diff.File) {
 	m.hunkCur = -1
 	m.pruneSyntax()
 	m.cancelAnim()
-	m.rows = m.rows[:0]
-	m.plain = m.plain[:0]
-	m.rendered = nil
 	m.doc.setMode(m.split)
 	m.rebuildNav()
 	m.rebuildDoc()
@@ -492,10 +543,13 @@ func (m *Model) Refresh() { m.setContent() }
 // SetNotes replaces the metadata lines rendered above the diff.
 func (m *Model) SetNotes(lines []string) {
 	m.notes = lines
+	m.invalidateSearchCoordinates()
+	m.invalidateWrap(true)
 	m.refreshNoteRows()
 	m.gut.notes = len(m.noteRows)
 	m.resetFolds()
 	m.setContent()
+	m.reindex()
 }
 
 // File returns the file currently rendered, or nil.
@@ -505,7 +559,7 @@ func (m Model) File() *diff.File { return m.file }
 // mode, the block under the viewport in a virtual document.
 func (m Model) CurrentFilePatch() string {
 	if m.doc != nil {
-		return m.doc.blockPatchAt(m.logicalAt(m.vp.YOffset()))
+		return m.doc.blockPatchAt(m.logicalAt(m.topRow()))
 	}
 	if m.file == nil {
 		return ""
@@ -566,7 +620,17 @@ func (m Model) lineAt(i int) string {
 // SetDocument replaces the view with a virtual multi-file document. load
 // materialises block i's diff on demand: only a window of blocks keeps its rows.
 func (m *Model) SetDocument(load func(i int) *diff.File) {
+	m.releaseRows()
+	m.invalidateWrap(true)
 	m.doc = newBlockDoc(load)
+	syn := m.syn
+	m.doc.onEvict = func(f *diff.File) {
+		for src := range syn {
+			if src.file == f {
+				delete(syn, src)
+			}
+		}
+	}
 	m.gut.file = nil
 	m.gut.lineFor = m.doc.lineForRow
 	m.file = nil
@@ -581,9 +645,6 @@ func (m *Model) SetDocument(load func(i int) *diff.File) {
 	m.resetCursor()
 	m.cancelAnim()
 	m.blank = m.blank[:0] // a new document needs an exact line count
-	m.rows = m.rows[:0]
-	m.plain = m.plain[:0]
-	m.rendered = nil
 	m.hunks = m.hunks[:0]
 	m.fileBands = m.fileBands[:0]
 	m.hunkBlock = m.hunkBlock[:0]
@@ -609,7 +670,7 @@ func (m *Model) appendBlocks(files []*diff.File, tags []string) {
 		pre++
 	}
 	before, preCount := m.doc.nblocks(), m.doc.preCount()
-	m.doc.add(files, pre, tags)
+	m.doc.addPending(files, pre, tags)
 	m.doc.setMode(m.split)
 	if before == 0 || preCount != pre {
 		// The first blocks, or the rows above them moved: rebuild the whole nav.
@@ -618,7 +679,8 @@ func (m *Model) appendBlocks(files []*diff.File, tags []string) {
 		// Streaming a chunk must not re-walk the blocks before it.
 		m.appendNav(before)
 	}
-	m.rebuildDoc()
+	m.extendDoc(before == 0 || preCount != pre)
+	m.doc.evictAfterAppend()
 }
 
 // appendNav records the hunk and band entries for the blocks added since from.
@@ -671,6 +733,22 @@ func (m *Model) rebuildDoc() {
 	m.pushContent()
 }
 
+func (m *Model) extendDoc(reset bool) {
+	before := m.gut.prefixCells()
+	m.updateGutterWidth()
+	if before != m.gut.prefixCells() {
+		m.invalidateWrap(true)
+	}
+	m.doc.setGutter(m.gut.cells(), m.gut.numCells()+1)
+	m.contentWidth = m.doc.width(m.vpWidth(), m.split, m.showLineNumbers)
+	if reset {
+		m.rebuildFolds()
+	} else {
+		m.extendFolds()
+	}
+	m.pushContent()
+}
+
 // BlockUpdate says which block of a document a fresh diff belongs to.
 type BlockUpdate struct {
 	// Index is the block, in document order, which is the listing's row order.
@@ -699,8 +777,11 @@ func (m *Model) ReplaceBlocks(updates []BlockUpdate) bool {
 	m.forgetSyntax(olds)
 	// A block's row count can change with its content: recount exactly.
 	m.blank = m.blank[:0]
+	m.invalidateSearchCoordinates()
+	m.invalidateWrap(false)
 	m.rebuildNav()
 	m.rebuildDoc()
+	m.reindex()
 	return true
 }
 
@@ -752,6 +833,20 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	before := m.vp.YOffset()
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
+	if scroll && m.contentTrails() && m.vp.YOffset() >= m.vp.TotalLineCount()-m.vpHeight() {
+		// The move reached the edge of the count the viewport knows while the
+		// document goes on. That edge is the only place a trailing count can be
+		// felt: make it exact and apply the same move once more from where it
+		// started, so the reader never stops early and the step is not doubled.
+		// A move that stays inside the known rows pays nothing, which is what
+		// keeps a keystroke cheap on a huge stream.
+		m.vp.SetYOffset(before)
+		m.ensureContent()
+		m.vp, cmd = m.vp.Update(msg)
+	}
+	if m.wrapMode() {
+		m.vp.SetXOffset(0)
+	}
 	after := m.vp.YOffset()
 
 	// Only a message that moved the window may touch the cursor: a stray one arriving
@@ -791,12 +886,25 @@ func (m Model) clampTarget(target float64) float64 {
 
 // maxScroll is the highest viewport offset that still shows content.
 func (m Model) maxScroll() int {
-	return max(0, m.nrows()-m.vpHeight())
+	return max(0, m.scrollRows()-m.vpHeight())
+}
+
+func (m Model) scrollRows() int {
+	if m.wrapMode() {
+		if len(m.wrapPrefix) > 0 {
+			return m.wrapPrefix[len(m.wrapPrefix)-1]
+		}
+		return m.vp.TotalLineCount()
+	}
+	return m.nrows()
 }
 
 // View renders the visible window with its scrollbars. Painting is O(viewport),
 // not O(file): only the rows in view are styled.
 func (m Model) View() string {
+	if m.wrapMode() {
+		return m.wrapWithBar()
+	}
 	if !m.bars() {
 		if m.barWidth() == 0 {
 			return m.vp.View()
@@ -808,14 +916,16 @@ func (m Model) View() string {
 	lines := m.visibleLines(w, h)
 
 	thumbStart, thumbLen := m.vbar(len(lines))
+	vThumb := m.styles.ScrollThumb("┃")
+	vTrack := m.styles.ScrollTrack("│")
 	for i := range lines {
 		if pad := w - lipgloss.Width(lines[i]); pad > 0 {
 			lines[i] += strings.Repeat(" ", pad)
 		}
 		if i >= thumbStart && i < thumbStart+thumbLen {
-			lines[i] += m.styles.ScrollThumb("┃")
+			lines[i] += vThumb
 		} else {
-			lines[i] += m.styles.ScrollTrack("│")
+			lines[i] += vTrack
 		}
 	}
 
@@ -829,7 +939,7 @@ func (m Model) View() string {
 
 // vbar computes the vertical scrollbar thumb position and size.
 func (m Model) vbar(visible int) (start, length int) {
-	total := m.nrows()
+	total := m.scrollRows()
 	if total <= visible {
 		return 0, 0
 	}
@@ -856,12 +966,14 @@ func (m Model) hbar() string {
 	start := pos * (w - thumbLen) / maxOff
 
 	var b strings.Builder
-	for i := 0; i < w; i++ {
-		if i >= start && i < start+thumbLen {
-			b.WriteString(m.styles.ScrollThumb("━"))
-		} else {
-			b.WriteString(m.styles.ScrollTrack("─"))
-		}
+	if start > 0 {
+		b.WriteString(m.styles.ScrollTrack(strings.Repeat("─", start)))
+	}
+	if thumbLen > 0 {
+		b.WriteString(m.styles.ScrollThumb(strings.Repeat("━", thumbLen)))
+	}
+	if tail := w - (start + thumbLen); tail > 0 {
+		b.WriteString(m.styles.ScrollTrack(strings.Repeat("─", tail)))
 	}
 	b.WriteString(strings.Repeat(" ", scrollbarSize))
 	return b.String()
@@ -874,10 +986,24 @@ func (m Model) XOffset() int { return m.vp.XOffset() }
 func (m Model) YOffset() int { return m.vp.YOffset() }
 
 // ScrollPercent returns the vertical scroll position, 0..1.
-func (m Model) ScrollPercent() float64 { return m.vp.ScrollPercent() }
+func (m Model) ScrollPercent() float64 {
+	if !m.wrapMode() {
+		return m.vp.ScrollPercent()
+	}
+	total := m.scrollRows()
+	if m.vpHeight() >= total {
+		return 1
+	}
+	return max(0, min(1, float64(m.vp.YOffset())/float64(total-m.vpHeight())))
+}
 
 // PastBottom reports whether the viewport has scrolled past the bottom.
-func (m Model) PastBottom() bool { return m.vp.PastBottom() }
+func (m Model) PastBottom() bool {
+	if m.wrapMode() {
+		return m.vp.YOffset() > m.maxScroll()
+	}
+	return m.vp.PastBottom()
+}
 
 // MatchCount returns the number of search matches for the current term.
 func (m Model) MatchCount() int { return len(m.matches) }
@@ -1065,12 +1191,19 @@ func (m Model) lineBase() int {
 // visibleLineRange is the span of lines the rows in view cover.
 func (m Model) visibleLineRange() (int, int) {
 	if m.doc != nil {
-		return m.doc.lineRange(m.vp.YOffset(), m.vpHeight())
+		from := m.topRow()
+		to := m.rowAtDisplay(m.vp.YOffset() + m.vpHeight())
+		return m.doc.lineRange(from, max(1, to-from))
 	}
 	if m.split {
 		// A split row holds two lines, so a row offset is not a line offset. The
 		// file behind a split is small enough to scan whole.
 		return 0, m.nlines()
+	}
+	if m.wrapMode() {
+		from := max(0, m.logicalAt(m.topRow()))
+		to := m.logicalAt(m.rowAtDisplay(m.vp.YOffset() + m.vpHeight()))
+		return from, min(m.nlines(), max(from, to))
 	}
 	from := max(0, m.logicalAt(m.vp.YOffset()))
 	return from, min(m.nlines(), from+m.vpHeight())
@@ -1092,7 +1225,7 @@ func (m *Model) ApplySearchResults(msg SearchResultsMsg) bool {
 	m.matches = msg.Matches
 	m.matchIdx = -1
 	if len(m.matches) > 0 {
-		m.matchIdx = m.nearestMatch(m.vp.YOffset())
+		m.matchIdx = m.nearestMatch(m.topRow())
 	}
 	m.rebuild()
 	if m.matchIdx >= 0 {
@@ -1323,7 +1456,13 @@ func (m *Model) showMatch(moveCursor bool) {
 	mt := m.matches[m.matchIdx]
 	row := m.rowForLine(mt.Line)
 	before := m.vp.YOffset()
-	m.vp.EnsureVisible(row, mt.Start, mt.End)
+	if m.wrapMode() {
+		m.ensureContent()
+	}
+	m.vp.EnsureVisible(m.wrappedMatchDisplay(row, mt), mt.Start, mt.End)
+	if m.wrapMode() {
+		m.vp.SetXOffset(0)
+	}
 	if after := m.vp.YOffset(); after != before {
 		// EnsureVisible scrolls sideways, which is wanted; the vertical part glides.
 		m.vp.SetYOffset(before)
@@ -1347,7 +1486,7 @@ func (m Model) readerRow() int {
 	if row := m.readBarRow(); row >= 0 {
 		return row
 	}
-	return m.vp.YOffset()
+	return m.topRow()
 }
 
 // matchAfter is the nearest match below (or above) row, wrapping to the other
@@ -1413,6 +1552,9 @@ func (m Model) rowForLine(flat int) int {
 // ScrollTo glides (or jumps) to a rendered-line offset and returns the command
 // that drives the animation.
 func (m *Model) ScrollTo(line int) tea.Cmd {
+	if m.wrapMode() {
+		m.ensureContent()
+	}
 	line = max(0, min(line, m.maxScroll()))
 	if !m.smooth {
 		m.vp.SetYOffset(line)
@@ -1443,16 +1585,35 @@ func (m *Model) JumpTo(line int) {
 // is how a reload puts the reader back.
 func (m *Model) SetScroll(row int) {
 	m.cancelAnim()
-	m.vp.SetYOffset(max(0, min(row, max(0, m.nrows()-1))))
+	limit := max(0, m.nrows()-1)
+	if m.wrapMode() {
+		m.ensureContent()
+		limit = m.maxScroll()
+	}
+	m.vp.SetYOffset(max(0, min(row, limit)))
 }
 
 // Anchor is where the reader is: the flat line at the top of the viewport, which a
 // refresh replays with SetFileAt. A flat document has no line index, so rows serve.
 func (m Model) Anchor() int {
 	if m.doc != nil {
-		return m.doc.lineAtRow(m.logicalAt(m.vp.YOffset())) + m.lineBase()
+		return m.doc.lineAtRow(m.logicalAt(m.topRow())) + m.lineBase()
 	}
-	return m.logicalAt(m.vp.YOffset())
+	logical := m.logicalAt(m.topRow())
+	if m.split && logical >= 0 && logical < len(m.rows) {
+		r := m.rows[logical]
+		switch {
+		case r.pre:
+			return logical
+		case r.fullWidth:
+			return r.flat
+		case r.hasLeft:
+			return r.leftFlat
+		case r.hasRight:
+			return r.rightFlat
+		}
+	}
+	return logical
 }
 
 // TopLine is the diff line painted at the top of the pane, the reader's place in the
@@ -1461,7 +1622,7 @@ func (m Model) TopLine() int {
 	if m.doc != nil {
 		return m.Anchor()
 	}
-	idx := m.logicalAt(m.vp.YOffset()) - m.gut.header - len(m.noteRows)
+	idx := m.logicalAt(m.topRow()) - m.gut.header - len(m.noteRows)
 	if m.file == nil {
 		return max(0, idx)
 	}
@@ -1473,7 +1634,7 @@ func (m Model) rowForDiffLine(line int) int {
 	if m.doc != nil {
 		return m.displayOfLogical(m.doc.rowForLine(line - m.lineBase()))
 	}
-	return line + m.gut.header + len(m.noteRows)
+	return m.displayOfLogical(line + m.gut.header + len(m.noteRows))
 }
 
 // SetFileAt shows f with the viewport on flat line, without animating.
@@ -1494,7 +1655,8 @@ func (m Model) RowLine(row int) (diff.Line, bool) {
 // SetNoteDrift installs the predicate that marks drifted note rows.
 func (m *Model) SetNoteDrift(fn func(id string) bool) {
 	m.noteDrift = fn
-	m.cache.reset()
+	m.invalidateWrap(true)
+	m.pushContent()
 }
 
 // RowAnchor is the line a note on this row anchors to. A split row can hold a
@@ -1517,11 +1679,11 @@ func (m Model) RowAnchor(row int) (diff.Line, bool) {
 func (m Model) PreRows() int { return len(m.preRows(m.file)) }
 
 // Wraps reports whether rows soft-wrap.
-func (m Model) Wraps() bool { return m.vp.SoftWrap }
+func (m Model) Wraps() bool { return m.wrapMode() }
 
 // NoteWidth is the cells a note body has, or 0 when rows soft-wrap.
 func (m Model) NoteWidth() int {
-	if m.vp.SoftWrap {
+	if m.wrapMode() {
 		return 0
 	}
 	w := m.rowBudget()
@@ -1533,7 +1695,8 @@ func (m Model) NoteWidth() int {
 
 // JumpToLine puts the viewport on the row that paints flat line, immediately.
 func (m *Model) JumpToLine(line int) {
-	m.JumpTo(m.rowForLine(max(0, line)))
+	row := m.rowForLine(max(0, line))
+	m.JumpTo(m.displayLineOf(row))
 }
 
 // CancelScroll stops any running scroll animation.
@@ -1624,11 +1787,11 @@ func (m *Model) PrevHunk() tea.Cmd {
 // goes to the row, without one only the window moves.
 func (m *Model) goToRow(row int) tea.Cmd {
 	if !m.Selectable() {
-		return m.ScrollTo(row)
+		return m.ScrollTo(m.displayLineOf(row))
 	}
 	m.setCursor(row)
 	// A jump reads best with its row at the top of the pane.
-	m.glideTo(row)
+	m.glideTo(m.displayLineOf(row))
 	return nil
 }
 
@@ -1689,7 +1852,7 @@ func (m *Model) scrollToEnd() tea.Cmd {
 	}
 	m.pos = float64(m.vp.YOffset())
 	m.vel = 0
-	m.target = float64(max(0, m.nrows()))
+	m.target = float64(m.maxScroll())
 	m.anim = true
 	m.animSeq++
 	return tickScroll(m.animSeq)
@@ -1700,7 +1863,7 @@ func (m *Model) JumpToBand(i int) tea.Cmd {
 	if i < 0 || i >= len(m.fileBands) {
 		return nil
 	}
-	return m.ScrollTo(m.fileBands[i])
+	return m.ScrollTo(m.displayLineOf(m.fileBands[i]))
 }
 
 // JumpToBandNow jumps to a band immediately, so rapid selection changes never
@@ -1710,7 +1873,7 @@ func (m *Model) JumpToBandNow(i int) {
 		return
 	}
 	m.hunkCur = -1
-	m.JumpTo(m.fileBands[i])
+	m.JumpTo(m.displayLineOf(m.fileBands[i]))
 }
 
 // GotoBand moves the cursor into block i and glides the window to it, so the
@@ -1722,7 +1885,7 @@ func (m *Model) GotoBand(i int) {
 	if m.Selectable() {
 		m.CursorToBand(i)
 	}
-	m.glideTo(max(0, m.fileBands[i]))
+	m.glideTo(max(0, m.displayLineOf(m.fileBands[i])))
 }
 
 // HasBand reports whether band i has been laid out yet.
@@ -1731,12 +1894,12 @@ func (m Model) HasBand(i int) bool { return i >= 0 && i < len(m.fileBands) }
 // CurrentHunkIndex returns the hunk a keystroke acts on, or -1: the one the cursor
 // is in, or without a cursor the one at the top of the window.
 func (m Model) CurrentHunkIndex() int {
-	cur := m.vp.YOffset()
+	cur := m.topRow()
 	if m.HasCursor() {
 		cur = m.cursor
 	}
 	if m.hunkCur >= 0 && m.hunkCur < len(m.hunks) {
-		h := m.hunks[m.hunkCur]
+		h := m.displayLineOf(m.hunks[m.hunkCur])
 		if h >= m.vp.YOffset() && h < m.vp.YOffset()+m.vpHeight() {
 			return m.hunkCur
 		}
@@ -1769,8 +1932,45 @@ func (m Model) CurrentHunkPatch() string {
 	return m.file.HunkPatch(idx)
 }
 
+func clearBacking[T any](values []T) {
+	if cap(values) > 0 {
+		clear(values[:cap(values)])
+	}
+}
+
+func (m *Model) releaseRows() {
+	clearBacking(m.rows)
+	clearBacking(m.plain)
+	clearBacking(m.folded)
+	m.rows = nil
+	m.plain = nil
+	m.folded = nil
+	m.blank = nil
+	m.wrapPrefix = nil
+	m.cache.reset()
+}
+
+func (m *Model) invalidateSearchCoordinates() {
+	if m.term == "" {
+		return
+	}
+	m.searchSeq++
+	m.matches = nil
+	m.matchIdx = -1
+}
+
+func (m *Model) relayoutMetadata() {
+	m.invalidateSearchCoordinates()
+	m.setContent()
+	m.reindex()
+}
+
 // buildRows lays out the content rows and their searchable text for this mode.
 func (m *Model) buildRows() {
+	clearBacking(m.rows)
+	clearBacking(m.plain)
+	clearBacking(m.folded)
+	m.invalidateWrap(false)
 	m.rows = m.rows[:0]
 	m.plain = m.plain[:0]
 	m.folded = nil
@@ -1796,7 +1996,10 @@ func (m *Model) appendRows(from int) {
 	if m.file == nil || from >= m.file.NLines() {
 		return
 	}
-	base := len(m.notes) + 1
+	base := len(m.noteRows)
+	if m.hasFileHeader() {
+		base++
+	}
 	lines := m.file.LinesRange(from, m.file.NLines())
 
 	if m.split {
@@ -1881,7 +2084,7 @@ func (m *Model) setContent() {
 }
 
 // rebuild refreshes the search index, navigation stops, content width and the line
-// count. Wrap mode renders every row, since wrapped height depends on the text.
+// count. Wrap mode records row heights without rendering their text.
 func (m *Model) rebuild() {
 	m.refreshNoteRows()
 	m.gut.header = 0
@@ -1929,62 +2132,106 @@ func (m *Model) indexRows() {
 	m.indexed = len(m.rows)
 }
 
-// contentSyncStep is how far the viewport's line count may lag the document.
+// contentSyncStep is the smallest lag the viewport's line count may build up
+// behind the document while it streams.
 const contentSyncStep = 1024
 
-// pushContent hands the row count to the viewport; non-wrapped mode feeds blank
-// lines and styles the window on demand.
-func (m *Model) pushContent() {
-	if m.vp.SoftWrap {
-		n := m.nrows()
-		rendered := make([]string, n)
-		width := max(1, m.vp.Width())
-		// A wrapped row is several display lines tall, so each records where it starts.
-		if cap(m.wrapPrefix) < n+1 {
-			m.wrapPrefix = make([]int, n+1)
-		} else {
-			m.wrapPrefix = m.wrapPrefix[:n+1]
-		}
-		lines := 0
-		for i := 0; i < n; i++ {
-			m.wrapPrefix[i] = lines
-			rendered[i] = m.renderRow(i, m.rowAt(i))
-			lines += max(1, (ansi.StringWidth(rendered[i])+width-1)/width)
-		}
-		m.wrapPrefix[n] = lines
-		m.rendered = rendered
-		m.vp.SetContentLines(rendered)
-		for _, l := range rendered {
-			m.contentWidth = max(m.contentWidth, ansi.StringWidth(l))
-		}
-		return
-	}
+// contentSyncFactor is how far that lag may scale with the document. Syncing
+// the viewport hands it every blank line, which the viewport walks once each,
+// so a resync costs O(total rows): a stream that resynced per chunk would pay
+// O(rows * chunks) overall, and soft wrap multiplies the row count by the wrap
+// factor. Tolerating a proportional lag bounds the total resync work to a
+// constant multiple of the final row count instead.
+//
+// The count stays exact whenever the reader can perceive it: scrolling, the
+// cursor, jumps and the end of the stream all force a resync through
+// ensureContent or SyncContent.
+const contentSyncFactor = 16
 
-	m.rendered = nil
-	// The viewport only needs the line count; the first line carries the content width
-	// so horizontal scrolling still clamps, and it is never painted here.
-	n := m.nrows()
-	// SetContentLines walks every line, so syncing on each chunk is quadratic; a count
-	// slightly behind is enough to scroll by, and SyncContent makes it exact.
-	if len(m.blank) > 0 && n > len(m.blank) && n-len(m.blank) < contentSyncStep {
-		return
-	}
-	if cap(m.blank) < n {
-		m.blank = make([]string, n)
-	}
-	m.blank = m.blank[:n]
-	// Only the first entry ever carries anything: clearing the slice would cost the
-	// document per chunk.
-	if n > 0 && m.blank[0] != "" {
-		m.blank[0] = ""
-	}
-	if n > 0 && m.contentWidth > m.vpWidth() {
-		m.blank[0] = strings.Repeat(" ", m.contentWidth)
-	}
-	m.vp.SetContentLines(m.blank)
-	// The horizontal bar only takes a row when needed, so the height follows both.
+// contentLagTolerance is how far the viewport's line count may trail the
+// document before pushContent resyncs it.
+func contentLagTolerance(known int) int {
+	return max(contentSyncStep, known/contentSyncFactor)
+}
+
+// pushContent hands the row count to the viewport and styles rows on demand.
+func (m *Model) pushContent() {
 	m.vp.SetWidth(m.vpWidth())
 	m.vp.SetHeight(m.vpHeight())
+	n := m.nrows()
+	count := n
+	if m.wrapMode() {
+		if m.width <= 0 || m.height <= 0 {
+			m.wrapPrefix = append(m.wrapPrefix[:0], 0)
+			m.syncViewport(0)
+			return
+		}
+		if len(m.wrapPrefix) == 0 {
+			m.wrapPrefix = append(m.wrapPrefix, 0)
+		}
+		if len(m.wrapPrefix) > n+1 {
+			m.wrapPrefix = append(m.wrapPrefix[:0], 0)
+		}
+		m.appendWrapPrefix(n)
+		count = m.wrapPrefix[len(m.wrapPrefix)-1]
+	}
+	m.syncViewport(count)
+}
+
+// appendWrapPrefix extends wrapPrefix across the logical rows it has not reached
+// yet. A virtual document measures a whole block at a time, so the per-row
+// bookkeeping of the generic path only runs for flat documents or folds, and the
+// rows a stream adds cost one block lookup each rather than one per row.
+func (m *Model) appendWrapPrefix(n int) {
+	from := len(m.wrapPrefix) - 1
+	if from >= n {
+		return
+	}
+	// At least one display row per logical row; wrapped lines may need more and
+	// append grows again for those.
+	if cap(m.wrapPrefix) < n+1 {
+		m.wrapPrefix = slices.Grow(m.wrapPrefix, n+1-len(m.wrapPrefix))
+	}
+	if m.visibleRows == nil && m.doc != nil {
+		m.appendBlockWrapPrefix(from, n)
+		return
+	}
+	lines := m.wrapPrefix[from]
+	for row := from; row < n; row++ {
+		lines += max(1, m.wrapHeightAt(row))
+		m.wrapPrefix = append(m.wrapPrefix, lines)
+	}
+}
+
+func (m *Model) syncViewport(n int) {
+	if len(m.blank) > 0 && n > len(m.blank) && n-len(m.blank) < contentLagTolerance(len(m.blank)) {
+		return
+	}
+	m.setViewportLines(n)
+}
+
+// setViewportLines makes the viewport's line count exactly n. The viewport has
+// no way to set the count alone: SetContentLines walks every line, so it is the
+// expensive half of a resync. The slice is kept with spare capacity and only
+// resized in place, and callers that can leave the count behind (a stream) do.
+func (m *Model) setViewportLines(n int) {
+	if cap(m.blank) < n {
+		capacity := max(n, max(16, 2*cap(m.blank)))
+		grown := make([]string, n, capacity)
+		if len(m.blank) > 0 {
+			grown[0] = m.blank[0]
+		}
+		m.blank = grown
+	} else {
+		m.blank = m.blank[:n]
+	}
+	if n > 0 {
+		m.blank[0] = " "
+		if !m.wrapMode() && m.contentWidth > m.vpWidth() {
+			m.blank[0] = strings.Repeat(" ", m.contentWidth)
+		}
+	}
+	m.vp.SetContentLines(m.blank)
 }
 
 // ExtendFile appends blocks, keeping the rows already laid out, the scroll position
@@ -2006,11 +2253,25 @@ func (m *Model) ExtendFile(f *diff.File) {
 	}
 
 	m.appendRows(from)
+	clearBacking(m.folded)
 	m.folded = nil
 	m.reindex()
 	m.indexRows()
-	m.rebuildFolds()
+	m.extendFolds()
+	if m.wrapMode() {
+		m.blank = m.blank[:0]
+	}
 	m.pushContent()
+}
+
+// tabDisplayWidth returns the rendered cell width of s, counting each tab as
+// 4 spaces to match styles.WriteSyntax / styles.WriteHighlight.
+func tabDisplayWidth(s string) int {
+	tabs := strings.Count(s, "\t")
+	if tabs == 0 {
+		return ansi.StringWidth(s)
+	}
+	return ansi.StringWidth(s) + 4*tabs
 }
 
 // rowWidth is one row's contribution to the content width, which drives the
@@ -2026,10 +2287,10 @@ func (m Model) rowWidth(row int, r contentRow) int {
 		contentW := max(1, colW-gut)
 		widest := 0
 		if r.hasLeft {
-			widest = max(widest, ansi.StringWidth(r.left.Text))
+			widest = max(widest, tabDisplayWidth(r.left.Text))
 		}
 		if r.hasRight {
-			widest = max(widest, ansi.StringWidth(r.right.Text))
+			widest = max(widest, tabDisplayWidth(r.right.Text))
 		}
 		if widest <= contentW {
 			return m.rowBudget()
@@ -2038,13 +2299,13 @@ func (m Model) rowWidth(row int, r contentRow) int {
 	}
 
 	if r.pre {
-		return foldW + ansi.StringWidth(r.text)
+		return foldW + tabDisplayWidth(r.text)
 	}
 	gut := 0
 	if m.showLineNumbers {
 		gut = m.gut.cells()
 	}
-	return foldW + gut + ansi.StringWidth(r.line.Text)
+	return foldW + gut + tabDisplayWidth(r.line.Text)
 }
 
 // visibleLines renders the rows currently in view.
@@ -2089,12 +2350,14 @@ func (m Model) paintRow(i int) string {
 	x := m.vp.XOffset()
 
 	var text string
+	var r contentRow
 	if m.split {
 		// Split columns are laid out to the width they are given, so the bar comes out of
 		// the budget instead of overflowing.
 		text = m.splitRow(i, contentW)
 	} else {
-		text = m.renderRow(i, m.rowAt(i))
+		r = m.rowAt(i)
+		text = m.renderRow(i, r)
 		switch {
 		case x > 0:
 			text = ansi.Cut(text, x, x+contentW)
@@ -2106,13 +2369,23 @@ func (m Model) paintRow(i int) string {
 	// The bar is prepended by visibleLines, so this depends only on document and width.
 	line := gutterText(m.gut, viewport.GutterContext{Index: i, TotalLines: m.nrows()}) + marker + text
 	if pad := m.rowBudget() - ansi.StringWidth(line); pad > 0 {
+		if !m.split && isDiffChange(r.line.Kind) {
+			// Horizontal clipping happens after renderLine pads its row. Restore
+			// the cells cut from that padding at the visible row's right edge.
+			var b strings.Builder
+			b.Grow(len(line) + pad + 48)
+			b.WriteString(line)
+			b.WriteString(m.padSyntaxSpaces(syntaxKind(r.line.Kind), pad))
+			return b.String()
+		}
 		line += strings.Repeat(" ", pad)
 	}
 	return line
 }
 
 // spansFor returns the match run of one line; matches are sorted, so this is a
-// binary search instead of a map.
+// binary search instead of a map. The three-index slice prevents callers from
+// overwriting subsequent entries in m.matches when appending temporary spans.
 func (m Model) spansFor(line int) []Match {
 	i := sort.Search(len(m.matches), func(k int) bool { return m.matches[k].Line >= line })
 	if i >= len(m.matches) || m.matches[i].Line != line {
@@ -2122,7 +2395,7 @@ func (m Model) spansFor(line int) []Match {
 	for j < len(m.matches) && m.matches[j].Line == line {
 		j++
 	}
-	return m.matches[i:j]
+	return m.matches[i:j:j]
 }
 
 func (m Model) renderRow(row int, r contentRow) string {
@@ -2220,11 +2493,22 @@ func (m Model) renderLine(row int, l diff.Line, flatIdx int) string {
 	if l.Kind == diff.Note {
 		return m.renderNote(row, l)
 	}
-	if l.Text == "" {
+	if l.Text == "" && !isDiffChange(l.Kind) {
 		return ""
 	}
-	base, out := m.styledText(row, l, flatIdx)
-	return m.padLine(out, base, m.foldMarkerWidth(row))
+	foldW := m.foldMarkerWidth(row)
+	padTarget := 0
+	if m.vpWidth() > 0 && !m.muted() && isDiffChange(l.Kind) {
+		padTarget = m.changeCodeWidth(foldW)
+	}
+	base, out, padded := m.styledTextSidePad(row, l, flatIdx, -1, padTarget)
+	if padded {
+		return out
+	}
+	if isDiffChange(l.Kind) {
+		return m.padChangeLine(out, l.Kind, foldW)
+	}
+	return m.padLine(out, base, foldW)
 }
 
 // renderNote draws the tag pill and the body; a tail row paints the pill's
@@ -2260,13 +2544,94 @@ func (m Model) styledText(row int, l diff.Line, flatIdx int) (lipgloss.Style, st
 	return m.styledTextSide(row, l, flatIdx, -1)
 }
 
+// styledTextSide renders one line's text for unified (side -1) or split mode.
 func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss.Style, string) {
+	base, out, _ := m.styledTextSidePad(row, l, flatIdx, side, 0)
+	return base, out
+}
+
+func isDiffChange(kind diff.LineKind) bool {
+	return kind == diff.Addition || kind == diff.Deletion
+}
+
+// changeCodeWidth is the width available to source text in a unified row.
+func (m Model) changeCodeWidth(foldW int) int {
+	width := m.rowBudget() - foldW
+	if !m.split {
+		width -= m.gut.prefixCells()
+	}
+	return width
+}
+
+// changeCodePad returns the styled spaces needed at a changed row's right
+// edge. Wrapped rows stop at the next segment boundary rather than adding a
+// whole extra segment when their source already ends at an exact boundary.
+func changeCodePad(textWidth, codeWidth int, wrap bool) int {
+	if codeWidth <= 0 {
+		return 0
+	}
+	if textWidth == 0 {
+		return codeWidth
+	}
+	if wrap {
+		return (codeWidth - textWidth%codeWidth) % codeWidth
+	}
+	return max(0, codeWidth-textWidth)
+}
+
+// padChangeLine is the Unicode/muted counterpart to the ASCII fast path in
+// styledTextSidePad. It is also what paints wholly empty changed rows.
+func (m Model) padSyntaxSpaces(kind, spaces int) string {
+	if spaces <= 0 {
+		return ""
+	}
+	return m.styles.Syntax(kind, syntax.Plain).Render(strings.Repeat(" ", spaces))
+}
+
+// padChangeLine is the Unicode/muted counterpart to the ASCII fast path in
+// styledTextSidePad. It is also what paints wholly empty changed rows.
+func (m Model) padChangeLine(out string, kind diff.LineKind, foldW int) string {
+	pad := changeCodePad(lipgloss.Width(out), m.changeCodeWidth(foldW), m.wrapMode())
+	if pad <= 0 {
+		return out
+	}
+	return out + m.padSyntaxSpaces(syntaxKind(kind), pad)
+}
+
+// asciiDisplayWidth returns the display column width of s when every byte is
+// printable ASCII or a tab (expanded to 4 cells to match lipgloss), avoiding
+// ANSI parsing when padding unified diff rows.
+func asciiDisplayWidth(s string) (int, bool) {
+	w := 0
+	for i := range len(s) {
+		c := s[i]
+		if c >= 0x20 && c < 0x7f {
+			w++
+		} else if c == '\t' {
+			w += 4
+		} else {
+			return 0, false
+		}
+	}
+	return w, true
+}
+
+func (m Model) styledTextSidePad(row int, l diff.Line, flatIdx, side, padTarget int) (lipgloss.Style, string, bool) {
 	base := m.lineStyles(l)
 	if l.Text == "" {
-		return base, ""
+		return base, "", false
 	}
 	if m.muted() {
-		return base, base.Render(l.Text)
+		return base, base.Render(l.Text), false
+	}
+
+	kind := syntaxKind(l.Kind)
+	pad, canPad := 0, false
+	if padTarget > 0 && isDiffChange(l.Kind) {
+		if w, ok := asciiDisplayWidth(l.Text); ok {
+			canPad = true
+			pad = changeCodePad(w, padTarget, m.wrapMode())
+		}
 	}
 
 	toks := m.tokens(row, l)
@@ -2274,7 +2639,10 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 	words := l.WordRanges()
 	selectionStart, selectionEnd, hasSelection := m.selectionSpan(row, side)
 	if len(toks) == 0 && len(words) == 0 && len(spans) == 0 && !hasSelection {
-		return base, base.Render(l.Text)
+		if canPad && pad > 0 {
+			return base, base.Render(l.Text) + m.padSyntaxSpaces(kind, pad), true
+		}
+		return base, base.Render(l.Text), canPad
 	}
 
 	var selected [2]int
@@ -2287,7 +2655,6 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 		}
 	}
 
-	kind := syntaxKind(l.Kind)
 	if hasSelection {
 		spans = append(spans, Match{Start: selectionStart, End: selectionEnd})
 	}
@@ -2322,7 +2689,10 @@ func (m Model) styledTextSide(row int, l diff.Line, flatIdx, side int) (lipgloss
 		}
 		b.WriteString(st.Render(l.Text[a:z]))
 	}
-	return base, b.String()
+	if canPad && pad > 0 {
+		b.WriteString(m.padSyntaxSpaces(kind, pad))
+	}
+	return base, b.String(), canPad
 }
 
 // syntaxKind maps a line kind to the row kind the token styles are indexed by.
@@ -2385,13 +2755,40 @@ type rowSource struct {
 	to   int
 }
 
-// sourceAt is the source of document row i.
-func (m Model) sourceAt(row int) rowSource {
-	if m.doc != nil {
-		f := m.doc.fileForRow(row)
-		return singleSource(f)
+func (s rowSource) signColumns() int {
+	if s.file == nil {
+		return 1
 	}
-	f := m.file
+	w := 1
+	for _, h := range s.file.Hunks {
+		if h.LineIndex < s.from || h.LineIndex >= s.to {
+			continue
+		}
+		at := 0
+		for at < len(h.Header) && h.Header[at] == '@' {
+			at++
+		}
+		w = max(w, at-1)
+	}
+	if w == 1 && s.file.Kind == diff.Unmerged {
+		return 2
+	}
+	return w
+}
+
+// sourceAt is the source of display row i (translated to logical row space so
+// folded files and notes never shift syntax indices onto the wrong file).
+func (m Model) sourceAt(row int) rowSource {
+	row = m.logicalAt(row)
+	var f *diff.File
+	if m.doc != nil {
+		f = m.doc.fileForRow(row)
+		if !m.doc.single() {
+			return singleSource(f)
+		}
+	} else {
+		f = m.file
+	}
 	if f == nil {
 		return rowSource{}
 	}
@@ -2399,21 +2796,17 @@ func (m Model) sourceAt(row int) rowSource {
 		// A segment records the line its file starts at, but row is a screen
 		// row, and split mode folds a run of replaced lines into max(dels,
 		// adds) rows: from the first change on, every row sits above its line
-		// and the arithmetic below would reach back into an earlier file.
+		// and raw row subtraction would reach back into an earlier file.
 		// Bands live in row space, and the aggregate writes one per file in
-		// segment order, so they name the right file where lines cannot.
+		// segment order, so they name the right file where lines cannot; when
+		// band counts do not match segments, resolve the row back to its flat
+		// f.Lines index first.
 		var j int
 		if len(m.fileBands) == len(segs) {
 			j = sort.Search(len(m.fileBands), func(k int) bool { return m.fileBands[k] > row }) - 1
 		} else {
-			i := row - m.gut.header - len(m.noteRows)
-			j = len(segs) - 1
-			for j > 0 && segs[j].Row > i {
-				j--
-			}
-			if i < segs[j].Row {
-				j = -1
-			}
+			i := m.flatLineAtLogical(row)
+			j = sort.Search(len(segs), func(k int) bool { return segs[k].Row > i }) - 1
 		}
 		if j >= 0 {
 			to := f.NLines()
@@ -2424,6 +2817,47 @@ func (m Model) sourceAt(row int) rowSource {
 		}
 	}
 	return singleSource(f)
+}
+
+// flatLineAtLogical resolves a logical visual row to its 0-based index in
+// f.Lines, accounting for pre rows (notes/header) and split-mode pairing.
+func (m Model) flatLineAtLogical(row int) int {
+	if m.doc != nil {
+		if m.split {
+			r := m.doc.row(row)
+			if r.pre {
+				return -1
+			}
+			pre := m.doc.preCount()
+			switch {
+			case r.fullWidth:
+				return r.flat - pre
+			case r.hasLeft:
+				return r.leftFlat - pre
+			case r.hasRight:
+				return r.rightFlat - pre
+			}
+		}
+		return m.doc.lineAtRow(row) - m.doc.preCount()
+	}
+	pre := m.gut.header + len(m.noteRows)
+	if m.split && row >= 0 && row < len(m.rows) {
+		r := m.rows[row]
+		if r.pre {
+			return -1
+		}
+		switch {
+		case r.fullWidth:
+			return r.flat - pre
+		case r.hasLeft:
+			return r.leftFlat - pre
+		case r.hasRight:
+			return r.rightFlat - pre
+		default:
+			return -1
+		}
+	}
+	return row - pre
 }
 
 // singleSource is a whole file read in one language.
@@ -2621,7 +3055,11 @@ func (m Model) renderSide(row int, l diff.Line, flatIdx int, present bool, colW 
 	line := num + text
 	if pad := colW - ansi.StringWidth(line); pad > 0 {
 		if hasBackground(base) {
-			line += base.Render(strings.Repeat(" ", pad))
+			if !m.muted() && (l.Kind == diff.Addition || l.Kind == diff.Deletion) {
+				line += m.padSyntaxSpaces(syntaxKind(l.Kind), pad)
+			} else {
+				line += base.Render(strings.Repeat(" ", pad))
+			}
 		} else {
 			line += strings.Repeat(" ", pad)
 		}
@@ -2657,7 +3095,7 @@ func hasBackground(st lipgloss.Style) bool {
 // Zed and drift do. Padding is skipped when soft wrap is on, because
 // trailing spaces would wrap onto empty continuation lines.
 func (m Model) padLine(out string, base lipgloss.Style, foldW int) string {
-	if m.vp.SoftWrap || m.vpWidth() == 0 {
+	if m.wrapMode() || m.vpWidth() == 0 {
 		return out
 	}
 	if !hasBackground(base) {
@@ -2729,7 +3167,13 @@ func containsMatch(spans []Match, pos int) bool {
 // than this line (a stale index, an offset bug) must never produce an
 // out-of-range slice, only a slightly wrong highlight.
 func boundarySet(lo, hi int, words []diff.Span, matches []Match) []int {
-	set := []int{lo, hi}
+	return boundarySetInto(nil, lo, hi, words, matches)
+}
+
+// boundarySetInto is boundarySet appending into a caller-provided scratch slice
+// (such as a stack-allocated array) to avoid per-row heap allocations.
+func boundarySetInto(set []int, lo, hi int, words []diff.Span, matches []Match) []int {
+	set = append(set, lo, hi)
 	clamp := func(v int) int { return min(max(v, lo), hi) }
 	for _, s := range words {
 		set = append(set, clamp(s[0]), clamp(s[1]))
@@ -2738,8 +3182,7 @@ func boundarySet(lo, hi int, words []diff.Span, matches []Match) []int {
 		set = append(set, clamp(s.Start), clamp(s.End))
 	}
 	slices.Sort(set)
-	set = slices.Compact(set)
-	return set
+	return slices.Compact(set)
 }
 
 // hasFileHeader reports whether the file header row is part of the layout.
@@ -2764,6 +3207,22 @@ func (g *gutterState) numCells() int { return max(4, g.numW) }
 // cells is the width of the unified number column and its gap.
 func (g *gutterState) cells() int { return g.numCells() + 1 }
 
+const wrapContinuationMarker = "↳"
+
+// prefixCells is the viewport gutter's fixed width. A continuation marker is
+// aligned inside the source row itself, so numberless wrapping needs no gutter.
+func (g *gutterState) prefixCells() int {
+	if g.split || !g.show {
+		return 0
+	}
+	return g.cells()
+}
+
+// wrapContentWidth matches the viewport's soft-wrap width after its left gutter.
+func (m Model) wrapContentWidth() int {
+	return max(1, m.vp.Width()-m.gut.prefixCells())
+}
+
 func (g *gutterState) logical(display int) int {
 	if display < 0 || display >= len(g.visible) {
 		return display
@@ -2773,21 +3232,23 @@ func (g *gutterState) logical(display int) int {
 
 // gutterText renders one unified line-number column with the row's background.
 func gutterText(g *gutterState, info viewport.GutterContext) string {
-	if g.split || !g.show {
+	width := g.prefixCells()
+	if width == 0 {
 		return ""
 	}
 
+	row, soft := info.Index, info.Soft
 	l, ok := diff.Line{}, false
 	if g.lineFor != nil {
-		l, ok = g.lineFor(g.logical(info.Index))
-	} else if g.file != nil && info.Index >= 0 {
-		idx := g.logical(info.Index) - g.header - g.notes
+		l, ok = g.lineFor(g.logical(row))
+	} else if g.file != nil && row >= 0 {
+		idx := g.logical(row) - g.header - g.notes
 		if idx >= 0 {
 			l, ok = g.file.LineAt(idx)
 		}
 	}
 	if !ok {
-		return strings.Repeat(" ", g.cells())
+		return strings.Repeat(" ", width)
 	}
 
 	base := diffLineStyle(g.theme, l)
@@ -2798,8 +3259,8 @@ func gutterText(g *gutterState, info viewport.GutterContext) string {
 	if !g.focused {
 		base = base.Foreground(g.theme.DescNormalFg())
 	}
-	text := strings.Repeat(" ", g.cells())
-	if !info.Soft {
+	text := strings.Repeat(" ", width)
+	if !soft && g.show {
 		switch l.Kind {
 		case diff.Note:
 			// A note is not a line of the file: a number here reads as a
@@ -2911,7 +3372,9 @@ func isScrollInput(msg tea.Msg) bool {
 // styled rows and their plain text index-aligned with the document rows. A
 // note that fits stays a single row, so short headers cost nothing.
 func (m *Model) refreshNoteRows() {
-	// With soft wrap on the viewport wraps every row itself. Pre-wrapping here
+	clearBacking(m.noteRows)
+	clearBacking(m.notePlain)
+	// With soft wrap on the display pass wraps every row itself. Pre-wrapping here
 	// too would wrap the same text twice and mangle the line.
 	if m.wrap && !m.split {
 		m.noteRows = m.noteRows[:0]

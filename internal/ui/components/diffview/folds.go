@@ -1,6 +1,9 @@
 package diffview
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 const (
 	foldClosedMarker = "\uf061"
@@ -31,10 +34,12 @@ func (m Model) displayOfLogical(i int) int {
 	if i < 0 || i >= len(m.visibleRows) {
 		return i
 	}
-	for display, logical := range m.visibleRows {
-		if logical == i {
-			return display
-		}
+	// The visible rows are sorted, so the display index is a binary search:
+	// wrap measurement asks for every row of a block, which made a linear scan
+	// quadratic once folds hid a large document.
+	j := sortInts(m.visibleRows, i)
+	if j < len(m.visibleRows) && m.visibleRows[j] == i {
+		return j
 	}
 	return -1
 }
@@ -73,7 +78,7 @@ func (m Model) logicalHunkRows(h int) (int, int) {
 }
 
 func (m Model) foldKey(logical int) (string, bool) {
-	if logical < 0 || logical >= m.logicalRows() {
+	if logical < 0 {
 		return "", false
 	}
 	if logical == 0 && len(m.noteRows) > 1 {
@@ -121,7 +126,7 @@ func (m *Model) recomputeFoldWidth() {
 		return
 	}
 	m.contentWidth = 0
-	for i := range m.visibleRows {
+	for i := 0; i < m.nrows(); i++ {
 		m.contentWidth = max(m.contentWidth, m.rowWidth(i, m.rowAt(i)))
 	}
 }
@@ -130,6 +135,7 @@ func (m *Model) resetFolds() {
 	m.folds = nil
 	m.visibleRows = nil
 	m.gut.visible = nil
+	m.foldLaid = 0
 	m.cache.reset()
 }
 
@@ -152,6 +158,17 @@ func (m Model) foldMarker(display int) string {
 	return base.Render(foldClosedMarker + " ")
 }
 
+func (m Model) foldContinuationMarker(display, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	base := m.styles.DiffContext()
+	if r := m.rowAt(display); !r.pre {
+		base = m.lineStyles(r.line)
+	}
+	return base.Render(strings.Repeat(" ", width))
+}
+
 func (m Model) foldMarkerState(display int) bool {
 	key, ok := m.foldKey(m.logicalAt(display))
 	return ok && m.folds[key]
@@ -165,7 +182,20 @@ func (m Model) foldMarkerWidth(display int) int {
 }
 
 func (m *Model) rebuildFolds() {
+	if len(m.folds) == 0 {
+		hadMap := m.visibleRows != nil
+		m.foldLaid = m.logicalRows()
+		m.visibleRows = nil
+		m.gut.visible = nil
+		if hadMap {
+			m.invalidateWrap(true)
+		}
+		m.cache.reset()
+		return
+	}
+	m.invalidateWrap(true)
 	logical := m.logicalRows()
+	m.foldLaid = logical
 	hidden := make([]bool, logical)
 	for _, section := range m.foldSections() {
 		if !m.folds[section.key] {
@@ -186,6 +216,35 @@ func (m *Model) rebuildFolds() {
 	m.cache.reset()
 }
 
+func (m *Model) extendFolds() {
+	if len(m.folds) == 0 || m.foldLaid == 0 || m.foldLaid > m.logicalRows() {
+		m.rebuildFolds()
+		return
+	}
+	logical := m.logicalRows()
+	from := m.foldLaid
+	if from == logical {
+		return
+	}
+	hidden := make([]bool, logical-from)
+	for _, section := range m.foldSections() {
+		if !m.folds[section.key] {
+			continue
+		}
+		for row := max(from, section.start+1); row <= section.end && row < logical; row++ {
+			hidden[row-from] = true
+		}
+	}
+	for row := from; row < logical; row++ {
+		if !hidden[row-from] {
+			m.visibleRows = append(m.visibleRows, row)
+		}
+	}
+	m.foldLaid = logical
+	m.gut.visible = m.visibleRows
+	m.cache.reset()
+}
+
 func (m *Model) ToggleFold() {
 	var logical int
 	if m.cursor >= 0 && m.cursor < m.nrows() {
@@ -195,7 +254,7 @@ func (m *Model) ToggleFold() {
 		// happens to be at the top of the window.
 		logical = anchor
 	} else {
-		logical = m.logicalAt(m.vp.YOffset())
+		logical = m.logicalAt(m.topRow())
 	}
 	key, ok := m.foldTargetKey(logical)
 	if !ok {
@@ -213,10 +272,13 @@ func (m *Model) ToggleFold() {
 	before := m.folds[key]
 	m.rebuildFolds()
 	m.recomputeFoldWidth()
+	if m.wrapMode() {
+		m.blank = m.blank[:0]
+	}
 	m.pushContent()
 	if before {
 		if anchor := m.displayOfLogical(logical); anchor >= 0 {
-			m.vp.SetYOffset(max(0, min(anchor, m.maxScroll())))
+			m.vp.SetYOffset(max(0, min(m.displayLineOf(anchor), m.maxScroll())))
 		}
 		if m.HasCursor() && !m.visible(logical) {
 			if anchor := m.displayOfLogical(logical); anchor >= 0 {
@@ -227,11 +289,14 @@ func (m *Model) ToggleFold() {
 	}
 	anchor := m.displayOfLogical(logical)
 	if anchor >= 0 {
-		m.vp.SetYOffset(max(0, min(anchor, m.maxScroll())))
+		m.vp.SetYOffset(max(0, min(m.displayLineOf(anchor), m.maxScroll())))
 	}
 }
 
 func (m Model) visible(logical int) bool {
+	if m.visibleRows == nil {
+		return logical >= 0 && logical < m.logicalRows()
+	}
 	for _, row := range m.visibleRows {
 		if row == logical {
 			return true
@@ -241,10 +306,9 @@ func (m Model) visible(logical int) bool {
 }
 
 func indexOfInt(values []int, want int) int {
-	for i, v := range values {
-		if v == want {
-			return i
-		}
+	i := sortInts(values, want)
+	if i < len(values) && values[i] == want {
+		return i
 	}
 	return -1
 }

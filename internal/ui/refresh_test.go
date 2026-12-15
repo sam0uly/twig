@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -154,4 +155,82 @@ func TestPollInterval(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFinalAllChunkSynchronizesNonWrapContent(t *testing.T) {
+	testTerminalAllChunkSynchronizesContent(t, false, false)
+}
+
+func TestFinalAllChunkSynchronizesWrappedContent(t *testing.T) {
+	testTerminalAllChunkSynchronizesContent(t, true, false)
+}
+
+func TestFailedAllChunkAfterPartialSynchronizesWrappedContent(t *testing.T) {
+	testTerminalAllChunkSynchronizesContent(t, true, true)
+}
+
+func testTerminalAllChunkSynchronizesContent(t *testing.T, wrap, terminalError bool) {
+	t.Helper()
+	m := testModel(120, 24)
+	m.cfg.Wrap = wrap
+	m.view.SetWrap(wrap)
+	m.allChanges = true
+	m.files.SetFiles(nil, []git.FileStatus{
+		{Path: "a.go", Letter: "M"},
+		{Path: "b.go", Letter: "M"},
+		{Path: "c.go", Letter: "M"},
+	})
+	next, _ := m.startAllChanges()
+	m = next.(model)
+
+	for i, path := range []string{"a.go", "b.go"} {
+		next, _ = m.update(allChunkMsg{
+			entries: m.allEntries,
+			files:   []*diff.File{refreshChunkDiff(path)},
+			from:    i,
+			gen:     m.allGen,
+		})
+		m = next.(model)
+	}
+	partialRows := m.view.Rows()
+	m.view.SetScroll(partialRows)
+	if !wrap {
+		if offset := m.view.YOffset(); offset >= partialRows-m.height {
+			t.Fatalf("partial content synchronized eagerly to offset %d for %d rows", offset, partialRows)
+		}
+	}
+
+	terminal := allChunkMsg{
+		entries: m.allEntries,
+		files:   []*diff.File{refreshChunkDiff("c.go")},
+		from:    2,
+		gen:     m.allGen,
+		done:    true,
+	}
+	if terminalError {
+		terminal.files = nil
+		terminal.err = errors.New("read stopped")
+	}
+	next, _ = m.update(terminal)
+	m = next.(model)
+	if m.allLoading {
+		t.Fatal("the terminal chunk left the document loading")
+	}
+	if terminalError && m.message != "read stopped" {
+		t.Fatalf("failure message = %q", m.message)
+	}
+	rows := m.view.Rows()
+	m.view.SetScroll(rows)
+	if offset := m.view.YOffset(); offset < rows-m.height {
+		t.Fatalf("terminal content reached offset %d for %d rows, want at least %d", offset, rows, rows-m.height)
+	}
+}
+
+func refreshChunkDiff(path string) *diff.File {
+	var before, after strings.Builder
+	for i := range 200 {
+		fmt.Fprintf(&before, "old %d\n", i)
+		fmt.Fprintf(&after, "new %d\n", i)
+	}
+	return diff.Generate(path, diff.Modified, before.String(), after.String(), diff.GenerateOptions{Context: 3})
 }

@@ -120,7 +120,7 @@ func TestRowOfChangeKeepsWorkingWhenWrapped(t *testing.T) {
 	f := changedFile(20_000, 10)
 	m := newVirtualView(f, 120, 24)
 	m.SetWrap(true)
-	if !m.vp.SoftWrap {
+	if !m.Wraps() {
 		t.Fatal("the fixture is not wrapped")
 	}
 
