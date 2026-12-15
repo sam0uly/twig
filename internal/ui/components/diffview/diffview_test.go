@@ -11,9 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/notes"
-	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/ui/styles"
 )
 

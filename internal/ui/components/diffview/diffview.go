@@ -3028,15 +3028,6 @@ func newSynMeta() *synMeta {
 	}
 }
 
-func (m *Model) ensureSyntaxState() {
-	if m.syn == nil {
-		m.syn = make(map[rowSource]*crayondiff.Index)
-	}
-	if m.synMeta == nil {
-		m.synMeta = newSynMeta()
-	}
-}
-
 func (m *Model) clearSyntax() {
 	if m.synMeta != nil {
 		m.synMeta.mu.Lock()
@@ -3824,19 +3815,6 @@ func (m Model) indexFor(src rowSource) *crayondiff.Index {
 	idx := buildIndex(src)
 	m.synPut(src, idx)
 	return idx
-}
-
-// synBytes is how much the token indexes hold together.
-func (m Model) synBytes() int {
-	if m.synMeta != nil {
-		m.synMeta.mu.Lock()
-		defer m.synMeta.mu.Unlock()
-	}
-	n := 0
-	for _, idx := range m.syn {
-		n += idx.Bytes()
-	}
-	return n
 }
 
 // synCount is how many files hold an index, nil entries included: they cost a
