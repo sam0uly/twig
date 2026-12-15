@@ -50,6 +50,7 @@ go build -trimpath -ldflags "-s -w" -o twig .
 
 ```sh
 twig              # unstaged changes
+twig --all        # every change in one scroll
 twig --staged     # staged changes
 twig HEAD~2       # what a commit changed
 twig main..HEAD   # what a range changed
@@ -67,7 +68,8 @@ twig main..HEAD -- README.md    # one file out of a range
 ### Without a terminal
 
 When standard output is not a terminal, twig prints instead of opening the
-viewer, so it composes with the rest of the shell:
+viewer, so it composes with the rest of the shell. Viewer-only flags such as
+`--all` do not alter `--patch` or redirected output:
 
 ```sh
 twig --patch > change.diff          # save the diff, or let redirection pick it
@@ -104,6 +106,7 @@ one column per parent has no plain patch form.
 | Flag | What it does |
 | --- | --- |
 | `-C`, `--chdir` | run in another repository, repeatable |
+| `-a`, `--all` | start with all changes in one document; same view as the `a` key |
 | `-s`, `--staged` | show the index instead of the working tree |
 | `-U`, `--unified` | context lines around hunks |
 | `-w`, `--ignore-whitespace` | ignore whitespace changes |

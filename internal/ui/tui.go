@@ -49,9 +49,12 @@ const (
 type Options struct {
 	Config config.Config
 	// ConfigPath is the config file twig read and writes toggles back to.
-	ConfigPath    string
-	Source        git.Source
-	ShowLogPicker bool
+	ConfigPath string
+	Source     git.Source
+	// ShowAllChanges opens a live worktree or index in the all-changes document.
+	// Commit, range, and standard-input diffs already open as one document.
+	ShowAllChanges bool
+	ShowLogPicker  bool
 	// Document is a diff read from outside the repository, which is what the
 	// pager hands over: there is no worktree behind it, so nothing refreshes,
 	// nothing is staged, and no ref can be reloaded.
@@ -269,6 +272,7 @@ type model struct {
 
 func newModel(opts Options, branch, project string) model {
 	st := styles.New()
+	startAll := opts.ShowAllChanges && !opts.Source.Pinned() && opts.Document == nil
 
 	m := model{
 		cache:      newDiffCache(cacheBytes),
@@ -284,6 +288,7 @@ func newModel(opts Options, branch, project string) model {
 		cfgStamp:   fileStamp(opts.ConfigPath),
 		src:        opts.Source,
 		pinned:     opts.Source.Pinned() || opts.Document != nil,
+		allChanges: startAll,
 		branch:     branch,
 		project:    project,
 		styles:     st,
