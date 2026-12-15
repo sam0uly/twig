@@ -63,10 +63,13 @@ type generationState struct {
 }
 
 func backgroundGeneration() *generationState {
-	return &generationState{ctx: context.Background()}
+	return nil
 }
 
 func (g *generationState) cancel() {
+	if g == nil || g.ctx == nil {
+		return
+	}
 	if err := g.ctx.Err(); err != nil {
 		panic(generationCanceled{err: err})
 	}
@@ -97,7 +100,10 @@ func generateContext(ctx context.Context, path string, kind ChangeKind, oldText,
 		NewPath: path,
 		Kind:    kind,
 	}
-	g := &generationState{ctx: ctx, hook: hook}
+	var g *generationState
+	if hook != nil || (ctx != nil && ctx.Done() != nil) {
+		g = &generationState{ctx: ctx, hook: hook}
+	}
 
 	// A diff engine bug must never take the viewer down: degrade to a notice.
 	defer func() {

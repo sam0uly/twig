@@ -44,7 +44,9 @@ func indexTextGeneration(g *generationState, s string) text {
 	// after a newline that is not the content's final terminator.
 	offs := make([]int32, 1, 1+newlines)
 	for i := 0; i < len(s)-1; i++ {
-		g.checkpoint()
+		if i&4095 == 0 {
+			g.checkpoint()
+		}
 		if s[i] == '\n' {
 			offs = append(offs, int32(i+1))
 		}
