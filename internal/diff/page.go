@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"context"
 	"sort"
 	"strings"
 )
@@ -111,6 +112,10 @@ func (p *plan) entry(row int) int {
 // partner may sit outside the page; the cut points are the caller's block
 // boundaries, so a row always looks the same whichever page it lands on.
 func (p *plan) lines(from, to int) []Line {
+	return p.linesGeneration(backgroundGeneration(), from, to)
+}
+
+func (p *plan) linesGeneration(g *generationState, from, to int) []Line {
 	from, to = max(0, from), min(to, p.rows())
 	if from >= to {
 		return nil
@@ -118,6 +123,7 @@ func (p *plan) lines(from, to int) []Line {
 
 	out := make([]Line, 0, to-from)
 	for i := from; i < to; {
+		g.checkpoint()
 		ei := p.entry(i)
 		o := p.ops[ei]
 		start := int(p.prefix[ei])
@@ -131,6 +137,7 @@ func (p *plan) lines(from, to int) []Line {
 		case opEqual:
 			n := min(int(o.oldLen)-off, left)
 			for j := range n {
+				g.checkpoint()
 				oldLine := int(o.oldStart) + off + j
 				out = append(out, Line{
 					Kind: Context,
@@ -144,6 +151,7 @@ func (p *plan) lines(from, to int) []Line {
 		case opDelete:
 			n := min(int(o.oldLen)-off, left)
 			for j := range n {
+				g.checkpoint()
 				oldLine := int(o.oldStart) + off + j
 				out = append(out, Line{
 					Kind: Deletion,
@@ -156,6 +164,7 @@ func (p *plan) lines(from, to int) []Line {
 		case opInsert:
 			n := min(int(o.newLen)-off, left)
 			for j := range n {
+				g.checkpoint()
 				newLine := int(o.newStart) + off + j
 				out = append(out, Line{
 					Kind: Addition,
@@ -175,10 +184,12 @@ func (p *plan) lines(from, to int) []Line {
 			}
 			nd := min(int(o.oldLen)-delOff, body)
 			for j := range nd {
+				g.checkpoint()
 				oldLine := int(o.oldStart) + delOff + j
 				out = append(out, Line{Kind: Deletion, Text: "-" + p.old.line(oldLine), Old: oldLine + 1})
 			}
 			for j := range body - nd {
+				g.checkpoint()
 				newLine := int(o.newStart) + addOff + j
 				out = append(out, Line{Kind: Addition, Text: "+" + p.new.line(newLine), New: newLine + 1})
 			}
@@ -186,11 +197,13 @@ func (p *plan) lines(from, to int) []Line {
 		}
 	}
 
+	g.checkpoint()
 	// Word highlighting is decided per hunk, not per run: an edit script can
 	// interleave deletions and additions, and the hunk is what the reader sees.
 	annotateLines(out,
 		from > 0 && p.changeAt(from-1),
 		to < p.rows() && p.changeAt(to))
+	g.checkpoint()
 	return out
 }
 
@@ -395,6 +408,10 @@ func (p *plan) empty() bool { return len(p.ops) == 0 }
 // end column of the match inside that row's rendered text, sign column included.
 type MatchRow struct{ Row, Start, End int }
 
+// matchCancelEvery is the most source lines a scan may walk between context
+// checks. A cancelled search has to stop inside a long run, not after it.
+const matchCancelEvery = 256
+
 // matches finds term in rendered rows [from, to) by searching the source content
 // the rows are rebuilt from, instead of formatting every line and searching
 // that: contiguous runs are scanned byte by byte and an offset is mapped back to
@@ -402,9 +419,13 @@ type MatchRow struct{ Row, Start, End int }
 //
 // It reports false for the terms a source scan cannot express: anything that is
 // not plain ASCII, and anything that could match the diff sign column. The
-// caller then scans rendered lines instead.
-func (p *plan) matches(term string, from, to int) ([]MatchRow, bool) {
-	if !searchableTerm(term) {
+// caller then scans rendered lines instead. A cancelled ctx also reports false
+// and drops whatever was found, so a partial list is never installed.
+func (p *plan) matches(ctx context.Context, term string, from, to int) ([]MatchRow, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil || !searchableTerm(term) {
 		return nil, false
 	}
 	if p.old.lines != nil || p.new.lines != nil {
@@ -416,9 +437,9 @@ func (p *plan) matches(term string, from, to int) ([]MatchRow, bool) {
 	from, to = max(0, from), min(to, p.rows())
 	var out []MatchRow
 
-	// scan searches lines [lineFrom, lineTo) of one side in one byte pass; the
+	// scanRange searches lines [lineFrom, lineTo) of one side in one byte pass; the
 	// row of the first of them is rowBase.
-	scan := func(t text, lineFrom, lineTo, rowBase int) {
+	scanRange := func(t text, lineFrom, lineTo, rowBase int) {
 		if lineFrom >= lineTo || lineFrom < 0 || lineTo > t.n() {
 			return
 		}
@@ -441,7 +462,24 @@ func (p *plan) matches(term string, from, to int) ([]MatchRow, bool) {
 		}
 	}
 
+	// scan walks that range in slices so a cancelled search stops inside a run
+	// of millions of lines. Coordinates match one uninterrupted pass.
+	scan := func(t text, lineFrom, lineTo, rowBase int) bool {
+		for line := lineFrom; line < lineTo; {
+			if ctx.Err() != nil {
+				return false
+			}
+			end := min(line+matchCancelEvery, lineTo)
+			scanRange(t, line, end, rowBase+(line-lineFrom))
+			line = end
+		}
+		return ctx.Err() == nil
+	}
+
 	for i := from; i < to; {
+		if ctx.Err() != nil {
+			return nil, false
+		}
 		ei := p.entry(i)
 		o := p.ops[ei]
 		base := int(p.prefix[ei])
@@ -456,17 +494,23 @@ func (p *plan) matches(term string, from, to int) ([]MatchRow, bool) {
 
 		case opEqual:
 			n := min(int(o.oldLen)-off, left)
-			scan(p.old, int(o.oldStart)+off, int(o.oldStart)+off+n, base)
+			if !scan(p.old, int(o.oldStart)+off, int(o.oldStart)+off+n, base) {
+				return nil, false
+			}
 			i += n
 
 		case opDelete:
 			n := min(int(o.oldLen)-off, left)
-			scan(p.old, int(o.oldStart)+off, int(o.oldStart)+off+n, base)
+			if !scan(p.old, int(o.oldStart)+off, int(o.oldStart)+off+n, base) {
+				return nil, false
+			}
 			i += n
 
 		case opInsert:
 			n := min(int(o.newLen)-off, left)
-			scan(p.new, int(o.newStart)+off, int(o.newStart)+off+n, base)
+			if !scan(p.new, int(o.newStart)+off, int(o.newStart)+off+n, base) {
+				return nil, false
+			}
 			i += n
 
 		case opReplace:
@@ -476,10 +520,15 @@ func (p *plan) matches(term string, from, to int) ([]MatchRow, bool) {
 				delOff, addOff = int(o.oldLen), off-int(o.oldLen)
 			}
 			nd := min(int(o.oldLen)-delOff, body)
-			scan(p.old, int(o.oldStart)+delOff, int(o.oldStart)+delOff+nd, base)
-			scan(p.new, int(o.newStart)+addOff, int(o.newStart)+addOff+body-nd, base+int(o.oldLen))
+			if !scan(p.old, int(o.oldStart)+delOff, int(o.oldStart)+delOff+nd, base) ||
+				!scan(p.new, int(o.newStart)+addOff, int(o.newStart)+addOff+body-nd, base+int(o.oldLen)) {
+				return nil, false
+			}
 			i += body
 		}
+	}
+	if ctx.Err() != nil {
+		return nil, false
 	}
 	return out, true
 }

@@ -3,6 +3,7 @@
 package diff
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
@@ -315,10 +316,21 @@ func (f *File) LinesRange(from, to int) []Line {
 // bool is false when this diff cannot answer that way (it is resident, or the
 // term needs the rendered text), leaving the caller to scan lines itself.
 func (f *File) MatchRows(term string, from, to int) ([]MatchRow, bool) {
+	return f.MatchRowsContext(context.Background(), term, from, to)
+}
+
+// MatchRowsContext is MatchRows that abandons the scan when ctx is done. A
+// cancelled scan returns no rows and false, the same bool a diff uses when it
+// cannot answer from its sources. Callers tell those apart with ctx.Err and
+// must not install a partial list.
+func (f *File) MatchRowsContext(ctx context.Context, term string, from, to int) ([]MatchRow, bool) {
 	if f.page == nil {
 		return nil, false
 	}
-	return f.page.matches(term, from, to)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return f.page.matches(ctx, term, from, to)
 }
 
 // ScanLines calls fn for each rendered line in [from, to) with its kind and

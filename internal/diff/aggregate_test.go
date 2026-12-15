@@ -98,7 +98,7 @@ func TestAggregateSegmentSignCols(t *testing.T) {
 	}
 	for segment, want := range []int{1, 2, 1} {
 		if got := doc.SegmentSignCols(segment); got != want {
-			t.Errorf("segment %d sign columns = %d, want %d", segment, want, want)
+			t.Errorf("segment %d sign columns = %d, want %d", segment, got, want)
 		}
 	}
 	if got := doc.SignCols(); got != 1 {
