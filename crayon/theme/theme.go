@@ -39,13 +39,21 @@ type Theme struct {
 	styles     [crayon.ClassCount]Style
 }
 
-// New constructs an immutable [Theme] from spec.
+// New constructs an immutable [Theme] from spec. Zero styles for extended
+// classes inherit their [crayon.Class.Fallback] style so 15-class palettes
+// remain valid.
 func New(spec Spec) *Theme {
+	styles := spec.Styles
+	for cls := crayon.Directive; cls < crayon.ClassCount; cls++ {
+		if styles[cls].IsZero() {
+			styles[cls] = styles[cls.Fallback()]
+		}
+	}
 	return &Theme{
 		name:       spec.Name,
 		background: spec.Background,
 		foreground: spec.Foreground,
-		styles:     spec.Styles,
+		styles:     styles,
 	}
 }
 

@@ -65,13 +65,59 @@ func tclBlockBrace(src string, i int) bool {
 	return isTclBlockCmd(src[s:cmdEnd])
 }
 
-func isTclBlockCmd(word string) bool {
-	switch word {
-	case "if", "elseif", "else", "while", "for", "foreach", "switch", "proc",
-		"namespace", "catch", "return", "expr", "uplevel", "upvar", "eval", "lmap":
-		return true
+const (
+	tclBlockCmds     = " if elseif else while for foreach switch proc namespace catch return expr uplevel upvar eval lmap "
+	latexDefinerCmds = " newcommand renewcommand providecommand newenvironment renewenvironment " +
+		"NewDocumentCommand RenewDocumentCommand NewDocumentEnvironment DeclareDocumentCommand NewCommand " +
+		"def gdef edef xdef newtheorem DeclareMathOperator newif "
+	latexCmdsBlob = " " +
+		"DeclareDocumentCommand DeclareMathOperator Delta Gamma Im Lambda Leftarrow " +
+		"Leftrightarrow NewCommand NewDocumentCommand NewDocumentEnvironment Omega Phi Pi " +
+		"Psi Re RenewDocumentCommand RequirePackage Rightarrow Sigma Theta Upsilon " +
+		"Vert Xi aleph alpha angle approx ast backmatter backslash beta " +
+		"bigcap bigcup bullet cdots cdot chi circ cong coprod cos " +
+		"ddots def delta det div documentclass documentstyle edef ell " +
+		"else emptyset epsilon equiv eta exists exp fi forall " +
+		"frontmatter gamma gcd gdef geq ge gg global hbar " +
+		"ifcase iiint iint implies inf infty input int in iota " +
+		"kappa lambda langle lceil ldots leftarrow leftrightarrow leq le " +
+		"let lfloor lim ll ln log long mainmatter mapsto " +
+		"max mid min mp mu nabla newcommand newenvironment newif " +
+		"newtheorem nexists ni nmid notin nu neq ne odot " +
+		"oint omega omicron ominus oplus or oslash otimes outer " +
+		"parallel partial perp phi pi pm prec prime prod " +
+		"propto providecommand psi qquad quad rangle rceil renewcommand " +
+		"renewenvironment rfloor rho rightarrow rbrace lbrace simeq sin sigma " +
+		"star subset subseteq succ sum sup supset supseteq tan " +
+		"tau theta times to usepackage upsilon varepsilon varkappa varphi " +
+		"varpi varrho varsigma vartheta vdots vert varnothing xdef xi zeta "
+)
+
+// wordInList reports whether word appears as a space-delimited entry in list
+// (which must begin and end with ' '). Zero-allocation and out-of-line to keep
+// word-set checks tiny in compiled code.
+//
+//go:noinline
+func wordInList(list, word string) bool {
+	if len(word) == 0 || strings.IndexByte(word, ' ') >= 0 {
+		return false
+	}
+	for off := 1; off < len(list); {
+		k := strings.Index(list[off:], word)
+		if k < 0 {
+			return false
+		}
+		pos := off + k
+		if list[pos-1] == ' ' && list[pos+len(word)] == ' ' {
+			return true
+		}
+		off = pos + 1
 	}
 	return false
+}
+
+func isTclBlockCmd(word string) bool {
+	return wordInList(tclBlockCmds, word)
 }
 
 // latexDefinerRole reports whether prefix ends at the name slot immediately
@@ -98,68 +144,23 @@ func latexDefinerRole(prefix string) bool {
 	for k > 0 && isASCIILetter(prefix[k-1]) {
 		k--
 	}
-	if k == 0 || prefix[k-1] != '\\' {
-		return false
-	}
-	switch prefix[k:end] {
-	case "newcommand", "renewcommand", "providecommand",
-		"newenvironment", "renewenvironment",
-		"NewDocumentCommand", "RenewDocumentCommand",
-		"NewDocumentEnvironment", "DeclareDocumentCommand", "NewCommand",
-		"def", "gdef", "edef", "xdef",
-		"newtheorem", "DeclareMathOperator", "newif":
-		return true
-	}
-	return false
+	return k > 0 && prefix[k-1] == '\\' && wordInList(latexDefinerCmds, prefix[k:end])
 }
 
-// latexKeywordCmd reports whether name (without its leading '\') is a LaTeX
-// preamble, macro-definer, conditional, or math-symbol control sequence.
 func latexKeywordCmd(name string) bool {
-	switch name {
-	case "documentclass", "documentstyle", "usepackage", "RequirePackage", "input",
-		"frontmatter", "mainmatter", "backmatter",
-		"else", "or", "fi", "ifcase",
-		"def", "gdef", "edef", "xdef", "let", "global", "long", "outer",
-		"newcommand", "renewcommand", "providecommand", "newenvironment", "renewenvironment",
-		"NewDocumentCommand", "RenewDocumentCommand", "NewDocumentEnvironment",
-		"DeclareDocumentCommand", "NewCommand", "newtheorem", "DeclareMathOperator", "newif":
-		return true
-	}
 	if len(name) >= 2 && name[0] == 'i' && name[1] == 'f' {
 		return true
 	}
-	switch name {
-	case "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta",
-		"theta", "vartheta", "iota", "kappa", "varkappa", "lambda", "mu", "nu", "xi",
-		"omicron", "pi", "varpi", "rho", "varrho", "sigma", "varsigma", "tau",
-		"upsilon", "phi", "varphi", "chi", "psi", "omega",
-		"Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi",
-		"Psi", "Omega",
-		"cdot", "cdots", "ldots", "vdots", "ddots", "times", "div", "pm", "mp", "ast",
-		"star", "circ", "bullet", "oplus", "ominus", "otimes", "oslash", "odot",
-		"bigcirc", "leq", "le", "geq", "ge", "neq", "ne", "equiv", "approx", "simeq",
-		"cong", "propto", "ll", "gg", "prec", "succ", "subset", "supset", "subseteq",
-		"supseteq", "in", "ni", "notin", "forall", "exists", "nexists", "emptyset",
-		"varnothing", "sum", "prod", "coprod", "int", "iint", "iiint", "oint",
-		"bigcup", "bigcap", "rightarrow", "leftarrow", "Rightarrow", "Leftarrow",
-		"leftrightarrow", "Leftrightarrow", "to", "mapsto", "implies", "infty",
-		"partial", "nabla", "hbar", "ell", "Re", "Im", "aleph", "prime", "angle",
-		"perp", "parallel", "mid", "nmid", "langle", "rangle", "lfloor", "rfloor",
-		"lceil", "rceil", "lbrace", "rbrace", "vert", "Vert", "backslash",
-		"sin", "cos", "tan", "log", "ln", "exp", "lim", "max", "min", "sup", "inf",
-		"det", "gcd", "quad", "qquad":
-		return true
-	}
-	return false
+	return wordInList(latexCmdsBlob, name)
 }
 
-// ctxClass resolves a contextual keyword candidate against p.ctxTab using the
-// surrounding token positions.
+// ctxClass resolves a contextual keyword candidate against p.l.contextual using
+// the surrounding token positions.
 func ctxClass(p *prepared, src string, start, end, first int) (Class, bool) {
 	word := src[start:end]
-	for k := range p.ctxTab {
-		r := &p.ctxTab[k]
+	rules := p.l.ctxRules()
+	for k := range rules {
+		r := &rules[k]
 		if r.word != word {
 			continue
 		}
@@ -282,6 +283,8 @@ func javaTypeChain(src string, start int) bool {
 }
 
 // hasWordAt reports whether word appears at src[i:] on an identifier boundary.
+//
+//go:noinline
 func hasWordAt(src string, i int, word string) bool {
 	n := len(src)
 	if i+len(word) > n || src[i:i+len(word)] != word {
@@ -326,36 +329,36 @@ func jsFuncDecl(src string, end int) bool {
 		}
 		return hasWordAt(src, k, "function")
 	}
+	k := -1
 	if src[j] == '(' {
 		depth := 0
-		for k := j; k < n; k++ {
-			switch src[k] {
+		for p := j; p < n; p++ {
+			switch src[p] {
 			case '(':
 				depth++
 			case ')':
 				depth--
 				if depth == 0 {
-					k++
-					for k < n && isSpaceByte(src[k]) {
-						k++
-					}
-					return k+1 < n && src[k] == '=' && src[k+1] == '>'
+					k = p + 1
+					goto checkArrow
 				}
 			}
 		}
 		return false
-	}
-	if isIdentStart(src[j]) {
-		k := j
+	} else if isIdentStart(src[j]) {
+		k = j
 		for k < n && isIdentCont(src[k]) {
 			k++
 		}
-		for k < n && isSpaceByte(src[k]) {
-			k++
-		}
-		return k+1 < n && src[k] == '=' && src[k+1] == '>'
 	}
-	return false
+	if k < 0 {
+		return false
+	}
+checkArrow:
+	for k < n && isSpaceByte(src[k]) {
+		k++
+	}
+	return k+1 < n && src[k] == '=' && src[k+1] == '>'
 }
 
 // keyFollowsMakeTarget reports whether a Makefile identifier ending at from sits
@@ -489,7 +492,7 @@ func appendDocLine(dst []Span, src string, from, to int, class, tag Class, maxEm
 			return appendDocTags(dst, src, from, to, Doc, tag, maxEmit)
 		}
 	}
-	return append(dst, Span{int32(from), int32(to), class})
+	return pushSpan(dst, from, to, class)
 }
 
 // appendDocTags splits src[from:to) into docClass spans and @tag tokens.
@@ -516,17 +519,10 @@ func appendDocTags(dst []Span, src string, from, to int, docClass, tagClass Clas
 			scan = at + 1
 			continue
 		}
-		if emitFrom < at && emitFrom <= maxEmit {
-			dst = append(dst, Span{int32(emitFrom), int32(at), docClass})
-		}
-		if at <= maxEmit {
-			dst = append(dst, Span{int32(at), int32(j), tagClass})
-		}
+		dst = emitCold(dst, emitFrom, at, docClass, maxEmit)
+		dst = emitCold(dst, at, j, tagClass, maxEmit)
 		emitFrom = j
 		scan = j
 	}
-	if emitFrom < to && emitFrom <= maxEmit {
-		dst = append(dst, Span{int32(emitFrom), int32(to), docClass})
-	}
-	return dst
+	return emitCold(dst, emitFrom, to, docClass, maxEmit)
 }

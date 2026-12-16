@@ -21,7 +21,7 @@ func TestHundredLanguageRegistry(t *testing.T) {
 		if l == nil || l.name == "" {
 			t.Fatalf("invalid language entry: %#v", l)
 		}
-		for _, ext := range l.exts {
+		for _, ext := range l.Extensions() {
 			lo := strings.ToLower(ext)
 			if !strings.HasPrefix(lo, ".") || len(lo) < 2 {
 				t.Errorf("%s: malformed extension %q", l.name, ext)
@@ -31,7 +31,7 @@ func TestHundredLanguageRegistry(t *testing.T) {
 			}
 			seenExt[lo] = l.name
 		}
-		for _, file := range l.files {
+		for _, file := range l.Filenames() {
 			lo := strings.ToLower(file)
 			if prev, dup := seenFile[lo]; dup {
 				t.Errorf("filename collision %q between %s and %s", lo, prev, l.name)
@@ -49,15 +49,15 @@ func TestHundredLanguageRegistry(t *testing.T) {
 			cls   Class
 			words string
 		}{
-			{Keyword, l.keywords},
-			{Type, l.types},
-			{Constant, l.consts},
-			{Boolean, l.bools},
+			{Keyword, l.wordSection(0)},
+			{Type, l.wordSection(1)},
+			{Constant, l.wordSection(2)},
+			{Boolean, l.wordSection(3)},
 		}
 		for _, list := range lists {
 			for _, w := range strings.Fields(list.words) {
 				key := w
-				if l.noCase {
+				if l.hasFlag(lfNoCase) {
 					key = strings.ToLower(w)
 				}
 				if prev, dup := seenWords[key]; dup {
@@ -67,7 +67,7 @@ func TestHundredLanguageRegistry(t *testing.T) {
 
 				// Verify the language's own scanner actually emits the expected
 				// class for this word (catches missing hyphen or litWordSuffix).
-				if l.markup || l.literals&litDiff != 0 || l == dockerfileLang {
+				if l.hasFlag(lfMarkup) || l.literals&litDiff != 0 || l == dockerfileLang {
 					continue
 				}
 				// PowerShell $true/$false/$null start with '$'; check directly.

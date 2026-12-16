@@ -6,15 +6,16 @@ package slab
 const (
 	// TokenOffsetBits is the bit width of a packed token's start byte offset.
 	TokenOffsetBits = 14
-	// TokenLenBits is the bit width of a packed token's byte length.
-	TokenLenBits = 14
+	// TokenLenBits is the bit width of a packed token's encoded byte length.
+	TokenLenBits = 13
 	// TokenClassBits is the bit width of a packed token's class tag.
-	TokenClassBits = 4
+	TokenClassBits = 5
 
 	// TokenMax is the maximum start offset representable in a packed token.
 	TokenMax = 1<<TokenOffsetBits - 1
-	// TokenMaxLen is the maximum length representable in a packed token.
-	TokenMaxLen = 1<<TokenLenBits - 1
+	// TokenMaxLen is the maximum length representable in a packed token
+	// (stored bias-1 in TokenLenBits).
+	TokenMaxLen = 1 << TokenLenBits
 	// TokenClassMask masks the low class bits of a packed token.
 	TokenClassMask = 1<<TokenClassBits - 1
 

@@ -177,9 +177,7 @@ func (h *heredocSet) line(dst []Span, lang *Language, src string, st scanState, 
 	}
 	s := &h.slots[h.q[0]]
 	if end, ok := s.closeEnd(src); ok {
-		if end > 0 && 0 <= maxEmit {
-			dst = append(dst, Span{0, int32(end), String})
-		}
+		dst = emitCold(dst, 0, end, String, maxEmit)
 		h.close(int(h.q[0]))
 		nextSt := st &^ stateHeredoc
 		if h.n > 0 {
@@ -209,7 +207,7 @@ func (h *heredocSet) line(dst []Span, lang *Language, src string, st scanState, 
 				return dst, st
 			}
 		}
-		dst = append(dst, Span{0, int32(len(src)), String})
+		dst = pushSpan(dst, 0, len(src), String)
 	}
 	return dst, st
 }
@@ -252,40 +250,8 @@ func (h *heredocSlot) closeEnd(src string) (int, bool) {
 		}
 	}
 	w := h.word[:int(h.n)]
-	if h.flags&heredocFlagWord != 0 {
-		// php closes on the word followed by a non-word byte and a valid PHP
-		// terminator continuation (EOL, ';', ',', ')', ']', '.', '?>', or a
-		// comment), so "EOT;" / "EOT . '!';" close while a body line like
-		// "    SQL query failed" stays inside the heredoc.
-		if end-off < len(w) {
-			return 0, false
-		}
-		for i := range w {
-			if src[off+i] != w[i] {
-				return 0, false
-			}
-		}
-		wordEnd := off + len(w)
-		if wordEnd == end {
-			return wordEnd, true
-		}
-		if isWordByte(src[wordEnd]) {
-			return 0, false
-		}
-		k := wordEnd
-		for k < end && (src[k] == ' ' || src[k] == '\t') {
-			k++
-		}
-		if k == end {
-			return wordEnd, true
-		}
-		switch src[k] {
-		case ';', ',', ')', ']', '}', '.', '?', '/', '#', '=', '!', ':', '&', '|', '+', '-', '<', '>':
-			return wordEnd, true
-		}
-		return 0, false
-	}
-	if end-off != len(w) {
+	isWord := h.flags&heredocFlagWord != 0
+	if (!isWord && end-off != len(w)) || (isWord && end-off < len(w)) {
 		return 0, false
 	}
 	for i := range w {
@@ -293,7 +259,32 @@ func (h *heredocSlot) closeEnd(src string) (int, bool) {
 			return 0, false
 		}
 	}
-	return n, true
+	if !isWord {
+		return n, true
+	}
+	// php closes on the word followed by a non-word byte and a valid PHP
+	// terminator continuation (EOL, ';', ',', ')', ']', '.', '?>', or a
+	// comment), so "EOT;" / "EOT . '!';" close while a body line like
+	// "    SQL query failed" stays inside the heredoc.
+	wordEnd := off + len(w)
+	if wordEnd == end {
+		return wordEnd, true
+	}
+	if isWordByte(src[wordEnd]) {
+		return 0, false
+	}
+	k := wordEnd
+	for k < end && (src[k] == ' ' || src[k] == '\t') {
+		k++
+	}
+	if k == end {
+		return wordEnd, true
+	}
+	switch src[k] {
+	case ';', ',', ')', ']', '}', '.', '?', '/', '#', '=', '!', ':', '&', '|', '+', '-', '<', '>':
+		return wordEnd, true
+	}
+	return 0, false
 }
 
 // isWordByte reports whether c is a word character as a heredoc sees it: an
@@ -350,27 +341,14 @@ func parseHeredoc(kind heredocKind, src string, i int) (word string, flags uint8
 		return "", 0, 0, 0, 0, false
 	}
 	j := i + op
-	switch kind {
-	case hdShell:
-		if j < n && src[j] == '-' {
-			flags |= heredocFlagIndent | heredocFlagTab
-			j++
-		}
-	case hdRuby:
-		if j < n && (src[j] == '-' || src[j] == '~') {
+	if j < n {
+		c := src[j]
+		if (c == '-' && (kind == hdShell || kind == hdRuby || kind == hdHCL)) ||
+			(c == '~' && (kind == hdRuby || kind == hdPerl)) {
 			flags |= heredocFlagIndent
-			j++
-		}
-	case hdPerl:
-		if j < n && src[j] == '~' {
-			flags |= heredocFlagIndent
-			j++
-		}
-	case hdHCL:
-		// HCL strips the common indentation itself, so <<- allows any
-		// whitespace before the terminator, not only tabs as shell does.
-		if j < n && src[j] == '-' {
-			flags |= heredocFlagIndent
+			if kind == hdShell {
+				flags |= heredocFlagTab
+			}
 			j++
 		}
 	}
@@ -477,6 +455,9 @@ func parseHeredoc(kind heredocKind, src string, i int) (word string, flags uint8
 	return word, flags, opEnd, strStart, strEnd, true
 }
 
+const rubyHeredocSenders = " puts print p warn raise return yield eval exec system send " +
+	"and or not if unless while until when else elsif then do case begin rescue ensure "
+
 // rubyAppendReceiver reports whether src[:i] ends with whitespace after an
 // ordinary identifier receiver (e.g. "bar <<string"), excluding statement
 // keywords and common print/eval methods that take a heredoc argument.
@@ -504,13 +485,7 @@ func rubyAppendReceiver(src string, i int) bool {
 	for k > 0 && isWordByte(src[k-1]) {
 		k--
 	}
-	switch src[k:end] {
-	case "puts", "print", "p", "warn", "raise", "return", "yield", "eval", "exec", "system", "send",
-		"and", "or", "not", "if", "unless", "while", "until", "when", "else", "elsif", "then", "do",
-		"case", "begin", "rescue", "ensure":
-		return false
-	}
-	return true
+	return !wordInList(rubyHeredocSenders, src[k:end])
 }
 
 // inArithParens reports whether the end of prefix sits inside an unclosed
@@ -532,6 +507,8 @@ func inArithParens(prefix string) bool {
 
 // isShoutedWord reports whether word is at least two bytes long, contains an
 // ASCII uppercase letter, and contains no lowercase letters.
+//
+//go:noinline
 func isShoutedWord(word string) bool {
 	if len(word) < 2 {
 		return false

@@ -16,9 +16,11 @@ func TestUnpackToken(t *testing.T) {
 	cases := []Span{
 		{0, 1, Keyword},
 		{3, 9, String},
-		{0, 16383, Comment},
+		{0, 8192, Comment},
 		{16382, 16383, Punct},
 		{10000, 16383, Escape},
+		{0, 8192, Directive},
+		{5, 10, Builtin},
 	}
 	for _, s := range cases {
 		w, ok := s.Pack()
@@ -30,7 +32,7 @@ func TestUnpackToken(t *testing.T) {
 			t.Fatalf("unpacked %v, want %v", Span{start, end, class}, s)
 		}
 	}
-	if _, ok := (Span{0, 16384, String}).Pack(); ok {
+	if _, ok := (Span{0, 8193, String}).Pack(); ok {
 		t.Fatal("a span past the length limit packed")
 	}
 	if _, ok := (Span{16384, 16385, String}).Pack(); ok {

@@ -146,9 +146,10 @@ func TestCursorEmitAndSkipParity(t *testing.T) {
 
 func TestMatchUncommentedManyHiddenOpeners(t *testing.T) {
 	var scriptEmbed *embedRule
-	for i := range htmlLang.embed {
-		if htmlLang.embed[i].Open == "<script" {
-			scriptEmbed = &htmlLang.embed[i]
+	embeds := htmlLang.embeds()
+	for i := range embeds {
+		if embeds[i].Open == "<script" {
+			scriptEmbed = &embeds[i]
 			break
 		}
 	}

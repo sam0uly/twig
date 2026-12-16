@@ -49,6 +49,93 @@ func appendString(dst []Span, l *Language, src string, from, bodyStart, bodyEnd,
 
 // appendStringState is appendString with optional detection of an unclosed
 // multiline interpolation opener at end of line (when allowOpenInterp is true).
+const (
+	irCheckFmt   uint8 = 1 << 0
+	irAllowOpen  uint8 = 1 << 1
+	irVarLead    uint8 = 1 << 2
+	irShellBrace uint8 = 1 << 3
+	irParen      uint8 = 1 << 4
+)
+
+type strCtx struct {
+	l       *Language
+	p       *prepared
+	src     string
+	bodyEnd int
+	to      int
+	depth   int
+	seg     int
+}
+
+//go:noinline
+func (c *strCtx) emitTok(dst []Span, j, end int, cls Class) ([]Span, int) {
+	if c.seg < j {
+		dst = pushSpan(dst, c.seg, j, String)
+	}
+	dst = pushSpan(dst, j, end, cls)
+	c.seg = end
+	return dst, end
+}
+
+//go:noinline
+func (c *strCtx) emitInterp(dst []Span, openAt, openLen, braceCount int, flags uint8) ([]Span, int, bool, bool, int) {
+	openCh, closeCh := byte('{'), byte('}')
+	if flags&irParen != 0 {
+		openCh, closeCh = '(', ')'
+	}
+	var lcSlash, lcHash, hasCBlock, rawPython, hashSpace bool
+	if c.p != nil {
+		lcSlash, lcHash, hasCBlock, rawPython, hashSpace = c.p.has(pfLcSlash), c.p.has(pfLcHash), c.p.has(pfHasCBlock), c.p.has(pfRawPython), c.p.has(pfHashSpace)
+	}
+	exprStart := openAt + openLen
+	closeAt := -1
+	if braceCount > 1 {
+		closeAt = scanInterpCloseN(c.src, exprStart, c.bodyEnd, braceCount, lcSlash, hasCBlock)
+	} else {
+		closeAt = scanInterpClose(c.src, exprStart, c.bodyEnd, openCh, closeCh, lcSlash, hasCBlock)
+	}
+	if closeAt >= 0 {
+		if c.seg < openAt {
+			dst = pushSpan(dst, c.seg, openAt, String)
+		}
+		if flags&irShellBrace != 0 {
+			dst = appendShellBrace(dst, c.l, c.src, openAt, closeAt, c.depth)
+			c.seg = closeAt + 1
+			return dst, c.seg, true, false, 0
+		}
+		dst = pushSpan(dst, openAt, exprStart, Punct)
+		if flags&irVarLead != 0 && c.l != nil && c.l.hasFlag(lfVars) && exprStart < closeAt && isIdentStart(c.src[exprStart]) {
+			vEnd := scanIdent(c.src[:closeAt], exprStart, false, 0)
+			dst = pushSpan(dst, exprStart, vEnd, Constant)
+			if vEnd < closeAt {
+				dst = appendChildDepth(dst, c.l, c.src, vEnd, closeAt, c.depth+1)
+			}
+		} else {
+			exprEnd := closeAt
+			if flags&irCheckFmt != 0 {
+				exprEnd = splitFormatSpec(c.src, exprStart, closeAt, rawPython)
+			}
+			dst = appendChildDepth(dst, c.l, c.src, exprStart, exprEnd, c.depth+1)
+			if exprEnd < closeAt {
+				dst = pushSpan(dst, exprEnd, closeAt, Escape)
+			}
+		}
+		dst = pushSpan(dst, closeAt, closeAt+braceCount, Punct)
+		c.seg = closeAt + braceCount
+		return dst, c.seg, true, false, 0
+	}
+	if flags&irAllowOpen != 0 && c.depth == 0 {
+		if c.seg < openAt {
+			dst = pushSpan(dst, c.seg, openAt, String)
+		}
+		dst = pushSpan(dst, openAt, exprStart, Punct)
+		dst = appendChildDepth(dst, c.l, c.src, exprStart, c.to, c.depth+1)
+		_, _, d := scanMultilineInterpClose(c.src, exprStart, 1, openCh, closeCh, braceCount, lcSlash, lcHash, hasCBlock, hashSpace)
+		return dst, c.to, true, true, d
+	}
+	return dst, openAt, false, false, 0
+}
+
 func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bodyEnd, to int, rule *stringRule, interp interpKind, noEscapes bool, braceCount, depth int, allowOpenInterp bool) ([]Span, bool, int) {
 	if from >= to {
 		return dst, false, 0
@@ -56,13 +143,14 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 	if braceCount < 1 {
 		braceCount = 1
 	}
-	var lcSlash, lcHash, hasCBlock, rawPython, isMarkup, hashSpace bool
+	var p *prepared
+	var rawPython, isMarkup bool
 	var lits literalFlags
 	if l != nil {
-		p := l.prepared()
-		lcSlash, lcHash, hasCBlock, rawPython, hashSpace = p.lcSlash, p.lcHash, p.hasCBlock, p.rawPython, p.hashSpace
+		p = l.prepared()
+		rawPython = p.has(pfRawPython)
 		lits = l.literals
-		isMarkup = l.markup
+		isMarkup = l.hasFlag(lfMarkup)
 	}
 	bodyStart = min(max(bodyStart, from), to)
 	bodyEnd = min(max(bodyEnd, bodyStart), to)
@@ -73,10 +161,10 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 			esc = 0
 		}
 		if esc == 0 && !hasPrintf {
-			return append(dst, Span{int32(from), int32(to), String}), false, 0
+			return pushSpan(dst, from, to, String), false, 0
 		}
-		seg := from
 		if !hasPrintf {
+			seg := from
 			for j := bodyStart; j < bodyEnd; {
 				k := strings.IndexByte(src[j:bodyEnd], esc)
 				if k < 0 {
@@ -88,119 +176,66 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 				}
 				n := escapeLen(src, j, bodyEnd, esc)
 				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
+					dst = pushSpan(dst, seg, j, String)
 				}
-				dst = append(dst, Span{int32(j), int32(j + n), Escape})
+				dst = pushSpan(dst, j, j+n, Escape)
 				j += n
 				seg = j
 			}
 			if seg < to {
-				dst = append(dst, Span{int32(seg), int32(to), String})
+				dst = pushSpan(dst, seg, to, String)
 			}
 			return dst, false, 0
 		}
-		for j := bodyStart; j < bodyEnd; {
-			c := src[j]
-			if esc != 0 && c == esc && j+1 < bodyEnd {
-				n := escapeLen(src, j, bodyEnd, esc)
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + n), Escape})
-				j += n
-				seg = j
-				continue
-			}
-			if c == '%' {
-				if pl := scanPrintfVerb(src, j, bodyEnd, rawPython); pl > 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + pl), Escape})
-					j += pl
-					seg = j
-					continue
-				}
-			}
-			j++
-		}
-		if seg < to {
-			dst = append(dst, Span{int32(seg), int32(to), String})
-		}
-		return dst, false, 0
 	}
-	seg := from
+	ctx := strCtx{l: l, p: p, src: src, bodyEnd: bodyEnd, to: to, depth: depth, seg: from}
+	var openFlag uint8
+	if allowOpenInterp {
+		openFlag = irAllowOpen
+	}
 	for j := bodyStart; j < bodyEnd; {
 		c := src[j]
+		escN := 0
 		// Nix ''...'' escapes: ''${, ''', and ''\<char> stay escaped literal
 		// bytes, not interpolations or closers.
 		if rule.Pair && c == rule.Quote && j+2 < bodyEnd && src[j+1] == rule.Quote {
-			n := 0
 			switch src[j+2] {
 			case rule.Quote:
-				n = 3
+				escN = 3
 			case '$':
 				if j+3 < bodyEnd && src[j+3] == '{' {
-					n = 4
+					escN = 4
 				}
 			case '\\':
-				n = 3
+				escN = 3
 				if j+3 < bodyEnd {
 					_, w := utf8.DecodeRuneInString(src[j+3 : bodyEnd])
-					n = 3 + w
+					escN = 3 + w
 				}
 			}
-			if n > 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
+		} else if rule.DoubleEscape && c == rule.Quote && j+1 < bodyEnd && src[j+1] == rule.Quote {
+			// Doubled-quote escapes ('' in SQL, Fortran, YAML/PowerShell single quotes).
+			escN = 2
+		}
+		if escN == 0 {
+			// Swift \(expr) interpolation precedes backslash escape handling.
+			if interp == interpBackslash && depth < 2 && c == '\\' && j+1 < bodyEnd && src[j+1] == '(' {
+				var matched, opened bool
+				var openDepth int
+				dst, j, matched, opened, openDepth = ctx.emitInterp(dst, j, 2, 1, openFlag|irParen)
+				if opened {
+					return dst, true, openDepth
 				}
-				dst = append(dst, Span{int32(j), int32(j + n), Escape})
-				j += n
-				seg = j
-				continue
+				if matched {
+					continue
+				}
+			}
+			if !noEscapes && rule.Escape != 0 && c == rule.Escape && j+1 < bodyEnd {
+				escN = escapeLen(src, j, bodyEnd, rule.Escape)
 			}
 		}
-		// Doubled-quote escapes ('' in SQL, Fortran, YAML/PowerShell single quotes).
-		if rule.DoubleEscape && c == rule.Quote && j+1 < bodyEnd && src[j+1] == rule.Quote {
-			if seg < j {
-				dst = append(dst, Span{int32(seg), int32(j), String})
-			}
-			dst = append(dst, Span{int32(j), int32(j + 2), Escape})
-			j += 2
-			seg = j
-			continue
-		}
-		// Swift \(expr) interpolation precedes backslash escape handling.
-		if interp == interpBackslash && depth < 2 && c == '\\' && j+1 < bodyEnd && src[j+1] == '(' {
-			if close := scanInterpClose(src, j+2, bodyEnd, '(', ')', lcSlash, hasCBlock); close >= 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-				dst = appendChildDepth(dst, l, src, j+2, close, depth+1)
-				dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-				j = close + 1
-				seg = j
-				continue
-			}
-			if allowOpenInterp && depth == 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-				dst = appendChildDepth(dst, l, src, j+2, to, depth+1)
-				_, _, d := scanMultilineInterpClose(src, j+2, 1, '(', ')', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-				return dst, true, d
-			}
-		}
-		if !noEscapes && rule.Escape != 0 && c == rule.Escape && j+1 < bodyEnd {
-			n := escapeLen(src, j, bodyEnd, rule.Escape)
-			if seg < j {
-				dst = append(dst, Span{int32(seg), int32(j), String})
-			}
-			dst = append(dst, Span{int32(j), int32(j + n), Escape})
-			j += n
-			seg = j
+		if escN > 0 {
+			dst, j = ctx.emitTok(dst, j, j+escN, Escape)
 			continue
 		}
 		// Unquoted heredoc bodies suppress ordinary \n escapes but still honor
@@ -211,6 +246,11 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 			j += 2
 			continue
 		}
+		iLen := 0
+		iOpen, iBC := j, 1
+		var iFlags uint8
+		failStep := 1
+		escCls := Escape
 		switch interp {
 		case interpBrace:
 			if c == '{' || c == '}' {
@@ -220,275 +260,92 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 				}
 				if braceCount == 1 {
 					if run >= 2 {
-						if seg < j {
-							dst = append(dst, Span{int32(seg), int32(j), String})
-						}
-						dst = append(dst, Span{int32(j), int32(j + 2), Escape})
-						j += 2
-						seg = j
-						continue
-					}
-					if c == '{' && depth < 2 {
-						if close := scanInterpClose(src, j+1, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-							if seg < j {
-								dst = append(dst, Span{int32(seg), int32(j), String})
-							}
-							dst = append(dst, Span{int32(j), int32(j + 1), Punct})
-							exprEnd := splitFormatSpec(src, j+1, close, rawPython)
-							dst = appendChildDepth(dst, l, src, j+1, exprEnd, depth+1)
-							if exprEnd < close {
-								dst = append(dst, Span{int32(exprEnd), int32(close), Escape})
-							}
-							dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-							j = close + 1
-							seg = j
-							continue
-						}
-						if allowOpenInterp && depth == 0 {
-							if seg < j {
-								dst = append(dst, Span{int32(seg), int32(j), String})
-							}
-							dst = append(dst, Span{int32(j), int32(j + 1), Punct})
-							dst = appendChildDepth(dst, l, src, j+1, to, depth+1)
-							_, _, d := scanMultilineInterpClose(src, j+1, 1, '{', '}', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-							return dst, true, d
-						}
+						escN = 2
+					} else if c == '{' && depth < 2 {
+						iLen, iFlags = 1, irCheckFmt|openFlag
 					}
 				} else {
 					// C# multi-dollar raw string ($$"""..."""): fewer than
 					// braceCount braces stay literal; braceCount opens an expr.
-					if run < braceCount {
+					if run >= braceCount && c == '{' && depth < 2 {
+						iOpen = j + run - braceCount
+						iLen, iBC, iFlags, failStep = braceCount, braceCount, irCheckFmt|openFlag, run
+					} else {
 						j += run
 						continue
 					}
-					if c == '{' && depth < 2 {
-						// Extra leading braces before the final braceCount stay literal.
-						openAt := j + run - braceCount
-						if close := scanInterpCloseN(src, j+run, bodyEnd, braceCount, lcSlash, hasCBlock); close >= 0 {
-							if seg < openAt {
-								dst = append(dst, Span{int32(seg), int32(openAt), String})
-							}
-							dst = append(dst, Span{int32(openAt), int32(j + run), Punct})
-							exprEnd := splitFormatSpec(src, j+run, close, rawPython)
-							dst = appendChildDepth(dst, l, src, j+run, exprEnd, depth+1)
-							if exprEnd < close {
-								dst = append(dst, Span{int32(exprEnd), int32(close), Escape})
-							}
-							dst = append(dst, Span{int32(close), int32(close + braceCount), Punct})
-							j = close + braceCount
-							seg = j
-							continue
-						}
-						if allowOpenInterp && depth == 0 {
-							if seg < openAt {
-								dst = append(dst, Span{int32(seg), int32(openAt), String})
-							}
-							dst = append(dst, Span{int32(openAt), int32(j + run), Punct})
-							dst = appendChildDepth(dst, l, src, j+run, to, depth+1)
-							_, _, d := scanMultilineInterpClose(src, j+run, 1, '{', '}', braceCount, lcSlash, lcHash, hasCBlock, hashSpace)
-							return dst, true, d
-						}
-					}
-					j += run
-					continue
 				}
 			}
 		case interpBraceLuau:
 			if c == '{' && depth < 2 {
-				if close := scanInterpClose(src, j+1, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 1), Punct})
-					dst = appendChildDepth(dst, l, src, j+1, close, depth+1)
-					dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-					j = close + 1
-					seg = j
-					continue
-				}
-				if allowOpenInterp && depth == 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 1), Punct})
-					dst = appendChildDepth(dst, l, src, j+1, to, depth+1)
-					_, _, d := scanMultilineInterpClose(src, j+1, 1, '{', '}', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-					return dst, true, d
-				}
+				iLen, iFlags = 1, openFlag
 			}
 		case interpDollarBrace:
 			// HCL escapes literal ${ as $${ (both inside double-quoted strings and heredocs).
 			if lits&litHCL != 0 && c == '$' && j+2 < bodyEnd && src[j+1] == '$' && src[j+2] == '{' {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + 3), Escape})
-				j += 3
-				seg = j
-				continue
-			}
-			if depth < 2 && c == '$' && j+1 < bodyEnd && src[j+1] == '{' {
-				if close := scanInterpClose(src, j+2, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-					dst = appendChildDepth(dst, l, src, j+2, close, depth+1)
-					dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-					j = close + 1
-					seg = j
-					continue
-				}
-				if allowOpenInterp && depth == 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-					dst = appendChildDepth(dst, l, src, j+2, to, depth+1)
-					_, _, d := scanMultilineInterpClose(src, j+2, 1, '{', '}', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-					return dst, true, d
-				}
+				escN = 3
+			} else if depth < 2 && c == '$' && j+1 < bodyEnd && src[j+1] == '{' {
+				iLen, iFlags = 2, openFlag
 			}
 		case interpHashBrace:
 			if depth < 2 && c == '#' && j+1 < bodyEnd && src[j+1] == '{' {
-				if close := scanInterpClose(src, j+2, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-					dst = appendChildDepth(dst, l, src, j+2, close, depth+1)
-					dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-					j = close + 1
-					seg = j
-					continue
-				}
-				if allowOpenInterp && depth == 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-					dst = appendChildDepth(dst, l, src, j+2, to, depth+1)
-					_, _, d := scanMultilineInterpClose(src, j+2, 1, '{', '}', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-					return dst, true, d
-				}
+				iLen, iFlags = 2, openFlag
 			}
 		case interpDollarVar, interpShell:
 			// PHP curly syntax: "{$obj->prop}" / "{$arr['k']}".
 			if lits&litPHP != 0 && depth < 2 && c == '{' && j+1 < bodyEnd && src[j+1] == '$' {
-				if close := scanInterpClose(src, j+1, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(j + 1), Punct})
-					dst = appendChildDepth(dst, l, src, j+1, close, depth+1)
-					dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-					j = close + 1
-					seg = j
-					continue
-				}
-			}
-			if c == '$' && j+1 < bodyEnd {
+				iLen = 1
+			} else if c == '$' && j+1 < bodyEnd {
 				if depth < 2 && src[j+1] == '{' {
-					if close := scanInterpClose(src, j+2, bodyEnd, '{', '}', lcSlash, hasCBlock); close >= 0 {
-						if seg < j {
-							dst = append(dst, Span{int32(seg), int32(j), String})
-						}
-						if interp == interpShell {
-							dst = appendShellBrace(dst, l, src, j, close, depth)
-						} else {
-							dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-							if l != nil && l.vars && j+2 < close && isIdentStart(src[j+2]) {
-								vEnd := scanIdent(src[:close], j+2, false, 0)
-								dst = append(dst, Span{int32(j + 2), int32(vEnd), Constant})
-								if vEnd < close {
-									dst = appendChildDepth(dst, l, src, vEnd, close, depth+1)
-								}
-							} else {
-								dst = appendChildDepth(dst, l, src, j+2, close, depth+1)
-							}
-							dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-						}
-						j = close + 1
-						seg = j
-						continue
+					iLen, iFlags = 2, openFlag|irVarLead
+					if interp == interpShell {
+						iFlags = openFlag | irShellBrace
 					}
-					if allowOpenInterp && depth == 0 {
-						if seg < j {
-							dst = append(dst, Span{int32(seg), int32(j), String})
-						}
-						dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-						dst = appendChildDepth(dst, l, src, j+2, to, depth+1)
-						_, _, d := scanMultilineInterpClose(src, j+2, 1, '{', '}', 1, lcSlash, lcHash, hasCBlock, hashSpace)
-						return dst, true, d
+				} else if depth < 2 && interp == interpShell && src[j+1] == '(' {
+					iLen, iFlags = 2, irParen
+				} else {
+					var varEnd int
+					if l != nil && l.hasFlag(lfVars) {
+						varEnd = scanVar(src[:bodyEnd], j, l.hasFlag(lfHyphen))
+					} else if isIdentStart(src[j+1]) {
+						varEnd = scanIdent(src[:bodyEnd], j+1, false, 0)
 					}
-				}
-				if depth < 2 && interp == interpShell && src[j+1] == '(' {
-					if close := scanInterpClose(src, j+2, bodyEnd, '(', ')', false, false); close >= 0 {
-						if seg < j {
-							dst = append(dst, Span{int32(seg), int32(j), String})
-						}
-						dst = append(dst, Span{int32(j), int32(j + 2), Punct})
-						dst = appendChildDepth(dst, l, src, j+2, close, depth+1)
-						dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-						j = close + 1
-						seg = j
-						continue
+					if varEnd > j {
+						escN, escCls = varEnd-j, Constant
 					}
-				}
-				var varEnd int
-				if l != nil && l.vars {
-					varEnd = scanVar(src[:bodyEnd], j, l.hyphen)
-				} else if isIdentStart(src[j+1]) {
-					varEnd = scanIdent(src[:bodyEnd], j+1, false, 0)
-				}
-				if varEnd > j {
-					if seg < j {
-						dst = append(dst, Span{int32(seg), int32(j), String})
-					}
-					dst = append(dst, Span{int32(j), int32(varEnd), Constant})
-					j = varEnd
-					seg = j
-					continue
 				}
 			}
 		}
-		if !noEscapes && lits&litPrintf != 0 && c == '%' {
-			if pl := scanPrintfVerb(src, j, bodyEnd, rawPython); pl > 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + pl), Escape})
-				j += pl
-				seg = j
+		if iLen > 0 {
+			var matched, opened bool
+			var openDepth int
+			dst, j, matched, opened, openDepth = ctx.emitInterp(dst, iOpen, iLen, iBC, iFlags)
+			if opened {
+				return dst, true, openDepth
+			}
+			if matched {
 				continue
+			}
+			j += failStep
+			continue
+		}
+		if escN == 0 {
+			if !noEscapes && lits&litPrintf != 0 && c == '%' {
+				escN = scanPrintfVerb(src, j, bodyEnd, rawPython)
+			} else if !noEscapes && lits&litBraceFmt != 0 && (c == '{' || c == '}') {
+				escN = scanRustFmtBrace(src, j, bodyEnd)
+			} else if isMarkup && c == '&' {
+				escN = htmlEntityLen(src, j, bodyEnd)
 			}
 		}
-		if !noEscapes && lits&litBraceFmt != 0 && (c == '{' || c == '}') {
-			if fl := scanRustFmtBrace(src, j, bodyEnd); fl > 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + fl), Escape})
-				j += fl
-				seg = j
-				continue
-			}
-		}
-		if isMarkup && c == '&' {
-			if el := htmlEntityLen(src, j, bodyEnd); el > 0 {
-				if seg < j {
-					dst = append(dst, Span{int32(seg), int32(j), String})
-				}
-				dst = append(dst, Span{int32(j), int32(j + el), Escape})
-				j += el
-				seg = j
-				continue
-			}
+		if escN > 0 {
+			dst, j = ctx.emitTok(dst, j, j+escN, escCls)
+			continue
 		}
 		j++
 	}
-	if seg < to {
-		dst = append(dst, Span{int32(seg), int32(to), String})
+	if ctx.seg < to {
+		dst = pushSpan(dst, ctx.seg, to, String)
 	}
 	return dst, false, 0
 }
@@ -497,36 +354,38 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 // with its closing '}' at close, treating '#' and '%' operators inside the
 // expansion as Operator rather than a line comment.
 func appendShellBrace(dst []Span, l *Language, src string, start, close, depth int) []Span {
-	dst = append(dst, Span{int32(start), int32(start + 2), Punct})
+	dst = pushSpan(dst, start, start+2, Punct)
 	k := start + 2
 	// Prefix length (${#arr[@]}) or indirect (${!ref}) operator.
 	if k < close && (src[k] == '#' || src[k] == '!') {
-		dst = append(dst, Span{int32(k), int32(k + 1), Operator})
+		dst = pushSpan(dst, k, k+1, Operator)
 		k++
 	}
 	// Variable name or special parameter.
 	if k < close {
+		vEnd := k
 		if isIdentStart(src[k]) {
-			vEnd := scanIdent(src[:close], k, false, 0)
-			dst = append(dst, Span{int32(k), int32(vEnd), Constant})
-			k = vEnd
+			vEnd = scanIdent(src[:close], k, false, 0)
 		} else if isDigit(src[k]) || src[k] == '@' || src[k] == '*' || src[k] == '?' || src[k] == '#' || src[k] == '$' || src[k] == '!' {
-			dst = append(dst, Span{int32(k), int32(k + 1), Constant})
-			k++
+			vEnd = k + 1
+		}
+		if vEnd > k {
+			dst = pushSpan(dst, k, vEnd, Constant)
+			k = vEnd
 		}
 	}
 	// Optional array subscript: [idx], [@], [*].
 	if k < close && src[k] == '[' {
 		if subClose := scanInterpClose(src, k+1, close, '[', ']', false, false); subClose >= 0 {
-			dst = append(dst, Span{int32(k), int32(k + 1), Punct})
+			dst = pushSpan(dst, k, k+1, Punct)
 			if k+1 < subClose {
 				if subClose == k+2 && (src[k+1] == '@' || src[k+1] == '*') {
-					dst = append(dst, Span{int32(k + 1), int32(subClose), Constant})
+					dst = pushSpan(dst, k+1, subClose, Constant)
 				} else {
 					dst = appendChildDepth(dst, l, src, k+1, subClose, depth+1)
 				}
 			}
-			dst = append(dst, Span{int32(subClose), int32(subClose + 1), Punct})
+			dst = pushSpan(dst, subClose, subClose+1, Punct)
 			k = subClose + 1
 		}
 	}
@@ -548,7 +407,7 @@ func appendShellBrace(dst []Span, l *Language, src string, start, close, depth i
 			k++
 		}
 		if k > opStart {
-			dst = append(dst, Span{int32(opStart), int32(k), Operator})
+			dst = pushSpan(dst, opStart, k, Operator)
 		}
 	}
 	// Scan remainder without letting '#' open a shell comment.
@@ -565,11 +424,10 @@ func appendShellBrace(dst []Span, l *Language, src string, start, close, depth i
 		for hEnd < close && src[hEnd] == '#' {
 			hEnd++
 		}
-		dst = append(dst, Span{int32(k + hash), int32(hEnd), Operator})
+		dst = pushSpan(dst, k+hash, hEnd, Operator)
 		k = hEnd
 	}
-	dst = append(dst, Span{int32(close), int32(close + 1), Punct})
-	return dst
+	return pushSpan(dst, close, close+1, Punct)
 }
 
 // htmlEntityLen reports the byte length of an HTML/XML character reference
@@ -584,19 +442,14 @@ func htmlEntityLen(src string, j, limit int) int {
 		if k >= limit {
 			return 0
 		}
-		if src[k] == 'x' || src[k] == 'X' {
+		hex := src[k] == 'x' || src[k] == 'X'
+		maxDigits := 7
+		if hex {
 			k++
-			start := k
-			for k < limit && k-start < 6 && isHex(src[k]) {
-				k++
-			}
-			if k > start && k < limit && src[k] == ';' {
-				return k + 1 - j
-			}
-			return 0
+			maxDigits = 6
 		}
 		start := k
-		for k < limit && k-start < 7 && isDigit(src[k]) {
+		for k < limit && k-start < maxDigits && ((hex && isHex(src[k])) || (!hex && isDigit(src[k]))) {
 			k++
 		}
 		if k > start && k < limit && src[k] == ';' {
@@ -787,62 +640,45 @@ func escapeLen(src string, j, limit int, esc byte) int {
 		return 1
 	}
 	c := src[j+1]
-	if esc == '`' {
-		if c == 'u' && j+2 < limit && src[j+2] == '{' {
-			k := j + 3
-			for k < limit && k < j+9 && isHex(src[k]) {
-				k++
-			}
-			if k > j+3 && k < limit && src[k] == '}' {
-				return k + 1 - j
-			}
+	hexMax := 0
+	if c == 'u' && j+2 < limit && src[j+2] == '{' {
+		maxDigits := 8
+		if esc == '`' {
+			maxDigits = 6
 		}
-		if _, w := utf8.DecodeRuneInString(src[j+1 : limit]); w > 1 {
-			return 1 + w
+		k := j + 3
+		for k < limit && k < j+3+maxDigits && isHex(src[k]) {
+			k++
 		}
-		return 2
+		if k > j+3 && k < limit && src[k] == '}' {
+			return k + 1 - j
+		}
 	}
-	switch c {
-	case 'x', 'X':
-		k := j + 2
-		for k < limit && k < j+4 && isHex(src[k]) {
-			k++
-		}
-		if k > j+2 {
-			return k - j
-		}
-	case 'u':
-		if j+2 < limit && src[j+2] == '{' {
-			k := j + 3
-			for k < limit && k < j+11 && isHex(src[k]) {
-				k++
-			}
-			if k > j+3 && k < limit && src[k] == '}' {
-				return k + 1 - j
+	if esc != '`' {
+		switch c {
+		case 'x', 'X':
+			hexMax = 2
+		case 'u':
+			hexMax = 4
+		case 'U':
+			hexMax = 8
+		default:
+			if c >= '0' && c <= '7' {
+				k := j + 2
+				for k < limit && k < j+4 && src[k] >= '0' && src[k] <= '7' {
+					k++
+				}
+				return k - j
 			}
 		}
-		k := j + 2
-		for k < limit && k < j+6 && isHex(src[k]) {
-			k++
-		}
-		if k > j+2 {
-			return k - j
-		}
-	case 'U':
-		k := j + 2
-		for k < limit && k < j+10 && isHex(src[k]) {
-			k++
-		}
-		if k > j+2 {
-			return k - j
-		}
-	default:
-		if c >= '0' && c <= '7' {
+		if hexMax > 0 {
 			k := j + 2
-			for k < limit && k < j+4 && src[k] >= '0' && src[k] <= '7' {
+			for k < limit && k < j+2+hexMax && isHex(src[k]) {
 				k++
 			}
-			return k - j
+			if k > j+2 {
+				return k - j
+			}
 		}
 	}
 	if _, w := utf8.DecodeRuneInString(src[j+1 : limit]); w > 1 {
@@ -892,113 +728,64 @@ func findQuoteClose(src string, from, limit int, q, esc byte) int {
 	return -1
 }
 
-// scanInterpClose finds the matching closeCh for an interpolation opened with
-// openCh before from, staying inside [from, limit) and skipping balanced inner
-// quotes (plus inline comments when lcSlash or hasCBlock is set) so an embedded
-// "}" or ")" inside a nested string or comment does not close early, while a
-// lone apostrophe (such as Shell "${VAR:-don't}") never swallows "}".
-func scanInterpClose(src string, from, limit int, openCh, closeCh byte, lcSlash, hasCBlock bool) int {
-	depth := 1
-	for k := from; k < limit; k++ {
-		c := src[k]
-		if c == '"' || c == '\'' || c == '`' {
-			if end := findQuoteClose(src, k+1, limit, c, '\\'); end >= 0 {
-				k = end
-				continue
-			}
-		}
-		if lcSlash && c == '/' && k+1 < limit && src[k+1] == '/' {
-			return -1
-		}
-		if hasCBlock && c == '/' && k+1 < limit && src[k+1] == '*' {
-			if end := strings.Index(src[k+2:limit], "*/"); end >= 0 {
-				k = k + 2 + end + 1
-				continue
-			}
-			return -1
-		}
-		switch c {
-		case openCh:
-			depth++
-		case closeCh:
-			depth--
-			if depth == 0 {
-				return k
-			}
-		}
+const (
+	sicLcSlash uint8 = 1 << iota
+	sicLcHash
+	sicHasCBlock
+	sicHashSpace
+	sicCapDepth
+)
+
+func sicFlags(lcSlash, lcHash, hasCBlock, hashSpace, capDepth bool) uint8 {
+	var f uint8
+	if lcSlash {
+		f |= sicLcSlash
 	}
-	return -1
+	if lcHash {
+		f |= sicLcHash
+	}
+	if hasCBlock {
+		f |= sicHasCBlock
+	}
+	if hashSpace {
+		f |= sicHashSpace
+	}
+	if capDepth {
+		f |= sicCapDepth
+	}
+	return f
 }
 
-// scanInterpCloseN finds the matching run of n '}' braces for C# multi-dollar
-// raw string interpolations (e.g. $$"""{{expr}}"""), or -1 if unclosed.
-func scanInterpCloseN(src string, from, limit, n int, lcSlash, hasCBlock bool) int {
-	depth := 1
-	for k := from; k < limit; k++ {
-		c := src[k]
-		if c == '"' || c == '\'' {
-			if end := findQuoteClose(src, k+1, limit, c, '\\'); end >= 0 {
-				k = end
-				continue
-			}
-		}
-		if lcSlash && c == '/' && k+1 < limit && src[k+1] == '/' {
-			return -1
-		}
-		if hasCBlock && c == '/' && k+1 < limit && src[k+1] == '*' {
-			if end := strings.Index(src[k+2:limit], "*/"); end >= 0 {
-				k = k + 2 + end + 1
-				continue
-			}
-			return -1
-		}
-		switch c {
-		case '{':
-			depth++
-		case '}':
-			if depth == 1 {
-				run := 1
-				for k+run < limit && src[k+run] == '}' && run < n {
-					run++
-				}
-				if run == n {
-					return k
-				}
-			} else {
-				depth--
-			}
-		}
-	}
-	return -1
-}
-
-// scanMultilineInterpClose scans src[from:] tracking openCh/closeCh depth for
-// an interpolation that spans multiple lines. It returns (closeAt, closeEnd,
-// newDepth); closeAt is -1 when the interpolation stays open past EOL.
-func scanMultilineInterpClose(src string, from, depth int, openCh, closeCh byte, braceCount int, lcSlash, lcHash, hasCBlock, hashSpace bool) (closeAt, closeEnd, newDepth int) {
+// scanInterpCloseCore finds the matching closeCh (or run of braceCount closeCh
+// bytes when braceCount > 1) inside src[from:limit), skipping balanced inner
+// quotes and inline comments. When sicCapDepth is set, depth saturates at 31
+// for multiline state tracking.
+//
+//go:noinline
+func scanInterpCloseCore(src string, from, limit, depth int, openCh, closeCh byte, braceCount int, flags uint8) (closeAt, closeEnd, newDepth int) {
 	if depth < 1 {
 		depth = 1
 	}
-	if depth >= 31 {
+	capDepth := flags&sicCapDepth != 0
+	if capDepth && depth >= 31 {
 		return -1, -1, 31
 	}
-	n := len(src)
-	for k := from; k < n; k++ {
+	for k := from; k < limit; k++ {
 		c := src[k]
-		if c == '"' || c == '\'' || c == '`' {
-			if end := findQuoteClose(src, k+1, n, c, '\\'); end >= 0 {
+		if c == '"' || c == '\'' || (braceCount == 1 && c == '`') {
+			if end := findQuoteClose(src, k+1, limit, c, '\\'); end >= 0 {
 				k = end
 				continue
 			}
 		}
-		if lcSlash && c == '/' && k+1 < n && src[k+1] == '/' {
+		if flags&sicLcSlash != 0 && c == '/' && k+1 < limit && src[k+1] == '/' {
 			break
 		}
-		if lcHash && c == '#' && (!hashSpace || k == from || isSpaceByte(src[k-1])) {
+		if flags&sicLcHash != 0 && c == '#' && (flags&sicHashSpace == 0 || k == from || isSpaceByte(src[k-1])) {
 			break
 		}
-		if hasCBlock && c == '/' && k+1 < n && src[k+1] == '*' {
-			if end := strings.Index(src[k+2:], "*/"); end >= 0 {
+		if flags&sicHasCBlock != 0 && c == '/' && k+1 < limit && src[k+1] == '*' {
+			if end := strings.Index(src[k+2:limit], "*/"); end >= 0 {
 				k = k + 2 + end + 1
 				continue
 			}
@@ -1006,14 +793,14 @@ func scanMultilineInterpClose(src string, from, depth int, openCh, closeCh byte,
 		}
 		switch c {
 		case openCh:
-			if depth+1 >= 31 {
+			if capDepth && depth+1 >= 31 {
 				return -1, -1, 31
 			}
 			depth++
 		case closeCh:
 			if depth == 1 && braceCount > 1 {
 				run := 1
-				for k+run < n && src[k+run] == closeCh && run < braceCount {
+				for k+run < limit && src[k+run] == closeCh && run < braceCount {
 					run++
 				}
 				if run == braceCount {
@@ -1028,6 +815,28 @@ func scanMultilineInterpClose(src string, from, depth int, openCh, closeCh byte,
 		}
 	}
 	return -1, -1, depth
+}
+
+// scanInterpClose finds the matching closeCh for an interpolation opened with
+// openCh before from, staying inside [from, limit) and skipping balanced inner
+// quotes (plus inline comments when lcSlash or hasCBlock is set).
+func scanInterpClose(src string, from, limit int, openCh, closeCh byte, lcSlash, hasCBlock bool) int {
+	closeAt, _, _ := scanInterpCloseCore(src, from, limit, 1, openCh, closeCh, 1, sicFlags(lcSlash, false, hasCBlock, false, false))
+	return closeAt
+}
+
+// scanInterpCloseN finds the matching run of n '}' braces for C# multi-dollar
+// raw string interpolations (e.g. $$"""{{expr}}"""), or -1 if unclosed.
+func scanInterpCloseN(src string, from, limit, n int, lcSlash, hasCBlock bool) int {
+	closeAt, _, _ := scanInterpCloseCore(src, from, limit, 1, '{', '}', n, sicFlags(lcSlash, false, hasCBlock, false, false))
+	return closeAt
+}
+
+// scanMultilineInterpClose scans src[from:] tracking openCh/closeCh depth for
+// an interpolation that spans multiple lines. It returns (closeAt, closeEnd,
+// newDepth); closeAt is -1 when the interpolation stays open past EOL.
+func scanMultilineInterpClose(src string, from, depth int, openCh, closeCh byte, braceCount int, lcSlash, lcHash, hasCBlock, hashSpace bool) (closeAt, closeEnd, newDepth int) {
+	return scanInterpCloseCore(src, from, len(src), depth, openCh, closeCh, braceCount, sicFlags(lcSlash, lcHash, hasCBlock, hashSpace, true))
 }
 
 // splitFormatSpec splits an f-string / C# interpolation interior [from, to) at
@@ -1125,11 +934,11 @@ func appendChildDepth(dst []Span, inner *Language, src string, from, to, depth i
 		return dst
 	}
 	prev := len(dst)
-	if inner.markup {
+	if inner.hasFlag(lfMarkup) {
 		dst, _ = inner.lineMarkup(dst, src[from:to], 0, slab.TokenMax)
 	} else {
 		initSt := scanState(0)
-		if inner.regex || inner.jsx {
+		if inner.hasFlag(lfRegex) || inner.hasFlag(lfJSX) {
 			initSt = stateExpr
 		}
 		dst, _ = inner.lineJS(dst, src[from:to], 0, initSt, nil, nil, depth, slab.TokenMax)
@@ -1196,6 +1005,11 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 	special := false
 	for j := i; j < n; {
 		c := src[j]
+		var cFrom int
+		cOpen, cClose := byte('{'), byte('}')
+		cSlash, cBlock, cRetMulti := lcSlash, hasCBlock, multi
+		cFailStep := 1
+
 		if rule.Pair {
 			// nix spells both the delimiter and its escapes with '':
 			// ''', ''${, and ''\<char> stay escaped, never closing.
@@ -1226,14 +1040,8 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 				return j + 2, true, special
 			}
 			if interp == interpDollarBrace && c == '$' && j+1 < n && src[j+1] == '{' {
-				special = true
-				if close := scanInterpClose(src, j+2, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
-				if multi {
-					return n, false, true
-				}
+				cFrom = j + 2
+				goto scanClose
 			}
 			j++
 			continue
@@ -1241,13 +1049,8 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 		if rule.Escape != 0 && c == rule.Escape && j+1 < n {
 			special = true
 			if interp == interpBackslash && src[j+1] == '(' {
-				if close := scanInterpClose(src, j+2, n, '(', ')', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
-				if multi {
-					return n, false, true
-				}
+				cFrom, cOpen, cClose, cFailStep = j+2, '(', ')', 2
+				goto scanClose
 			}
 			j += 2
 			continue
@@ -1261,64 +1064,37 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 					continue
 				}
 				if src[j+1] == '{' {
-					special = true
-					if close := scanInterpClose(src, j+2, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-						j = close + 1
-						continue
-					}
-					if multi {
-						return n, false, true
-					}
+					cFrom = j + 2
+					goto scanClose
 				}
 			}
 		case interpDollarVar:
 			if lits&litPHP != 0 && c == '{' && j+1 < n && src[j+1] == '$' {
-				special = true
-				if close := scanInterpClose(src, j+1, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
+				cFrom, cRetMulti = j+1, false
+				goto scanClose
 			}
 			if c == '$' && j+1 < n {
 				special = true
 				if src[j+1] == '{' {
-					if close := scanInterpClose(src, j+2, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-						j = close + 1
-						continue
-					}
-					if multi {
-						return n, false, true
-					}
+					cFrom = j + 2
+					goto scanClose
 				}
 			}
 		case interpShell:
 			if c == '$' && j+1 < n {
 				special = true
 				if src[j+1] == '{' {
-					if close := scanInterpClose(src, j+2, n, '{', '}', false, false); close >= 0 {
-						j = close + 1
-						continue
-					}
-					if multi {
-						return n, false, true
-					}
+					cFrom, cSlash, cBlock = j+2, false, false
+					goto scanClose
 				} else if src[j+1] == '(' {
-					if close := scanInterpClose(src, j+2, n, '(', ')', false, false); close >= 0 {
-						j = close + 1
-						continue
-					}
+					cFrom, cOpen, cClose, cSlash, cBlock, cRetMulti = j+2, '(', ')', false, false, false
+					goto scanClose
 				}
 			}
 		case interpHashBrace:
 			if c == '#' && j+1 < n && src[j+1] == '{' {
-				special = true
-				if close := scanInterpClose(src, j+2, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
-				if multi {
-					return n, false, true
-				}
+				cFrom = j + 2
+				goto scanClose
 			}
 		case interpBrace:
 			if c == '{' {
@@ -1327,13 +1103,8 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 					j += 2
 					continue
 				}
-				if close := scanInterpClose(src, j+1, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
-				if multi {
-					return n, false, true
-				}
+				cFrom = j + 1
+				goto scanClose
 			} else if c == '}' && j+1 < n && src[j+1] == '}' {
 				special = true
 				j += 2
@@ -1341,14 +1112,8 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 			}
 		case interpBraceLuau:
 			if c == '{' {
-				special = true
-				if close := scanInterpClose(src, j+1, n, '{', '}', lcSlash, hasCBlock); close >= 0 {
-					j = close + 1
-					continue
-				}
-				if multi {
-					return n, false, true
-				}
+				cFrom = j + 1
+				goto scanClose
 			}
 		}
 		if lits&litPrintf != 0 && c == '%' {
@@ -1381,8 +1146,43 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 			continue
 		}
 		j++
+		continue
+
+	scanClose:
+		special = true
+		if close := scanInterpClose(src, cFrom, n, cOpen, cClose, cSlash, cBlock); close >= 0 {
+			j = close + 1
+			continue
+		}
+		if cRetMulti {
+			return n, false, true
+		}
+		j += cFailStep
 	}
 	return n, false, special
+}
+
+// csharpRawQuotes parses a C# raw string quote run starting at src[j],
+// returning (bodyStart, quoteCount) or (0, 0) when fewer than 3 quotes start
+// there. An even run of 6+ quotes with nothing trailing (like """""") splits
+// into half opener and half closer.
+//
+//go:noinline
+func csharpRawQuotes(src string, j int) (body, count int) {
+	n := len(src)
+	k := j
+	for k < n && src[k] == '"' {
+		k++
+	}
+	q := k - j
+	if q < 3 {
+		return 0, 0
+	}
+	if q >= 6 && q%2 == 0 && (k == n || strings.IndexByte(";,)} \t", src[k]) >= 0) {
+		half := min(q/2, 15)
+		return j + half, half
+	}
+	return k, min(q, 15)
 }
 
 // rawOpen recognizes a raw string opener at src[i] permitted by rawMask. It
@@ -1391,31 +1191,32 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 func rawOpen(src string, i int, c byte, rawMask uint16) (kind rawKind, count, body int, delim string, ok bool) {
 	n := len(src)
 	switch c {
-	case 'r':
-		if rawMask&(1<<rawRust) != 0 { // Rust r"..." / r#"..."#
-			j, hash := i+1, 0
-			for j < n && src[j] == '#' {
-				j, hash = j+1, min(hash+1, 15)
+	case 'r', 'b', 'c':
+		// Rust r"..." / r#"..."#, br"...", cr"..."
+		if rawMask&(1<<rawRust) != 0 {
+			j := i + 1
+			if c != 'r' {
+				if j >= n || src[j] != 'r' {
+					j = -1
+				} else {
+					j++
+				}
 			}
-			if j < n && src[j] == '"' {
-				return rawRust, hash, j + 1, "", true
+			if j > 0 {
+				hash := 0
+				for j < n && src[j] == '#' {
+					j, hash = j+1, min(hash+1, 15)
+				}
+				if j < n && src[j] == '"' {
+					return rawRust, hash, j + 1, "", true
+				}
 			}
 		}
-		if rawMask&(1<<rawNim) != 0 && i+1 < n && src[i+1] == '"' { // Nim r"..." / r"""..."""
+		if c == 'r' && rawMask&(1<<rawNim) != 0 && i+1 < n && src[i+1] == '"' {
 			if i+3 < n && src[i+2] == '"' && src[i+3] == '"' {
 				return rawNim, 3, i + 4, "", true
 			}
 			return rawNim, 1, i + 2, "", true
-		}
-	case 'b', 'c': // Rust br"..." / br#"..."# and cr"..." / cr#"..."#
-		if rawMask&(1<<rawRust) != 0 && i+1 < n && src[i+1] == 'r' {
-			j, hash := i+2, 0
-			for j < n && src[j] == '#' {
-				j, hash = j+1, min(hash+1, 15)
-			}
-			if j < n && src[j] == '"' {
-				return rawRust, hash, j + 1, "", true
-			}
 		}
 	case '#': // Swift #"..."#, ##"..."## and multiline #"""..."""#
 		if rawMask&(1<<rawSwift) != 0 {
@@ -1431,28 +1232,18 @@ func rawOpen(src string, i int, c byte, rawMask uint16) (kind rawKind, count, bo
 			}
 		}
 	case '@': // C# / F# / Jsonnet @"...", Jsonnet @'...'
-		if rawMask&(1<<rawCSharpVerbatim) != 0 && i+1 < n && src[i+1] == '"' {
-			return rawCSharpVerbatim, 0, i + 2, "", true
-		}
-		if rawMask&(1<<rawSingleVerbatim) != 0 && i+1 < n && src[i+1] == '\'' {
-			return rawSingleVerbatim, 0, i + 2, "", true
+		if i+1 < n {
+			if rawMask&(1<<rawCSharpVerbatim) != 0 && src[i+1] == '"' {
+				return rawCSharpVerbatim, 0, i + 2, "", true
+			}
+			if rawMask&(1<<rawSingleVerbatim) != 0 && src[i+1] == '\'' {
+				return rawSingleVerbatim, 0, i + 2, "", true
+			}
 		}
 	case '"': // C# """...""" with three or more quotes (supports 4+ quote delimiters)
 		if rawMask&(1<<rawCSharpRaw) != 0 {
-			j := i
-			for j < n && src[j] == '"' {
-				j++
-			}
-			q := j - i
-			if q >= 3 {
-				// An even run of 6+ quotes with nothing trailing (like """""")
-				// is an empty raw string: half opener, half closer.
-				if q >= 6 && q%2 == 0 && (j == n || src[j] == ';' || src[j] == ',' ||
-					src[j] == ')' || src[j] == '}' || src[j] == ' ' || src[j] == '\t') {
-					half := min(q/2, 15)
-					return rawCSharpRaw, half, i + half, "", true
-				}
-				return rawCSharpRaw, min(q, 15), j, "", true
+			if b, q := csharpRawQuotes(src, i); q >= 3 {
+				return rawCSharpRaw, q, b, "", true
 			}
 		}
 	case '[': // Lua [==[ ... ]==]
@@ -1461,23 +1252,22 @@ func rawOpen(src string, i int, c byte, rawMask uint16) (kind rawKind, count, bo
 				return rawLua, eq, body, "", true
 			}
 		}
-	case 'R':
-		if rawMask&(1<<rawNim) != 0 && i+1 < n && src[i+1] == '"' { // Nim R"..." / R"""..."""
+	case 'R', 'L', 'u', 'U':
+		// Nim R"..." / R"""..."""
+		if c == 'R' && rawMask&(1<<rawNim) != 0 && i+1 < n && src[i+1] == '"' {
 			if i+3 < n && src[i+2] == '"' && src[i+3] == '"' {
 				return rawNim, 3, i + 4, "", true
 			}
 			return rawNim, 1, i + 2, "", true
 		}
-		if rawMask&(1<<rawCpp) != 0 && i+1 < n && src[i+1] == '"' { // C++ R"delim( ... )delim"
-			if d, j, ok := scanCppDelim(src, i+2); ok {
-				return rawCpp, 0, j + 1, d, true
-			}
-		}
-	case 'L', 'u', 'U': // C++ wide/UTF raw strings: LR"(", uR"(", UR"(", u8R"("
+		// C++ R"delim( ... )delim" and wide/UTF LR"(", uR"(", UR"(", u8R"("
 		if rawMask&(1<<rawCpp) != 0 {
-			rPos := i + 1
-			if c == 'u' && rPos < n && src[rPos] == '8' {
-				rPos++
+			rPos := i
+			if c != 'R' {
+				rPos = i + 1
+				if c == 'u' && rPos < n && src[rPos] == '8' {
+					rPos++
+				}
 			}
 			if rPos+1 < n && src[rPos] == 'R' && src[rPos+1] == '"' {
 				if d, j, ok := scanCppDelim(src, rPos+2); ok {
@@ -1540,56 +1330,43 @@ func scanRaw(src string, i int, kind rawKind, count int, delim string, interpBra
 		return n, false
 	}
 	switch kind {
-	case rawCpp:
-		// The closer is ")" plus the delimiter plus a quote.
-		for j := i; j < n; j++ {
-			if src[j] == ')' && j+len(delim)+1 < n && src[j+1+len(delim)] == '"' &&
-				(len(delim) == 0 || src[j+1:j+1+len(delim)] == delim) {
-				return j + 2 + len(delim), true
-			}
+	case rawCpp, rawSQLDollar:
+		// Closer is openCh + delim + closeCh: ")"+delim+'"' or "$"+delim+"$".
+		openCh, closeCh := byte(')'), byte('"')
+		if kind == rawSQLDollar {
+			openCh, closeCh = '$', '$'
 		}
-		return n, false
-	case rawSQLDollar:
-		// The closer is "$" plus the delimiter plus "$".
 		dLen := len(delim)
 		for j := i; j+dLen+1 < n; j++ {
-			if src[j] == '$' && src[j+1+dLen] == '$' &&
+			if src[j] == openCh && src[j+1+dLen] == closeCh &&
 				(dLen == 0 || src[j+1:j+1+dLen] == delim) {
 				return j + 2 + dLen, true
 			}
 		}
-		return n, false
-	case rawRust, rawSwift:
-		// The closer is a quote followed by exactly count hashes.
-		for j := i; j < n; j++ {
-			if src[j] == '"' {
-				k := j + 1
-				for k < n && k-(j+1) < count && src[k] == '#' {
+	case rawRust, rawSwift, rawSwiftMulti:
+		// Closer is 1 or 3 quotes followed by exactly count hashes.
+		qLen := 1
+		if kind == rawSwiftMulti {
+			qLen = 3
+		}
+		for j := i; j+qLen-1 < n; j++ {
+			if src[j] == '"' && (qLen == 1 || (src[j+1] == '"' && src[j+2] == '"')) {
+				k := j + qLen
+				for k < n && k-(j+qLen) < count && src[k] == '#' {
 					k++
 				}
-				if k-(j+1) == count {
+				if k-(j+qLen) == count {
 					return k, true
 				}
 			}
 		}
-		return n, false
-	case rawSwiftMulti:
-		// The closer is three quotes followed by exactly count hashes.
-		for j := i; j+2 < n; j++ {
-			if src[j] == '"' && src[j+1] == '"' && src[j+2] == '"' {
-				k := j + 3
-				for k < n && k-(j+3) < count && src[k] == '#' {
-					k++
-				}
-				if k-(j+3) == count {
-					return k, true
-				}
-			}
-		}
-		return n, false
-	case rawCSharpVerbatim:
+	case rawCSharpVerbatim, rawSingleVerbatim:
 		// A doubled quote is an escaped quote; a lone quote closes. When
 		// interpolated ($@"..."), step over {expr} so inner quotes stay inside.
+		q := byte('"')
+		if kind == rawSingleVerbatim {
+			q = '\''
+		}
 		for j := i; j < n; j++ {
 			if interpBraces > 0 && src[j] == '{' {
 				if j+1 < n && src[j+1] == '{' {
@@ -1602,27 +1379,14 @@ func scanRaw(src string, i int, kind rawKind, count int, delim string, interpBra
 				}
 				return n, false
 			}
-			if src[j] == '"' {
-				if j+1 < n && src[j+1] == '"' {
+			if src[j] == q {
+				if j+1 < n && src[j+1] == q {
 					j++
 					continue
 				}
 				return j + 1, true
 			}
 		}
-		return n, false
-	case rawSingleVerbatim:
-		// Jsonnet @'...' single-quoted verbatim string ('' escapes ').
-		for j := i; j < n; j++ {
-			if src[j] == '\'' {
-				if j+1 < n && src[j+1] == '\'' {
-					j++
-					continue
-				}
-				return j + 1, true
-			}
-		}
-		return n, false
 	case rawCSharpRaw:
 		// The closer is at least count quotes. When interpolated ($""" / $$"""),
 		// step over runs of interpBraces braces so inner quotes stay inside.
@@ -1665,7 +1429,6 @@ func scanRaw(src string, i int, kind rawKind, count int, delim string, interpBra
 			}
 			j = k
 		}
-		return n, false
 	case rawLua:
 		// The closer is "]" plus exactly count "=" plus "]".
 		for j := i; j < n; j++ {
@@ -1680,7 +1443,6 @@ func scanRaw(src string, i int, kind rawKind, count int, delim string, interpBra
 				return k + 1, true
 			}
 		}
-		return n, false
 	}
 	return n, false
 }
@@ -1692,6 +1454,8 @@ func scanRaw(src string, i int, kind rawKind, count int, delim string, interpBra
 // raw delimiters can be interned per builder. Overflow appends an empty 32nd
 // sentinel so len(*dels) > 31 reliably marks the cursor degraded and resDelim
 // returns missingRawDelimiter to prevent premature closes.
+//
+//go:noinline
 func addDelim(dels *[]string, d string) int {
 	if dels == nil {
 		return 0
@@ -1756,17 +1520,8 @@ func interpOpen(src string, i int) (body int, verbatim bool, rawQuotes, dollars 
 		return 0, false, 0, 0, false
 	}
 	if !verbatim && j+2 < n && src[j+1] == '"' && src[j+2] == '"' {
-		k := j
-		for k < n && src[k] == '"' {
-			k++
-		}
-		q := k - j
-		if q >= 6 && q%2 == 0 && (k == n || src[k] == ';' || src[k] == ',' ||
-			src[k] == ')' || src[k] == '}' || src[k] == ' ' || src[k] == '\t') {
-			half := min(q/2, 15)
-			return j + half, false, half, dollars, true
-		}
-		return k, false, min(q, 15), dollars, true
+		b, q := csharpRawQuotes(src, j)
+		return b, false, q, dollars, true
 	}
 	if j > i+1 && !verbatim {
 		// Multiple '$' without """ is not an ordinary C# interpolated string.

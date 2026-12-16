@@ -1,8 +1,8 @@
 package crayon
 
 import (
+	"strings"
 	"sync"
-	"sync/atomic"
 
 	"samouly.fun/twig/crayon/internal/slab"
 )
@@ -43,47 +43,83 @@ const (
 	Operator
 	// Punct is a bracket, delimiter, or separator.
 	Punct
+	// Directive is a preprocessor or compiler directive (#include, //go:build).
+	Directive
+	// Attribute is an annotation, attribute, or decorator (@decorator, #[derive]).
+	Attribute
+	// Builtin is a built-in variable or function name (self, this, len, print).
+	Builtin
+	// Heading is a markup section or document heading.
+	Heading
+	// Macro is a macro invocation or definition (println!, #define macro).
+	Macro
+	// Label is a loop label, lifetime ('a), or jump target.
+	Label
+	// Regex is a regular expression literal (/pattern/flags).
+	Regex
+	// Property is an object member or field name.
+	Property
 	// ClassCount is the number of defined Class values, useful for sizing
 	// palette lookup tables.
 	ClassCount
 )
 
+// Fallback returns the base [Class] (in Plain..Punct) that c degrades to for
+// minimal palettes that only define the original 15 classes.
+func (c Class) Fallback() Class {
+	switch c {
+	case Directive:
+		return Keyword
+	case Attribute, Label:
+		return Tag
+	case Builtin, Macro:
+		return Function
+	case Heading:
+		return Keyword
+	case Regex:
+		return String
+	case Property:
+		return Key
+	default:
+		if c >= ClassCount {
+			return Plain
+		}
+		return c
+	}
+}
+
+var classNames = [ClassCount]string{
+	Plain:     "Plain",
+	Keyword:   "Keyword",
+	Type:      "Type",
+	Function:  "Function",
+	String:    "String",
+	Escape:    "Escape",
+	Number:    "Number",
+	Constant:  "Constant",
+	Boolean:   "Boolean",
+	Key:       "Key",
+	Tag:       "Tag",
+	Comment:   "Comment",
+	Doc:       "Doc",
+	Operator:  "Operator",
+	Punct:     "Punct",
+	Directive: "Directive",
+	Attribute: "Attribute",
+	Builtin:   "Builtin",
+	Heading:   "Heading",
+	Macro:     "Macro",
+	Label:     "Label",
+	Regex:     "Regex",
+	Property:  "Property",
+}
+
 // String returns the human-readable name of c, or "Unknown" if out of range.
 func (c Class) String() string {
-	switch c {
-	case Plain:
-		return "Plain"
-	case Keyword:
-		return "Keyword"
-	case Type:
-		return "Type"
-	case Function:
-		return "Function"
-	case String:
-		return "String"
-	case Escape:
-		return "Escape"
-	case Number:
-		return "Number"
-	case Constant:
-		return "Constant"
-	case Boolean:
-		return "Boolean"
-	case Key:
-		return "Key"
-	case Tag:
-		return "Tag"
-	case Comment:
-		return "Comment"
-	case Doc:
-		return "Doc"
-	case Operator:
-		return "Operator"
-	case Punct:
-		return "Punct"
-	default:
-		return "Unknown"
+	if int(c) < len(classNames) {
+		return classNames[c]
 	}
+	return "Unknown"
 }
 
 // A Span is a half-open [Start, End) byte range within a single source line
@@ -95,13 +131,14 @@ type Span struct {
 }
 
 // Pack encodes s as a packed 32-bit [Token], returning false if s is empty or
-// exceeds the 14-bit offset or length limits (16,383 bytes).
+// exceeds the start offset (16,383) or length (8,192) limits.
 func (s Span) Pack() (Token, bool) {
-	if s.Start < 0 || s.Start > slab.TokenMax || s.End <= s.Start || s.End-s.Start > slab.TokenMaxLen {
+	n := s.End - s.Start
+	if s.Start < 0 || s.Start > slab.TokenMax || n <= 0 || n > slab.TokenMaxLen {
 		return 0, false
 	}
 	return Token(uint32(s.Start)<<(slab.TokenLenBits+slab.TokenClassBits) |
-		uint32(s.End-s.Start)<<slab.TokenClassBits |
+		uint32(n-1)<<slab.TokenClassBits |
 		uint32(s.Class)&slab.TokenClassMask), true
 }
 
@@ -109,14 +146,14 @@ func (s Span) Pack() (Token, bool) {
 // packed value:
 //
 //	bits 18..31: start byte offset (0..16383)
-//	bits  4..17: byte length (1..16383)
-//	bits  0..3:  Class (4-bit token role)
+//	bits  5..17: byte length - 1 (1..8192 bytes)
+//	bits  0..4:  Class (5-bit token role)
 type Token uint32
 
 // Unpack returns the half-open [start, end) byte offsets and [Class] of t.
 func (t Token) Unpack() (start, end int32, class Class) {
 	start = int32(t >> (slab.TokenLenBits + slab.TokenClassBits))
-	length := int32((t >> slab.TokenClassBits) & slab.TokenMaxLen)
+	length := int32((t>>slab.TokenClassBits)&(slab.TokenMaxLen-1)) + 1
 	return start, start + length, Class(t & slab.TokenClassMask)
 }
 
@@ -325,6 +362,11 @@ const (
 	rawSingleVerbatim
 )
 
+type attrLang struct {
+	attr string
+	lang *Language
+}
+
 // embedRule describes an embedded language region hosted inside another
 // language (such as HTML <script>, template <?php ... ?>, or Markdown fences).
 // Openers match anywhere outside comments and strings (or at line start for
@@ -338,7 +380,7 @@ type embedRule struct {
 	// Attr is an attribute whose value chooses the language, e.g. "lang".
 	Attr string
 	// ByAttr maps an attribute value to a language.
-	ByAttr map[string]*Language
+	ByAttr []attrLang
 	// Fence marks a markdown fenced code block: a line whose first non-space
 	// run of three or more backticks or tildes opens it, and a line with no
 	// fewer of the same char, and nothing else, closes it. Open and Close do
@@ -354,95 +396,60 @@ type embedRule struct {
 	LineFence bool
 }
 
+// langFlags packs per-language boolean options into a single uint32.
+type langFlags uint32
+
+const (
+	lfDocBlock langFlags = 1 << iota
+	lfMarkup
+	lfAtoms
+	lfJSX
+	lfVars
+	lfHyphen
+	lfAttrs
+	lfHashSpace
+	lfBraceStr
+	lfCommentFirst
+	lfHints
+	lfNest
+	lfNoCase
+	lfRegex
+	lfPreproc
+	lfMustache
+	lfVue
+	lfSvelte
+	lfInterp
+	lfBlockScalar
+	lfBackslashCmd
+	lfNumSuffix
+	lfLineStrBackslash
+)
+
 // A Language is an opaque, immutable lexical definition for a source language.
 // Instances are obtained from [Detect], [DetectContent], [Lookup], or
 // [Languages], and are safe for concurrent use across goroutines.
 type Language struct {
-	name    string
-	exts    []string
-	files   []string
-	lineCmt []string
-	// docCmt holds line comment markers that introduce documentation comments.
-	docCmt []string
-	block  [2]string
-	// docBlock treats a block comment opened with a doubled '*' or '!' as Doc.
-	docBlock bool
-	// blockAlt is an optional secondary block comment pair (e.g. D /+ +/).
-	blockAlt [2]string
-	strings  []stringRule
-	// keywords, types, consts, bools, and builtins hold space-separated word lists.
-	keywords string
-	types    string
-	consts   string
-	bools    string
-	builtins string
-	// keySep names the separator that turns a preceding identifier into Key
-	// (':' for mappings/objects, '=' for TOML/INI keys). Zero disables the rule.
-	keySep byte
-	// markup enables HTML/XML tag and attribute scanning.
-	markup bool
-	// heading is the byte opening a line heading at column 0 (e.g. '#' in Markdown).
-	heading byte
-	// atoms highlights ":name" symbols as Constant (Elixir, Erlang, Ruby, Clojure).
-	atoms bool
-	// jsx enables JSX tag, child, and {expression} mode tracking.
-	jsx bool
-	// embed lists nested language regions contained inside this host language.
-	embed []embedRule
-	// vars highlights "$name" variables as Constant (Shell, PHP, PowerShell).
-	vars bool
-	// hyphen permits hyphens inside identifiers (YAML keys, CSS properties, HTML attributes).
-	hyphen bool
-	// attrs prevents "#[" from starting a line comment (e.g. PHP 8 attributes).
-	attrs bool
-	// hashSpace restricts '#' line comments to line start or after whitespace
-	// (plus shell separators when vars is set) so words like "a#b" stay values.
-	hashSpace bool
-	// braceStr treats balanced {..} words (not preceded by '$') as strings in Tcl.
-	braceStr bool
-	// commentFirst recognizes lineCmt markers only as the first non-blank token
-	// on a line (used by Vim script to distinguish '"' comments from strings).
-	commentFirst bool
-	// hints enables heuristic classification: ident followed by '(' as Function,
-	// and uppercase identifiers as Type.
-	hints bool
-	// raw lists raw string forms recognized by this language.
-	raw []rawKind
-	// nest makes block comments nest instead of closing at the first close token.
-	nest bool
-	// noCase indexes reserved words case-insensitively (SQL, Fortran, VB, Batch).
-	noCase bool
-	// regex lets '/' open a regex literal when an expression may start.
-	regex bool
-	// heredoc selects here-document parsing rules, or hdNone.
-	heredoc heredocKind
-	// preproc treats leading '#' lines as C-family preprocessor directives.
-	preproc bool
-	// lineStr opens a string to EOL when a line begins with this prefix (Zig "\\").
-	lineStr string
-	// mustache scans {{ ... }} template regions in markup and attribute values as JS.
-	mustache bool
-	// vue scans :attr, @attr, #attr, and v- directive values as JS.
-	vue bool
-	// svelte scans Svelte {expr} interpolations and {#if}/{:else}/{/if} blocks as JS.
-	svelte bool
-	// literals enables language-specific literal and syntax flags.
+	name     string
+	extFiles string // ".ext1 .ext2" or ".ext1 .ext2|File1 File2"
+	words    string // "kw|ty|co|bo|bi" (trailing empty sections omitted)
+	base     *Language
+	p        *prepared
+	once     sync.Once
 	literals literalFlags
-	// interp enables C# interpolated string prefixes ($"..." and $@"...").
-	interp bool
-	// blockScalar enables YAML | and > indented block scalars.
-	blockScalar bool
-	// backslashCmd highlights LaTeX \command sequences as Keyword.
-	backslashCmd bool
-	// atPrefix controls '@' handling (Objective-C directives or decorators).
+	flags    langFlags
+	rawMask  uint16
+	lineCmt  uint8
+	docCmt   uint8
+	block    uint8
+	blockAlt uint8
+	strRule  uint8
+	embed    uint8
+	ctxRule  uint8
+	fastScan uint8
+	keySep   byte
+	heading  byte
+	heredoc  heredocKind
 	atPrefix atKind
-	// numSuffix absorbs standard numeric type suffixes (u64, f32, ULL, n, i, j).
-	numSuffix bool
-	// contextual lists soft keywords whose class depends on surrounding tokens.
-	contextual []ctxRule
-
-	once sync.Once
-	p    atomic.Pointer[prepared]
 }
 
 // Name returns the canonical name of l (such as "go" or "typescript"), or ""
@@ -454,26 +461,76 @@ func (l *Language) Name() string {
 	return l.name
 }
 
+func splitSpace(s string) []string {
+	if s == "" {
+		return nil
+	}
+	n := 1
+	for i := range len(s) {
+		if s[i] == ' ' {
+			n++
+		}
+	}
+	out := make([]string, 0, n)
+	start := 0
+	for i := range len(s) {
+		if s[i] == ' ' {
+			if i > start {
+				out = append(out, s[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // Extensions returns a fresh copy of the file extensions registered for l
 // (including the leading dot, such as ".go"), or nil if l is nil or has none.
 func (l *Language) Extensions() []string {
-	if l == nil || len(l.exts) == 0 {
+	if l == nil || l.extFiles == "" {
 		return nil
 	}
-	out := make([]string, len(l.exts))
-	copy(out, l.exts)
-	return out
+	part := l.extFiles
+	if bar := strings.IndexByte(part, '|'); bar >= 0 {
+		part = part[:bar]
+	}
+	return splitSpace(part)
 }
 
 // Filenames returns a fresh copy of the exact filenames associated with l
 // (such as "Makefile" or "Dockerfile"), or nil if l is nil or has none.
 func (l *Language) Filenames() []string {
-	if l == nil || len(l.files) == 0 {
+	if l == nil || l.extFiles == "" {
 		return nil
 	}
-	out := make([]string, len(l.files))
-	copy(out, l.files)
-	return out
+	bar := strings.IndexByte(l.extFiles, '|')
+	if bar < 0 {
+		return nil
+	}
+	return splitSpace(l.extFiles[bar+1:])
+}
+
+// wordSection returns one of the five '|'-delimited word lists on l (0=keywords,
+// 1=types, 2=consts, 3=bools, 4=builtins) without including l.base.
+func (l *Language) wordSection(idx int) string {
+	s := l.words
+	for range idx {
+		bar := strings.IndexByte(s, '|')
+		if bar < 0 {
+			return ""
+		}
+		s = s[bar+1:]
+	}
+	if bar := strings.IndexByte(s, '|'); bar >= 0 {
+		return s[:bar]
+	}
+	return s
 }
 
 // String returns l.Name(), implementing [fmt.Stringer].

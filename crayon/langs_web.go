@@ -1,11 +1,6 @@
 package crayon
 
-// jsKeywords is shared by JavaScript and TypeScript (TypeScript moves "void" into types).
 // Soft keywords (async, get, of, set, static, as, accessor) live in jsContextual.
-const (
-	jsKeywords = "await break case catch class const continue debugger default delete do else export extends finally for from function if import in instanceof let new return super switch this throw try typeof var void while with yield"
-	tsKeywords = "await break case catch class const continue debugger default delete do else export extends finally for from function if import in instanceof let new return super switch this throw try typeof var while with yield abstract assert declare enum implements infer interface is keyof namespace out override private protected public readonly satisfies type using"
-)
 
 var jsContextual = []ctxRule{
 	{word: "of", class: Keyword, pos: ctxAfterIdent | ctxAfterClose, follow: ctxFollowIdent},
@@ -22,77 +17,59 @@ var jsContextual = []ctxRule{
 }
 
 var javascriptLang = &Language{
-	name:       "javascript",
-	jsx:        true,
-	regex:      true,
-	bools:      "true false",
-	docBlock:   true,
-	keySep:     ':',
-	numSuffix:  true,
-	literals:   litJS,
-	contextual: jsContextual,
-	exts:       []string{".js", ".jsx", ".mjs", ".cjs"},
-	lineCmt:    []string{"//"},
-	block:      [2]string{"/*", "*/"},
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-		{Quote: '`', Escape: '\\', MultiLine: true, Interp: interpDollarBrace},
-	},
-	keywords: jsKeywords,
-	consts:   "null undefined NaN Infinity",
-	hints:    true,
+	name:     "javascript",
+	extFiles: ".js .jsx .mjs .cjs",
+	words: "await break case catch class const continue debugger default delete do else export " +
+		"extends finally for from function if import in instanceof let new return super " +
+		"switch this throw try typeof var void while with yield||null undefined NaN Infinity|" +
+		"true false",
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet26,
+	ctxRule:  ctxJs,
+	literals: litJS,
+	keySep:   ':',
+	flags:    lfDocBlock | lfJSX | lfHints | lfRegex | lfNumSuffix,
 }
 
 var typescriptLang = &Language{
-	name:       "typescript",
-	regex:      true,
-	bools:      "true false",
-	docBlock:   true,
-	keySep:     ':',
-	atPrefix:   atDecorator,
-	numSuffix:  true,
-	literals:   litJS,
-	contextual: jsContextual,
-	exts:       []string{".ts", ".mts", ".cts"},
-	lineCmt:    []string{"//"},
-	block:      [2]string{"/*", "*/"},
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-		{Quote: '`', Escape: '\\', MultiLine: true, Interp: interpDollarBrace},
-	},
-	keywords: tsKeywords,
-	types:    "any bigint boolean never number object string symbol unknown void Array Promise Record Partial",
-	consts:   "null undefined NaN Infinity",
-	hints:    true,
+	name:     "typescript",
+	extFiles: ".ts .mts .cts",
+	words: "await break case catch class const continue debugger default delete do else export " +
+		"extends finally for from function if import in instanceof let new return super " +
+		"switch this throw try typeof var while with yield abstract assert declare enum " +
+		"implements infer interface is keyof namespace out override private protected public " +
+		"readonly satisfies type using|any bigint boolean never number object string symbol " +
+		"unknown void Array Promise Record Partial|null undefined NaN Infinity|true false",
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet26,
+	ctxRule:  ctxJs,
+	literals: litJS,
+	keySep:   ':',
+	atPrefix: atDecorator,
+	flags:    lfDocBlock | lfHints | lfRegex | lfNumSuffix,
 }
 
 // typescriptJSX is TypeScript with JSX. It is a separate table because JSX
 // changes what "<" means, and in plain TypeScript "<Foo>x" is a type assertion.
 var typescriptJSX = &Language{
-	name:       "tsx",
-	bools:      "true false",
-	jsx:        true,
-	regex:      true,
-	docBlock:   true,
-	keySep:     ':',
-	atPrefix:   atDecorator,
-	numSuffix:  true,
-	literals:   litJS,
-	contextual: jsContextual,
-	exts:       []string{".tsx"},
-	lineCmt:    []string{"//"},
-	block:      [2]string{"/*", "*/"},
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-		{Quote: '`', Escape: '\\', MultiLine: true, Interp: interpDollarBrace},
-	},
-	keywords: tsKeywords,
-	types:    "any bigint boolean never number object string symbol unknown void Array Promise Record Partial",
-	consts:   "null undefined NaN Infinity",
-	hints:    true,
+	name:     "tsx",
+	extFiles: ".tsx",
+	words: "await break case catch class const continue debugger default delete do else export " +
+		"extends finally for from function if import in instanceof let new return super " +
+		"switch this throw try typeof var while with yield abstract assert declare enum " +
+		"implements infer interface is keyof namespace out override private protected public " +
+		"readonly satisfies type using|any bigint boolean never number object string symbol " +
+		"unknown void Array Promise Record Partial|null undefined NaN Infinity|true false",
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet26,
+	ctxRule:  ctxJs,
+	literals: litJS,
+	keySep:   ':',
+	atPrefix: atDecorator,
+	flags:    lfDocBlock | lfJSX | lfHints | lfRegex | lfNumSuffix,
 }
 
 // phpLang highlights standalone PHP code. HTML-embedded PHP pages use phpPageLang.
@@ -102,58 +79,46 @@ var typescriptJSX = &Language{
 // Lookup("phtml") scan HTML with <?php ... ?> embeds. Consequently Languages()
 // returns two entries with Name() == "php".
 var phpLang = &Language{
-	name:     "php",
-	bools:    "true false TRUE FALSE",
-	heredoc:  hdPHP,
-	docBlock: true,
-	vars:     true,
-	attrs:    true,
+	name: "php",
+	words: "abstract and as break callable case catch class clone const continue declare " +
+		"default do echo else elseif empty enum extends final finally fn for foreach " +
+		"function global goto if implements include include_once instanceof insteadof " +
+		"interface isset list match namespace new or print private protected public readonly " +
+		"require require_once return static switch throw trait try unset use var while xor " +
+		"yield|int float string bool array object mixed void never self parent|null NULL|" +
+		"true false TRUE FALSE",
+	lineCmt:  cmtSlashHash,
+	block:    blkC,
+	strRule:  strSet27,
 	literals: litPHP | litPrintf,
-	lineCmt:  []string{"//", "#"},
-	block:    [2]string{"/*", "*/"},
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\', MultiLine: true, Interp: interpDollarVar},
-		{Quote: '\'', Escape: '\\', MultiLine: true},
-	},
-	keywords: "abstract and as break callable case catch class clone const continue declare default do echo else elseif empty enum extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use var while xor yield",
-	types:    "int float string bool array object mixed void never self parent",
-	consts:   "null NULL",
-	hints:    true,
+	heredoc:  hdPHP,
+	flags:    lfDocBlock | lfVars | lfAttrs | lfHints,
 }
 
 // phpPageLang is a .php page: HTML that scaffolds PHP islands inside
 // <?php ... ?> and short echo <?= ... ?> tags, plus <script>/<style> embeds.
 var phpPageLang = &Language{
-	name: "php",
-	embed: []embedRule{
-		{Open: "<?php", Close: "?>", Lang: phpLang},
-		{Open: "<?=", Close: "?>", Lang: phpLang},
-		htmlEmbeds[0],
-		htmlEmbeds[1],
-	},
-	markup: true,
-	hyphen: true,
-	exts:   []string{".php", ".phtml"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "php",
+	extFiles: ".php .phtml",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embPHP,
+	flags:    lfMarkup | lfHyphen,
 }
 
 // htmlEmbeds lists the <script> and <style> regions shared by HTML, Vue, and Svelte.
 var htmlEmbeds = []embedRule{
 	{
 		Open: "<script", Close: "</script", Lang: javascriptLang, Attr: "lang",
-		ByAttr: map[string]*Language{
-			"ts": typescriptLang, "tsx": typescriptJSX, "mts": typescriptLang,
-			"cts": typescriptLang, "jsx": javascriptLang, "js": javascriptLang,
+		ByAttr: []attrLang{
+			{"ts", typescriptLang}, {"tsx", typescriptJSX}, {"mts", typescriptLang},
+			{"cts", typescriptLang}, {"jsx", javascriptLang}, {"js", javascriptLang},
 		},
 	},
 	{
 		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
-		ByAttr: map[string]*Language{
-			"scss": cssLang, "sass": cssLang, "less": cssLang, "styl": cssLang,
+		ByAttr: []attrLang{
+			{"scss", cssLang}, {"sass", cssLang}, {"less", cssLang}, {"styl", cssLang},
 		},
 	},
 }
@@ -163,16 +128,11 @@ var htmlEmbeds = []embedRule{
 // attribute word list: one would only leak into the prose between tags.
 var htmlLang = &Language{
 	name:     "html",
-	embed:    htmlEmbeds,
-	hyphen:   true,
-	markup:   true,
-	mustache: true,
-	exts:     []string{".html", ".htm", ".xhtml"},
-	block:    [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	extFiles: ".html .htm .xhtml",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embHtml,
+	flags:    lfMarkup | lfHyphen | lfMustache,
 }
 
 // vueLang is a Vue component: HTML whose template carries JavaScript
@@ -180,63 +140,44 @@ var htmlLang = &Language{
 // directives.
 var vueLang = &Language{
 	name:     "vue",
-	embed:    htmlEmbeds,
-	hyphen:   true,
-	markup:   true,
-	mustache: true,
-	vue:      true,
-	exts:     []string{".vue"},
-	block:    [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	extFiles: ".vue",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embHtml,
+	flags:    lfMarkup | lfHyphen | lfMustache | lfVue,
 }
 
 // svelteLang is a Svelte component: HTML whose template carries single-brace
 // {expr} interpolations, attribute expressions (disabled={loading}), and
 // {#if}/{:else}/{/if}/{@html} control blocks.
 var svelteLang = &Language{
-	name:   "svelte",
-	embed:  htmlEmbeds,
-	hyphen: true,
-	markup: true,
-	svelte: true,
-	exts:   []string{".svelte"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "svelte",
+	extFiles: ".svelte",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embHtml,
+	flags:    lfMarkup | lfHyphen | lfSvelte,
 }
 
 var cssLang = &Language{
 	name:     "css",
-	hyphen:   true,
-	docBlock: true,
-	keySep:   ':',
-	vars:     true,
+	extFiles: ".css .scss .sass .less",
+	words: "charset font-face keyframes mixin namespace supports media import page container " +
+		"counter-style property layer scope starting-style view-transition position-try",
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet3,
 	literals: litCSS,
-	exts:     []string{".css", ".scss", ".sass", ".less"},
-	lineCmt:  []string{"//"},
-	block:    [2]string{"/*", "*/"},
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-	},
-	keywords: "charset font-face keyframes mixin namespace supports media import page container counter-style property layer scope starting-style view-transition position-try",
+	keySep:   ':',
+	flags:    lfDocBlock | lfVars | lfHyphen,
 }
 
 var xmlLang = &Language{
-	name:   "xml",
-	exts:   []string{".xml", ".plist", ".svg", ".xsd", ".xsl", ".rss", ".csproj", ".xaml"},
-	markup: true,
-	hyphen: true,
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "xml",
+	extFiles: ".xml .plist .svg .xsd .xsl .rss .csproj .xaml",
+	block:    blkHTML,
+	strRule:  strSet17,
+	flags:    lfMarkup | lfHyphen,
 }
 
 // astroEmbeds lists Astro's frontmatter (--- ... --- TypeScript) and script/style regions.
@@ -244,15 +185,15 @@ var astroEmbeds = []embedRule{
 	{Open: "---", Close: "---", Lang: typescriptLang, LineFence: true},
 	{
 		Open: "<script", Close: "</script", Lang: typescriptLang, Attr: "lang",
-		ByAttr: map[string]*Language{
-			"ts": typescriptLang, "tsx": typescriptJSX, "mts": typescriptLang,
-			"cts": typescriptLang, "jsx": javascriptLang, "js": javascriptLang,
+		ByAttr: []attrLang{
+			{"ts", typescriptLang}, {"tsx", typescriptJSX}, {"mts", typescriptLang},
+			{"cts", typescriptLang}, {"jsx", javascriptLang}, {"js", javascriptLang},
 		},
 	},
 	{
 		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
-		ByAttr: map[string]*Language{
-			"scss": cssLang, "sass": cssLang, "less": cssLang, "styl": cssLang,
+		ByAttr: []attrLang{
+			{"scss", cssLang}, {"sass", cssLang}, {"less", cssLang}, {"styl", cssLang},
 		},
 	},
 }
@@ -260,29 +201,24 @@ var astroEmbeds = []embedRule{
 // astroLang is an Astro component: TypeScript frontmatter fenced by --- lines,
 // HTML markup with single-brace {expr} TypeScript expressions, and <script>/<style> blocks.
 var astroLang = &Language{
-	name:   "astro",
-	embed:  astroEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".astro"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "astro",
+	extFiles: ".astro",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embAstro,
+	flags:    lfMarkup | lfHyphen,
 }
 
 // jinjaExprLang scans expressions and control tags inside Jinja2/Nunjucks/Twig templates.
 var jinjaExprLang = &Language{
 	name: "jinja-expr",
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-	},
-	keywords: "and as autoescape block call context do elif else endautoescape endblock endcall endfilter endfor endif endmacro endraw endset endtrans endwith extends filter for from if ignore import in is macro missing namespace not only or pluralize raw recursive scoped self set super trans with without",
-	consts:   "none None null loop",
-	bools:    "true false True False",
-	hints:    true,
+	words: "and as autoescape block call context do elif else endautoescape endblock endcall " +
+		"endfilter endfor endif endmacro endraw endset endtrans endwith extends filter for " +
+		"from if ignore import in is macro missing namespace not only or pluralize raw " +
+		"recursive scoped self set super trans with without||none None null loop|true false " +
+		"True False",
+	strRule: strSet3,
+	flags:   lfHints,
 }
 
 var jinjaEmbeds = []embedRule{
@@ -298,30 +234,21 @@ var jinjaEmbeds = []embedRule{
 
 // jinjaLang is Jinja2, Django, Ansible, Nunjucks, and PHP Twig HTML templates.
 var jinjaLang = &Language{
-	name:   "jinja",
-	embed:  jinjaEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".jinja", ".jinja2", ".j2", ".njk", ".twig"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "jinja",
+	extFiles: ".jinja .jinja2 .j2 .njk .twig",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embJinja,
+	flags:    lfMarkup | lfHyphen,
 }
 
 // handlebarsExprLang scans expressions and block helpers inside Handlebars/Mustache tags.
 var handlebarsExprLang = &Language{
 	name:     "handlebars-expr",
+	words:    "as each else if in let log lookup partial unless with||null undefined this|true false",
+	strRule:  strSet3,
 	atPrefix: atDecorator,
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-	},
-	keywords: "as each else if in let log lookup partial unless with",
-	consts:   "null undefined this",
-	bools:    "true false",
-	hints:    true,
+	flags:    lfHints,
 }
 
 var handlebarsEmbeds = []embedRule{
@@ -337,16 +264,12 @@ var handlebarsEmbeds = []embedRule{
 
 // handlebarsLang is Handlebars and Mustache HTML templates.
 var handlebarsLang = &Language{
-	name:   "handlebars",
-	embed:  handlebarsEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".hbs", ".handlebars", ".mustache"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "handlebars",
+	extFiles: ".hbs .handlebars .mustache",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embHandlebars,
+	flags:    lfMarkup | lfHyphen,
 }
 
 var erbEmbeds = []embedRule{
@@ -360,16 +283,12 @@ var erbEmbeds = []embedRule{
 }
 
 var erbLang = &Language{
-	name:   "erb",
-	embed:  erbEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".erb"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "erb",
+	extFiles: ".erb",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embErb,
+	flags:    lfMarkup | lfHyphen,
 }
 
 var ejsEmbeds = []embedRule{
@@ -383,29 +302,24 @@ var ejsEmbeds = []embedRule{
 }
 
 var ejsLang = &Language{
-	name:   "ejs",
-	embed:  ejsEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".ejs"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "ejs",
+	extFiles: ".ejs",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embEjs,
+	flags:    lfMarkup | lfHyphen,
 }
 
 // liquidExprLang scans tags and filters inside Shopify/Jekyll/Eleventy Liquid templates.
 var liquidExprLang = &Language{
 	name: "liquid-expr",
-	strings: []stringRule{
-		{Quote: '"', Escape: '\\'},
-		{Quote: '\'', Escape: '\\'},
-	},
-	keywords: "and as assign break by capture case comment contains continue cycle decrement echo else elsif endcapture endcase endcomment endform endfor endif endpaginate endraw endtablerow endunless for form if in include increment layout limit liquid offset or paginate raw render reversed section sections tablerow unless when with",
-	consts:   "nil empty blank",
-	bools:    "true false",
-	hints:    true,
+	words: "and as assign break by capture case comment contains continue cycle decrement echo " +
+		"else elsif endcapture endcase endcomment endform endfor endif endpaginate endraw " +
+		"endtablerow endunless for form if in include increment layout limit liquid offset " +
+		"or paginate raw render reversed section sections tablerow unless when with||nil " +
+		"empty blank|true false",
+	strRule: strSet3,
+	flags:   lfHints,
 }
 
 var liquidEmbeds = []embedRule{
@@ -419,14 +333,10 @@ var liquidEmbeds = []embedRule{
 
 // liquidLang is Shopify, Jekyll, and Eleventy Liquid HTML templates.
 var liquidLang = &Language{
-	name:   "liquid",
-	embed:  liquidEmbeds,
-	hyphen: true,
-	markup: true,
-	exts:   []string{".liquid"},
-	block:  [2]string{"<!--", "-->"},
-	strings: []stringRule{
-		{Quote: '"', MultiLine: true},
-		{Quote: '\'', MultiLine: true},
-	},
+	name:     "liquid",
+	extFiles: ".liquid",
+	block:    blkHTML,
+	strRule:  strSet17,
+	embed:    embLiquid,
+	flags:    lfMarkup | lfHyphen,
 }

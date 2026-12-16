@@ -52,6 +52,7 @@ func (s *embedStack) reset() {
 	s.depth = 0
 }
 
+//go:noinline
 func (s *embedStack) push(level int, f embedFrame) {
 	if level < 0 {
 		return
@@ -67,6 +68,7 @@ func (s *embedStack) push(level int, f embedFrame) {
 	s.depth = uint8(level + 1)
 }
 
+//go:noinline
 func (s *embedStack) popTo(level int) {
 	if level < 0 {
 		level = 0
@@ -163,18 +165,193 @@ func (s *Scanner) maxEmit() int {
 	return slab.TokenMax
 }
 
+//go:noinline
 func (s *Scanner) emitSpan(dst []Span, start, end int, class Class) []Span {
-	if s.noEmit || start >= end || start > slab.TokenMax {
+	if s.noEmit {
 		return dst
 	}
-	return append(dst, Span{int32(start), int32(end), class})
+	return emitCold(dst, start, end, class, slab.TokenMax)
 }
 
+//go:noinline
 func (s *Scanner) emitTrimmedSpan(dst []Span, src string, class Class) []Span {
 	if s.noEmit {
 		return dst
 	}
-	return appendTrimmedSpan(dst, src, class)
+	first, end := trimBlankBounds(src)
+	return emitCold(dst, first, end, class, slab.TokenMax)
+}
+
+func hasInlineEmbed(host *Language) bool {
+	return host != nil && host.prepared().has(pfHasInlineEmbed)
+}
+
+func markSeenHost(seenHost *bool, src string) {
+	if seenHost != nil && !*seenHost && !isBlankLine(src) {
+		*seenHost = true
+	}
+}
+
+// hostStringClose finds the closing quote of an active host attribute string
+// starting at from. It returns (closeIdx, true) when an open string rule
+// applies (with closeIdx < 0 if it does not close on this line), or (-1, false)
+// otherwise.
+func hostStringClose(host *Language, src string, from int, st scanState) (int, bool) {
+	if !st.inString() {
+		return -1, false
+	}
+	rules := host.stringRules()
+	if idx := st.rule() - 1; idx >= 0 && idx < len(rules) {
+		return findQuoteClose(src, from, len(src), rules[idx].Quote, 0), true
+	}
+	return -1, false
+}
+
+// advanceFrameHeredoc advances an active heredoc on f at the start of src.
+// When done is true, the entire line was consumed by the heredoc (either
+// continuing or closing at EOL) and the caller should return dst, st.
+// Otherwise base is the byte offset where normal frame scanning resumes.
+func (s *Scanner) advanceFrameHeredoc(dst []Span, f *embedFrame, src string) (_ []Span, base int, done bool) {
+	if !f.state.inHeredoc() {
+		return dst, 0, false
+	}
+	if f.hd == nil {
+		f.state &^= stateHeredoc
+		return dst, 0, false
+	}
+	end, closed := f.hd.closeEnd(src)
+	if !closed {
+		dst, f.state = f.hd.line(dst, f.lang, src, f.state, &s.dels, s.maxEmit())
+		return dst, 0, true
+	}
+	dst = s.emitSpan(dst, 0, end, String)
+	f.hd.close(int(f.hd.q[0]))
+	if f.hd.n == 0 {
+		f.state &^= stateHeredoc
+	}
+	if end >= len(src) {
+		return dst, 0, true
+	}
+	return dst, end, false
+}
+
+// scanFrameLine scans an entire line inside a fenced or line-fenced frame.
+func (s *Scanner) scanFrameLine(dst []Span, f *embedFrame, src string) []Span {
+	if f.lang == nil {
+		return dst
+	}
+	if f.state.inHeredoc() {
+		if f.hd != nil {
+			dst, f.state = f.hd.line(dst, f.lang, src, f.state, &s.dels, s.maxEmit())
+		} else {
+			f.state &^= stateHeredoc
+		}
+		return dst
+	}
+	dst, f.state = f.lang.scanLine(dst, src, f.state, &s.dels, &f.hd, s.maxEmit())
+	return dst
+}
+
+// scanFrameRange scans src[from:to] using f's language and state (including
+// any queued heredoc). When f.lang is nil and nilComment is true, the range
+// is emitted as a Comment span (for comment embeds like <%# ... %> or {# ... #}).
+func (s *Scanner) scanFrameRange(dst []Span, f *embedFrame, src string, from, to int, nilComment bool) []Span {
+	if from >= to {
+		return dst
+	}
+	if f.lang == nil {
+		if nilComment {
+			return s.emitSpan(dst, from, to, Comment)
+		}
+		return dst
+	}
+	if f.state.inHeredoc() {
+		if f.hd == nil {
+			f.state &^= stateHeredoc
+			return dst
+		}
+		me := -1
+		if !s.noEmit {
+			me = slab.TokenMax - from
+		}
+		prev := len(dst)
+		dst, f.state = f.hd.line(dst, f.lang, src[from:to], f.state, &s.dels, me)
+		if prev < len(dst) {
+			shiftSpans(dst, prev, from)
+		}
+		return dst
+	}
+	dst, f.state = s.scanShifted(dst, f.lang, src, from, to, f.state, &f.hd)
+	return dst
+}
+
+// scanFrameUntilClose advances an active non-fence, non-openTag frame on src,
+// handling any open heredoc and searching for its close marker. When closed is
+// true, stack has been popped to level and resumeAt is the offset in src where
+// the enclosing context should resume.
+func (s *Scanner) scanFrameUntilClose(dst []Span, host *Language, src string, stack *embedStack, level int) (_ []Span, resumeAt int, closed bool) {
+	f := &stack.frames[level]
+	dst, base, done := s.advanceFrameHeredoc(dst, f, src)
+	if done {
+		return dst, len(src), false
+	}
+	closeRel := findEmbedClose(src[base:], f.state, f.close, f.lang)
+	if closeRel < 0 {
+		dst = s.scanFrameRange(dst, f, src, base, len(src), true)
+		return dst, len(src), false
+	}
+	closeAt := base + closeRel
+	closeMark := f.close
+	inlineClose := isInlineClose(closeMark)
+	closeStart := closeAt
+	if inlineClose {
+		closeStart = inlineCloseTrim(host, src, base, closeAt, closeMark)
+	}
+	dst = s.scanFrameRange(dst, f, src, base, closeStart, true)
+	stack.popTo(level)
+	if inlineClose {
+		closeEnd := min(closeAt+len(closeMark), len(src))
+		dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
+		return dst, closeEnd, true
+	}
+	return dst, closeAt, true
+}
+
+// scanInlineEmbed emits an inline embed starting at openAt (opener, body, and
+// closer when closed on this line; otherwise pushes onto stack[level] and
+// scans to EOL). When closed is true, nextBase is the offset after the closer.
+func (s *Scanner) scanInlineEmbed(dst []Span, host, lang *Language, src string, openAt int, openMark, closeMark string, stack *embedStack, level int) (_ []Span, nextBase int, closed bool) {
+	openEnd := openAt + len(openMark)
+	dst = s.emitSpan(dst, openAt, openEnd, Tag)
+	initSt := scanState(0)
+	if lang != nil && lang.hasFlag(lfRegex) {
+		initSt = stateExpr
+	}
+	if relClose := findEmbedClose(src[openEnd:], initSt, closeMark, lang); relClose >= 0 {
+		closeAt := openEnd + relClose
+		closeStart := inlineCloseTrim(host, src, openEnd, closeAt, closeMark)
+		if openEnd < closeStart {
+			if lang != nil {
+				dst, _ = s.scanShifted(dst, lang, src, openEnd, closeStart, initSt, nil)
+			} else {
+				// Comment embed like <%# ... %> or {# ... #} has Lang == nil.
+				dst = s.emitSpan(dst, openEnd, closeStart, Comment)
+			}
+		}
+		closeEnd := min(closeAt+len(closeMark), len(src))
+		dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
+		return dst, closeEnd, true
+	}
+	stack.push(level, embedFrame{lang: lang, close: closeMark, state: initSt})
+	if openEnd < len(src) {
+		if lang != nil {
+			in := &stack.frames[level]
+			dst, in.state = s.scanShifted(dst, lang, src, openEnd, len(src), initSt, &in.hd)
+		} else {
+			dst = s.emitSpan(dst, openEnd, len(src), Comment)
+		}
+	}
+	return dst, len(src), false
 }
 
 // scan tokenizes one line with whichever table owns it, suppressing span
@@ -218,91 +395,26 @@ func (s *Scanner) scanOuter(dst []Span, src string, st scanState, stack *embedSt
 		if f0.lang == nil {
 			return dst, st
 		}
-		if len(f0.lang.embed) > 0 {
+		if f0.lang.embed != embNone {
 			dst, f0.state = s.scanLevel(dst, f0.lang, src, f0.state, stack, 1, &f0.hd, &f0.seenHost)
 			return dst, st
 		}
 		// Fast path for non-embed languages inside fences (Go, Rust, Python, etc.).
-		if f0.state.inHeredoc() {
-			if f0.hd != nil {
-				dst, f0.state = f0.hd.line(dst, f0.lang, src, f0.state, &s.dels, s.maxEmit())
-			} else {
-				f0.state &^= stateHeredoc
-			}
-		} else {
-			dst, f0.state = f0.lang.scanLine(dst, src, f0.state, &s.dels, &f0.hd, s.maxEmit())
-		}
-		return dst, st
+		return s.scanFrameLine(dst, f0, src), st
 	}
 	// Case B: template host with inline embeds inside a <script>/<style> tag body.
-	if stack.depth >= 1 && stack.frames[0].isTagBody() && host != nil && host.prepared().hasInlineEmbed {
+	if stack.depth >= 1 && stack.frames[0].isTagBody() && hasInlineEmbed(host) {
+		base := 0
 		if stack.depth == 2 {
-			return s.scanInlineInTagBody(dst, host, src, st, stack, hds, seenHost)
+			var closed bool
+			dst, base, closed = s.scanFrameUntilClose(dst, host, src, stack, 1)
+			if !closed || base >= len(src) {
+				return dst, st
+			}
 		}
-		return s.scanTagBodyWithInline(dst, host, src, 0, st, stack, hds, seenHost)
+		return s.scanTagBodyWithInline(dst, host, src, base, st, stack, hds, seenHost)
 	}
 	return s.scanLevel(dst, host, src, st, stack, 0, hds, seenHost)
-}
-
-// scanInlineInTagBody resumes a multiline inline template embed (frames[1])
-// opened inside a <script>/<style> tag body (frames[0]). When the inline embed
-// closes on this line, it pops frames[1] and continues scanning the rest of the
-// line inside frames[0] via scanTagBodyWithInline.
-func (s *Scanner) scanInlineInTagBody(dst []Span, host *Language, src string, st scanState, stack *embedStack, hds **heredocSet, seenHost *bool) ([]Span, scanState) {
-	f1 := &stack.frames[1]
-	base := 0
-	if f1.state.inHeredoc() {
-		if f1.hd == nil {
-			f1.state &^= stateHeredoc
-		} else {
-			end, closed := f1.hd.closeEnd(src)
-			if !closed {
-				dst, f1.state = f1.hd.line(dst, f1.lang, src, f1.state, &s.dels, s.maxEmit())
-				return dst, st
-			}
-			dst = s.emitSpan(dst, 0, end, String)
-			f1.hd.close(int(f1.hd.q[0]))
-			if f1.hd.n == 0 {
-				f1.state &^= stateHeredoc
-			}
-			if end >= len(src) {
-				return dst, st
-			}
-			base = end
-		}
-	}
-	closeRel := findEmbedClose(src[base:], f1.state, f1.close, f1.lang)
-	if closeRel < 0 {
-		if f1.lang == nil {
-			dst = s.emitSpan(dst, base, len(src), Comment)
-			return dst, st
-		}
-		if f1.state.inHeredoc() {
-			dst, f1.state = s.scanHeredocShifted(dst, f1.lang, src, base, len(src), f1.state, f1.hd)
-		} else {
-			dst, f1.state = s.scanShifted(dst, f1.lang, src, base, len(src), f1.state, &f1.hd)
-		}
-		return dst, st
-	}
-	closeAt := base + closeRel
-	closeMark := f1.close
-	closeStart := inlineCloseTrim(host, src, base, closeAt, closeMark)
-	if closeStart > base {
-		if f1.lang == nil {
-			dst = s.emitSpan(dst, base, closeStart, Comment)
-		} else if f1.state.inHeredoc() {
-			dst, f1.state = s.scanHeredocShifted(dst, f1.lang, src, base, closeStart, f1.state, f1.hd)
-		} else {
-			dst, f1.state = s.scanShifted(dst, f1.lang, src, base, closeStart, f1.state, &f1.hd)
-		}
-	}
-	closeEnd := min(closeAt+len(closeMark), len(src))
-	dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
-	stack.popTo(1)
-	if closeEnd >= len(src) {
-		return dst, st
-	}
-	return s.scanTagBodyWithInline(dst, host, src, closeEnd, st, stack, hds, seenHost)
 }
 
 // scanTagBodyWithInline scans src[base:] inside an active <script>/<style> tag
@@ -312,24 +424,11 @@ func (s *Scanner) scanInlineInTagBody(dst []Span, host *Language, src string, st
 // multiline inline embeds onto frames[1].
 func (s *Scanner) scanTagBodyWithInline(dst []Span, host *Language, src string, base int, st scanState, stack *embedStack, hds **heredocSet, seenHost *bool) ([]Span, scanState) {
 	f0 := &stack.frames[0]
-	if base == 0 && f0.state.inHeredoc() {
-		if f0.hd == nil {
-			f0.state &^= stateHeredoc
-		} else {
-			end, closed := f0.hd.closeEnd(src)
-			if !closed {
-				dst, f0.state = f0.hd.line(dst, f0.lang, src, f0.state, &s.dels, s.maxEmit())
-				return dst, st
-			}
-			dst = s.emitSpan(dst, 0, end, String)
-			f0.hd.close(int(f0.hd.q[0]))
-			if f0.hd.n == 0 {
-				f0.state &^= stateHeredoc
-			}
-			if end >= len(src) {
-				return dst, st
-			}
-			base = end
+	if base == 0 {
+		var done bool
+		dst, base, done = s.advanceFrameHeredoc(dst, f0, src)
+		if done {
+			return dst, st
 		}
 	}
 	for base < len(src) {
@@ -345,14 +444,15 @@ func (s *Scanner) scanTagBodyWithInline(dst []Span, host *Language, src string, 
 		}
 		bestIdx := -1
 		bestAt := searchLimit
-		for i := range host.embed {
-			e := &host.embed[i]
+		hostEmbeds := host.embeds()
+		for i := range hostEmbeds {
+			e := &hostEmbeds[i]
 			if !isInlineEmbed(e.Open) {
 				continue
 			}
 			eMax := searchLimit - 1
 			if bestIdx >= 0 {
-				if len(e.Open) > len(host.embed[bestIdx].Open) {
+				if len(e.Open) > len(hostEmbeds[bestIdx].Open) {
 					eMax = bestAt
 				} else {
 					eMax = bestAt - 1
@@ -369,76 +469,27 @@ func (s *Scanner) scanTagBodyWithInline(dst []Span, host *Language, src string, 
 			if rel < 0 {
 				continue
 			}
-			at := base + rel
-			if at > eMax {
-				continue
-			}
-			if at < bestAt || (at == bestAt && bestIdx >= 0 && len(e.Open) > len(host.embed[bestIdx].Open)) {
+			if at := base + rel; at <= eMax {
 				bestIdx = i
 				bestAt = at
 			}
 		}
 		if bestIdx >= 0 {
-			e := &host.embed[bestIdx]
-			if bestAt > base && f0.lang != nil {
-				if f0.state.inHeredoc() {
-					dst, f0.state = s.scanHeredocShifted(dst, f0.lang, src, base, bestAt, f0.state, f0.hd)
-				} else {
-					dst, f0.state = s.scanShifted(dst, f0.lang, src, base, bestAt, f0.state, &f0.hd)
-				}
-			}
-			openEnd := bestAt + len(e.Open)
-			dst = s.emitSpan(dst, bestAt, openEnd, Tag)
-			initSt := scanState(0)
-			if e.Lang != nil && e.Lang.regex {
-				initSt = stateExpr
-			}
-			if relClose := findEmbedClose(src[openEnd:], initSt, e.Close, e.Lang); relClose >= 0 {
-				closePos := openEnd + relClose
-				closeStart := inlineCloseTrim(host, src, openEnd, closePos, e.Close)
-				if openEnd < closeStart {
-					if e.Lang != nil {
-						dst, _ = s.scanShifted(dst, e.Lang, src, openEnd, closeStart, initSt, nil)
-					} else {
-						dst = s.emitSpan(dst, openEnd, closeStart, Comment)
-					}
-				}
-				closeEnd := min(closePos+len(e.Close), len(src))
-				dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
-				base = closeEnd
+			e := &hostEmbeds[bestIdx]
+			dst = s.scanFrameRange(dst, f0, src, base, bestAt, false)
+			var closed bool
+			dst, base, closed = s.scanInlineEmbed(dst, host, e.Lang, src, bestAt, e.Open, e.Close, stack, 1)
+			if closed {
 				continue
-			}
-			// Inline embed stays open past EOL: push onto frames[1].
-			stack.push(1, embedFrame{lang: e.Lang, close: e.Close, state: initSt})
-			if openEnd < len(src) {
-				if e.Lang != nil {
-					f1 := &stack.frames[1]
-					dst, f1.state = s.scanShifted(dst, e.Lang, src, openEnd, len(src), initSt, &f1.hd)
-				} else {
-					dst = s.emitSpan(dst, openEnd, len(src), Comment)
-				}
 			}
 			return dst, st
 		}
 		if closeAt >= 0 {
-			if closeAt > base && f0.lang != nil {
-				if f0.state.inHeredoc() {
-					dst, f0.state = s.scanHeredocShifted(dst, f0.lang, src, base, closeAt, f0.state, f0.hd)
-				} else {
-					dst, f0.state = s.scanShifted(dst, f0.lang, src, base, closeAt, f0.state, &f0.hd)
-				}
-			}
+			dst = s.scanFrameRange(dst, f0, src, base, closeAt, false)
 			stack.popTo(0)
 			return s.scanHostFrom(dst, host, src, closeAt, st, stack, 0, hds, seenHost)
 		}
-		if f0.lang != nil {
-			if f0.state.inHeredoc() {
-				dst, f0.state = s.scanHeredocShifted(dst, f0.lang, src, base, len(src), f0.state, f0.hd)
-			} else {
-				dst, f0.state = s.scanShifted(dst, f0.lang, src, base, len(src), f0.state, &f0.hd)
-			}
-		}
-		return dst, st
+		return s.scanFrameRange(dst, f0, src, base, len(src), false), st
 	}
 	return dst, st
 }
@@ -460,17 +511,13 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 		// any open multiline attribute string.
 		if in.openTag {
 			scanFrom := 0
-			if st.inString() {
-				if idx := st.rule() - 1; idx >= 0 && idx < len(host.strings) {
-					q := host.strings[idx].Quote
-					if end := findQuoteClose(src, 0, len(src), q, 0); end >= 0 {
-						scanFrom = end + 1
-					} else {
-						return s.scanShifted(dst, host, src, 0, len(src), st, hds)
-					}
+			if end, hasRule := hostStringClose(host, src, 0, st); hasRule {
+				if end < 0 {
+					return s.scanShifted(dst, host, src, 0, len(src), st, hds)
 				}
+				scanFrom = end + 1
 			}
-			inlineCapable := host != nil && host.prepared().hasInlineEmbed
+			inlineCapable := hasInlineEmbed(host)
 			gt := findTagEnd(src, scanFrom, inlineCapable)
 			tagSlice := src[scanFrom:]
 			if gt >= 0 {
@@ -523,33 +570,11 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 				dst = s.emitTrimmedSpan(dst, src, Punct)
 				return dst, st &^ stateOpenMask
 			}
-			if in.lang != nil {
-				if in.state.inHeredoc() {
-					if in.hd != nil {
-						dst, in.state = in.hd.line(dst, in.lang, src, in.state, &s.dels, s.maxEmit())
-					} else {
-						in.state &^= stateHeredoc
-					}
-				} else {
-					dst, in.state = in.lang.scanLine(dst, src, in.state, &s.dels, &in.hd, s.maxEmit())
-				}
-			}
-			return dst, st
+			return s.scanFrameLine(dst, in, src), st
 		}
 		if in.fc != 0 {
 			if !fenceCloses(src, in.fc, int(in.fn)) {
-				if in.lang != nil {
-					if in.state.inHeredoc() {
-						if in.hd != nil {
-							dst, in.state = in.hd.line(dst, in.lang, src, in.state, &s.dels, s.maxEmit())
-						} else {
-							in.state &^= stateHeredoc
-						}
-					} else {
-						dst, in.state = in.lang.scanLine(dst, src, in.state, &s.dels, &in.hd, s.maxEmit())
-					}
-				}
-				return dst, st
+				return s.scanFrameLine(dst, in, src), st
 			}
 			// A fence closer is never an opener. Emit the closing fence run as
 			// a String without running markdown's triple-backtick rule so 6+
@@ -561,89 +586,29 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 		// Embedded heredoc closing on the same line as an inline close marker
 		// (e.g. PHP `EOT; ?> <p>hi</p>`): close the heredoc prefix first, then
 		// check the suffix for `?>` or normal embedded code.
-		base := 0
-		if in.state.inHeredoc() {
-			if in.hd == nil {
-				in.state &^= stateHeredoc
-			} else {
-				end, closed := in.hd.closeEnd(src)
-				if !closed {
-					dst, in.state = in.hd.line(dst, in.lang, src, in.state, &s.dels, s.maxEmit())
-					return dst, st
-				}
-				dst = s.emitSpan(dst, 0, end, String)
-				in.hd.close(int(in.hd.q[0]))
-				if in.hd.n == 0 {
-					in.state &^= stateHeredoc
-				}
-				if end >= len(src) {
-					return dst, st
-				}
-				base = end
-			}
-		}
-		closeRel := findEmbedClose(src[base:], in.state, in.close, in.lang)
-		if closeRel < 0 {
-			if in.lang == nil {
-				dst = s.emitSpan(dst, base, len(src), Comment)
-				return dst, st
-			}
-			if in.state.inHeredoc() {
-				dst, in.state = s.scanHeredocShifted(dst, in.lang, src, base, len(src), in.state, in.hd)
-			} else {
-				dst, in.state = s.scanShifted(dst, in.lang, src, base, len(src), in.state, &in.hd)
-			}
+		dst, resumeAt, closed := s.scanFrameUntilClose(dst, host, src, stack, level)
+		if !closed || resumeAt >= len(src) {
 			return dst, st
 		}
-		closeAt := base + closeRel
-		closeMark := in.close
-		inlineClose := isInlineClose(closeMark)
-		closeStart := closeAt
-		if inlineClose {
-			closeStart = inlineCloseTrim(host, src, base, closeAt, closeMark)
-		}
-		if closeStart > base {
-			if in.lang == nil {
-				dst = s.emitSpan(dst, base, closeStart, Comment)
-			} else if in.state.inHeredoc() {
-				dst, in.state = s.scanHeredocShifted(dst, in.lang, src, base, closeStart, in.state, in.hd)
-			} else {
-				dst, in.state = s.scanShifted(dst, in.lang, src, base, closeStart, in.state, &in.hd)
-			}
-		}
-		stack.popTo(level)
-		if inlineClose {
-			closeEnd := min(closeAt+len(closeMark), len(src))
-			dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
-			if closeEnd < len(src) {
-				return s.scanHostFrom(dst, host, src, closeEnd, st, stack, level, hds, seenHost)
-			}
-			return dst, st
-		}
-		return s.scanHostFrom(dst, host, src, closeAt, st, stack, level, hds, seenHost)
+		return s.scanHostFrom(dst, host, src, resumeAt, st, stack, level, hds, seenHost)
 	}
-	if host != nil && len(host.embed) > 0 {
+	if host != nil && host.embed != embNone {
 		return s.scanHostFrom(dst, host, src, 0, st, stack, level, hds, seenHost)
 	}
-	if seenHost != nil && !*seenHost && !isBlankLine(src) {
-		*seenHost = true
-	}
+	markSeenHost(seenHost, src)
 	return host.scanLine(dst, src, st, &s.dels, hds, s.maxEmit())
 }
 
-func appendTrimmedSpan(dst []Span, src string, class Class) []Span {
-	first := 0
+func trimBlankBounds(src string) (first, end int) {
+	first = 0
 	for first < len(src) && blank(src[first]) {
 		first++
 	}
-	end := len(src)
+	end = len(src)
 	for end > first && blank(src[end-1]) {
 		end--
 	}
-	if first < end && first <= slab.TokenMax {
-		dst = append(dst, Span{int32(first), int32(end), class})
-	}
-	return dst
+	return first, end
 }
 
 func isBlankLine(src string) bool {
@@ -659,14 +624,7 @@ func isTrimmedLine(src, want string) bool {
 	if want == "" {
 		return false
 	}
-	first := 0
-	for first < len(src) && blank(src[first]) {
-		first++
-	}
-	end := len(src)
-	for end > first && blank(src[end-1]) {
-		end--
-	}
+	first, end := trimBlankBounds(src)
 	return end-first == len(want) && src[first:end] == want
 }
 
@@ -752,23 +710,6 @@ func (s *Scanner) scanShifted(dst []Span, lang *Language, src string, from, to i
 	return dst, st
 }
 
-// scanHeredocShifted scans src[from:to] through hd, shifting every emitted span by from.
-func (s *Scanner) scanHeredocShifted(dst []Span, lang *Language, src string, from, to int, st scanState, hd *heredocSet) ([]Span, scanState) {
-	if hd == nil {
-		return dst, st &^ stateHeredoc
-	}
-	me := -1
-	if !s.noEmit {
-		me = slab.TokenMax - from
-	}
-	prev := len(dst)
-	dst, st = hd.line(dst, lang, src[from:to], st, &s.dels, me)
-	if prev < len(dst) {
-		shiftSpans(dst, prev, from)
-	}
-	return dst, st
-}
-
 // scanHostFrom scans src[base:] in host mode, handling zero, one, or many
 // inline or multiline embedded regions on the same line while keeping host
 // scanner state intact across segments.
@@ -779,15 +720,18 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 		}
 		return dst, st
 	}
-	inlineCapable := host.prepared().hasInlineEmbed
+	inlineCapable := hasInlineEmbed(host)
 	for base < len(src) {
-		if st.inBlock() {
-			if seenHost != nil && !*seenHost && !isBlankLine(src[base:]) {
-				*seenHost = true
+		if st.inBlock() || (st.raw() && host.hasFlag(lfMarkup)) {
+			markSeenHost(seenHost, src[base:])
+			// Inside an open block comment or <![CDATA[ ... ]]> block, do not match embed tags.
+			closeDelim := "]]>"
+			if st.inBlock() {
+				closeDelim = host.blockPair()[1]
 			}
-			if host.block[1] != "" {
-				if k := strings.Index(src[base:], host.block[1]); k >= 0 {
-					end := base + k + len(host.block[1])
+			if closeDelim != "" {
+				if k := strings.Index(src[base:], closeDelim); k >= 0 {
+					end := base + k + len(closeDelim)
 					dst, st = s.scanShifted(dst, host, src, base, end, st, hds)
 					base = end
 					continue
@@ -795,38 +739,15 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			}
 			return s.scanShifted(dst, host, src, base, len(src), st, hds)
 		}
-		if st.raw() && host.markup {
-			if seenHost != nil && !*seenHost && !isBlankLine(src[base:]) {
-				*seenHost = true
-			}
-			// Inside an open <![CDATA[ ... ]]> block, do not match embed tags.
-			if k := strings.Index(src[base:], "]]>"); k >= 0 {
-				end := base + k + 3
-				dst, st = s.scanShifted(dst, host, src, base, end, st, hds)
-				base = end
-				continue
-			}
-			return s.scanShifted(dst, host, src, base, len(src), st, hds)
-		}
 		inStr := st.inString()
 		if inStr && !inlineCapable {
-			if seenHost != nil && !*seenHost && !isBlankLine(src[base:]) {
-				*seenHost = true
-			}
+			markSeenHost(seenHost, src[base:])
 			return s.scanShifted(dst, host, src, base, len(src), st, hds)
 		}
 
 		// When inside an open host attribute string (e.g. `<a href="<?= $a ?>/<?= $b ?>">`),
 		// only allow inline embeds (<?php, <?=, <%=) that appear BEFORE the string closes.
-		strClose := -1
-		if inStr {
-			if idx := st.rule() - 1; idx >= 0 && idx < len(host.strings) {
-				q := host.strings[idx].Quote
-				if end := findQuoteClose(src, base, len(src), q, 0); end >= 0 {
-					strClose = end
-				}
-			}
-		}
+		strClose, _ := hostStringClose(host, src, base, st)
 
 		// Pick the leftmost embed opener in src[base:] that is not hidden inside
 		// a host comment (<!-- <script> -->) or attribute string (<input placeholder="<script>">).
@@ -840,8 +761,9 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 		if inStr && strClose >= 0 && strClose-base < limit {
 			limit = strClose - base
 		}
-		for i := range host.embed {
-			e := &host.embed[i]
+		hostEmbeds := host.embeds()
+		for i := range hostEmbeds {
+			e := &hostEmbeds[i]
 			if inStr && !isInlineEmbed(e.Open) {
 				continue
 			}
@@ -853,14 +775,14 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			}
 			eLimit := limit
 			if bestIdx >= 0 {
-				if len(e.Open) > len(host.embed[bestIdx].Open) {
+				if len(e.Open) > len(hostEmbeds[bestIdx].Open) {
 					eLimit = min(eLimit, bestAt)
 				} else {
 					eLimit = min(eLimit, bestAt-1)
 				}
 			}
 			picked, fc, fn, at, matched := e.matchUncommented(host, src[base:], inStr, inTag, eLimit)
-			if matched && (at < bestAt || (at == bestAt && bestIdx >= 0 && len(e.Open) > len(host.embed[bestIdx].Open))) {
+			if matched {
 				bestIdx = i
 				bestAt = at
 				bestPicked = picked
@@ -879,9 +801,7 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			continue
 		}
 		if bestIdx < 0 {
-			if seenHost != nil && !*seenHost && !isBlankLine(src[base:]) {
-				*seenHost = true
-			}
+			markSeenHost(seenHost, src[base:])
 			return s.scanShifted(dst, host, src, base, len(src), st, hds)
 		}
 		if bestFC != 0 {
@@ -896,7 +816,7 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			return dst, st &^ stateOpenMask
 		}
 
-		e := &host.embed[bestIdx]
+		e := &hostEmbeds[bestIdx]
 		if e.LineFence {
 			dst = s.emitTrimmedSpan(dst, src, Punct)
 			stack.push(level, embedFrame{lang: bestPicked, close: e.Close, lineFence: true})
@@ -910,36 +830,10 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			if absAt > base {
 				dst, st = s.scanShifted(dst, host, src, base, absAt, st, hds)
 			}
-			openEnd := absAt + len(e.Open)
-			dst = s.emitSpan(dst, absAt, openEnd, Tag)
-			initSt := scanState(0)
-			if bestPicked != nil && bestPicked.regex {
-				initSt = stateExpr
-			}
-			if relClose := findEmbedClose(src[openEnd:], initSt, e.Close, bestPicked); relClose >= 0 {
-				closeAt := openEnd + relClose
-				closeStart := inlineCloseTrim(host, src, openEnd, closeAt, e.Close)
-				if openEnd < closeStart {
-					if bestPicked != nil {
-						dst, _ = s.scanShifted(dst, bestPicked, src, openEnd, closeStart, initSt, nil)
-					} else {
-						// Comment embed like <%# ... %> or {# ... #} has Lang == nil.
-						dst = s.emitSpan(dst, openEnd, closeStart, Comment)
-					}
-				}
-				closeEnd := min(closeAt+len(e.Close), len(src))
-				dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
-				base = closeEnd
+			var closed bool
+			dst, base, closed = s.scanInlineEmbed(dst, host, bestPicked, src, absAt, e.Open, e.Close, stack, level)
+			if closed {
 				continue
-			}
-			stack.push(level, embedFrame{lang: bestPicked, close: e.Close, state: initSt})
-			if openEnd < len(src) {
-				if bestPicked != nil {
-					in := &stack.frames[level]
-					dst, in.state = s.scanShifted(dst, bestPicked, src, openEnd, len(src), initSt, &in.hd)
-				} else {
-					dst = s.emitSpan(dst, openEnd, len(src), Comment)
-				}
 			}
 			return dst, st
 		}
@@ -994,8 +888,10 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 func pickEmbedAttrLang(e *embedRule, tagSlice string) *Language {
 	if e.Attr != "" && len(e.ByAttr) > 0 {
 		if v, ok := attrValue(tagSlice, e.Attr); ok {
-			if l := lookupFold(e.ByAttr, v); l != nil {
-				return l
+			for _, a := range e.ByAttr {
+				if strings.EqualFold(a.attr, v) {
+					return a.lang
+				}
 			}
 		}
 	}
@@ -1013,21 +909,6 @@ func pickEmbedAttrLang(e *embedRule, tagSlice string) *Language {
 		}
 	}
 	return nil
-}
-
-// lookupFold looks up v in a small lowercase-keyed map without allocating.
-func lookupFold(m map[string]*Language, v string) *Language {
-	if l, ok := m[v]; ok {
-		return l
-	}
-	if len(v) > 32 {
-		return nil
-	}
-	var buf [32]byte
-	for i := range len(v) {
-		buf[i] = lowerASCII(v[i])
-	}
-	return m[string(buf[:len(v)])]
 }
 
 // matchUncommented reports the leftmost occurrence of e in src at or before
@@ -1082,7 +963,7 @@ func (e *embedRule) matchUncommented(host *Language, src string, inStr, inTag bo
 		// Inspect attributes only within this opening tag so a later tag
 		// on the same line cannot influence this region's language.
 		tagEnd := len(src)
-		if gt := findTagEnd(src, at+len(e.Open), host != nil && host.prepared().hasInlineEmbed); gt >= 0 {
+		if gt := findTagEnd(src, at+len(e.Open), hasInlineEmbed(host)); gt >= 0 {
 			tagEnd = gt + 1
 		}
 		if picked := pickEmbedAttrLang(e, src[at:tagEnd]); picked != nil {
@@ -1102,27 +983,25 @@ func (e *embedRule) matchUncommented(host *Language, src string, inStr, inTag bo
 // Scanning monotonically keeps matchUncommented O(N) even when a single line
 // contains thousands of hidden embed openers inside a comment or attribute.
 type hostHiddenScanner struct {
-	open      string
-	closeMark string
-	pos       int
-	attrQuote byte
-	hasBlock  bool
-	heex      bool
-	checkAttr bool
-	inTag     bool
-	inCmt     bool
-	inCDATA   bool
-	init      bool
+	open        string
+	closeMark   string
+	activeClose string // non-empty while inside a host block comment or CDATA block
+	pos         int
+	attrQuote   byte
+	hasBlock    bool
+	heex        bool
+	checkAttr   bool
+	inTag       bool
+	init        bool
 }
 
 func (h *hostHiddenScanner) reset(host *Language, checkAttr, inTag bool) {
 	h.init = true
 	h.pos = 0
+	h.activeClose = ""
 	h.attrQuote = 0
 	h.checkAttr = checkAttr
 	h.inTag = inTag
-	h.inCmt = false
-	h.inCDATA = false
 	if host == nil {
 		h.open = ""
 		h.closeMark = ""
@@ -1130,9 +1009,10 @@ func (h *hostHiddenScanner) reset(host *Language, checkAttr, inTag bool) {
 		h.heex = false
 		return
 	}
-	h.open, h.closeMark = host.block[0], host.block[1]
+	bp := host.blockPair()
+	h.open, h.closeMark = bp[0], bp[1]
 	h.hasBlock = h.open != "" && h.closeMark != ""
-	h.heex = host.prepared().heex
+	h.heex = host.prepared().has(pfHeex)
 }
 
 // advanceTo advances h monotonically to target and reports whether target sits
@@ -1142,35 +1022,23 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 	if target <= 0 {
 		return false
 	}
-	if !h.checkAttr && !h.inCmt && !h.inCDATA && h.attrQuote == 0 &&
+	if !h.checkAttr && h.activeClose == "" && h.attrQuote == 0 &&
 		(!h.hasBlock || !strings.Contains(src[h.pos:target], h.open)) &&
 		!strings.Contains(src[h.pos:target], "<![CDATA[") {
 		h.pos = target
 		return false
 	}
 	for h.pos < target {
-		if h.inCmt {
-			rel := strings.Index(src[h.pos:target], h.closeMark)
+		if h.activeClose != "" {
+			rel := strings.Index(src[h.pos:target], h.activeClose)
 			if rel < 0 {
-				if next := target - (len(h.closeMark) - 1); next > h.pos {
+				if next := target - (len(h.activeClose) - 1); next > h.pos {
 					h.pos = next
 				}
 				return true
 			}
-			h.pos += rel + len(h.closeMark)
-			h.inCmt = false
-			continue
-		}
-		if h.inCDATA {
-			rel := strings.Index(src[h.pos:target], "]]>")
-			if rel < 0 {
-				if next := target - 2; next > h.pos {
-					h.pos = next
-				}
-				return true
-			}
-			h.pos += rel + 3
-			h.inCDATA = false
+			h.pos += rel + len(h.activeClose)
+			h.activeClose = ""
 			continue
 		}
 		if h.attrQuote != 0 {
@@ -1185,44 +1053,33 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 		}
 		k := h.pos
 		c := src[k]
-		if !h.inTag && h.hasBlock && c == h.open[0] && k+len(h.open) <= target && strings.HasPrefix(src[k:], h.open) {
-			h.inCmt = true
-			h.pos = k + len(h.open)
-			continue
-		}
-		if !h.inTag && c == '<' && k+len("<![CDATA[") <= target && strings.HasPrefix(src[k:], "<![CDATA[") {
-			h.inCDATA = true
-			h.pos = k + len("<![CDATA[")
-			continue
-		}
-		if !h.inTag && c == '<' && k+1 < target {
-			next := src[k+1]
-			if isIdentStart(next) || next == '/' {
-				h.inTag = true
-				h.pos = k + 2
+		if !h.inTag {
+			if h.hasBlock && c == h.open[0] && k+len(h.open) <= target && strings.HasPrefix(src[k:], h.open) {
+				h.activeClose = h.closeMark
+				h.pos = k + len(h.open)
 				continue
 			}
-			if (next == '!' || next == '?') && k+2 < target && isIdentStart(src[k+2]) {
-				h.inTag = true
-				h.pos = k + 2
-				continue
-			}
-			if h.heex && (next == '.' || next == ':') && k+2 < target && isIdentStart(src[k+2]) {
-				h.inTag = true
-				h.pos = k + 2
-				continue
-			}
-		}
-		if h.inTag {
-			if c == '"' || c == '\'' {
-				if rel := strings.IndexByte(src[k+1:target], c); rel >= 0 {
-					h.pos = k + 1 + rel + 1
+			if c == '<' {
+				if k+len("<![CDATA[") <= target && strings.HasPrefix(src[k:], "<![CDATA[") {
+					h.activeClose = "]]>"
+					h.pos = k + len("<![CDATA[")
 					continue
 				}
-				// target falls inside this attribute string.
+				if k+1 < target {
+					next := src[k+1]
+					if isIdentStart(next) || next == '/' ||
+						(k+2 < target && isIdentStart(src[k+2]) && (next == '!' || next == '?' || (h.heex && (next == '.' || next == ':')))) {
+						h.inTag = true
+						h.pos = k + 2
+						continue
+					}
+				}
+			}
+		} else {
+			if c == '"' || c == '\'' {
 				h.attrQuote = c
-				h.pos = target
-				return h.checkAttr
+				h.pos = k + 1
+				continue
 			}
 			if c == '?' && k+1 < target && src[k+1] == '>' {
 				h.inTag = false
@@ -1235,7 +1092,7 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 		}
 		h.pos = k + 1
 	}
-	return h.inCmt || h.inCDATA
+	return h.activeClose != "" || (h.attrQuote != 0 && h.checkAttr)
 }
 
 // findTagEnd returns the index of the first unquoted '>' at or after from,
@@ -1249,20 +1106,14 @@ func findTagEnd(src string, from int, inlineCapable bool) int {
 	for k := from; k < n; k++ {
 		c := src[k]
 		if inlineCapable && k+1 < n {
+			var closeMark string
+			openLen := 2
 			if c == '<' && (src[k+1] == '%' || src[k+1] == '?') {
-				closeMark := "%>"
+				closeMark = "%>"
 				if src[k+1] == '?' {
 					closeMark = "?>"
 				}
-				if end := strings.Index(src[k+2:], closeMark); end >= 0 {
-					k = k + 2 + end + len(closeMark) - 1
-					continue
-				}
-				return -1
-			}
-			if c == '{' {
-				var closeMark string
-				openLen := 2
+			} else if c == '{' {
 				switch src[k+1] {
 				case '{':
 					if k+4 < n && src[k+2] == '!' && src[k+3] == '-' && src[k+4] == '-' {
@@ -1279,13 +1130,13 @@ func findTagEnd(src string, from int, inlineCapable bool) int {
 				case '#':
 					closeMark = "#}"
 				}
-				if closeMark != "" {
-					if end := strings.Index(src[k+openLen:], closeMark); end >= 0 {
-						k = k + openLen + end + len(closeMark) - 1
-						continue
-					}
-					return -1
+			}
+			if closeMark != "" {
+				if end := strings.Index(src[k+openLen:], closeMark); end >= 0 {
+					k = k + openLen + end + len(closeMark) - 1
+					continue
 				}
+				return -1
 			}
 		}
 		switch c {
@@ -1298,6 +1149,23 @@ func findTagEnd(src string, from int, inlineCapable bool) int {
 		case '>':
 			return k
 		}
+	}
+	return -1
+}
+
+func scanEmbedString(src string, from int, rule *stringRule, triple bool, ik interpKind, p *prepared) (int, bool) {
+	var rawRule stringRule
+	if triple && p.lits&litRawTriple != 0 {
+		rawRule = stringRule{Quote: rule.Quote, MultiLine: true, Repeat: true, Interp: rule.Interp}
+		rule = &rawRule
+	}
+	end, closed, _ := scanString(src, from, rule, triple, ik, p.lits, p.has(pfLcSlash), p.has(pfHasCBlock))
+	return end, closed
+}
+
+func indexAfter(src string, from int, sub string) int {
+	if rel := strings.Index(src[from:], sub); rel >= 0 {
+		return from + rel
 	}
 	return -1
 }
@@ -1325,29 +1193,30 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 		return -1
 	}
 	p := innerLang.prepared()
+	rules := p.l.stringRules()
 	k := 0
 	if st.inBlock() {
-		if p.hasBlock {
-			if p.nest {
-				end, d := scanBlockNested(src, 0, p.blockOpen, p.blockClose, st.cDepth())
-				if d != 0 {
-					return -1
-				}
-				k = end
-			} else {
-				end := strings.Index(src, p.blockClose)
-				if end < 0 {
-					return -1
-				}
-				k = end + len(p.blockClose)
-			}
-		} else {
+		if !p.has(pfHasBlock) {
 			return -1
+		}
+		bp := p.l.blockPair()
+		if p.has(pfNest) {
+			end, d := scanBlockNested(src, 0, bp[0], bp[1], st.cDepth())
+			if d != 0 {
+				return -1
+			}
+			k = end
+		} else {
+			end := strings.Index(src, bp[1])
+			if end < 0 {
+				return -1
+			}
+			k = end + len(bp[1])
 		}
 	} else if st.inString() && !st.raw() {
 		if st.inInterp() {
-			_, openCh, closeCh, bc := openInterpConfig(st, p.strings)
-			closeAt, closeEnd, _ := scanMultilineInterpClose(src, 0, st.interpBrace(), openCh, closeCh, bc, p.lcSlash, p.lcHash, p.hasCBlock, p.hashSpace)
+			_, openCh, closeCh, bc := openInterpConfig(st, rules)
+			closeAt, closeEnd, _ := scanMultilineInterpClose(src, 0, st.interpBrace(), openCh, closeCh, bc, p.has(pfLcSlash), p.has(pfLcHash), p.has(pfHasCBlock), p.has(pfHashSpace))
 			if closeAt < 0 {
 				return -1
 			}
@@ -1355,18 +1224,13 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 		}
 		// Resume an open multiline string (e.g. Elixir """...""" or PHP "...")
 		// before looking for an inline close marker.
-		if idx := st.rule() - 1; idx >= 0 && idx < len(p.strings) {
-			rule := &p.strings[idx]
+		if idx := st.rule() - 1; idx >= 0 && idx < len(rules) {
+			rule := &rules[idx]
 			ik := rule.Interp
 			if st.isInterp() {
 				ik = interpBrace
 			}
-			triple := st.triple()
-			scanRule := rule
-			if triple && p.lits&litRawTriple != 0 {
-				scanRule = &stringRule{Quote: rule.Quote, MultiLine: true, Repeat: true, Interp: rule.Interp}
-			}
-			end, closed, _ := scanString(src, k, scanRule, triple, ik, p.lits, p.lcSlash, p.hasCBlock)
+			end, closed := scanEmbedString(src, k, rule, st.triple(), ik, p)
 			if !closed {
 				return -1
 			}
@@ -1393,34 +1257,32 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 				continue
 			}
 		}
-		if c < 128 && p.quote[c] != 0 {
-			rule := &p.strings[p.quote[c]-1]
-			open, triple := 1, false
-			if rule.Repeat && k+2 < n && src[k+1] == c && src[k+2] == c {
-				open, triple = 3, true
-			}
-			if rule.Pair {
-				if k+1 >= n || src[k+1] != c {
-					open = 0
-				} else {
-					open = 2
+		if c < 128 {
+			if qr := p.quoteRule(c); qr != 0 {
+				rule := &rules[qr-1]
+				open, triple := 1, false
+				if rule.Repeat && k+2 < n && src[k+1] == c && src[k+2] == c {
+					open, triple = 3, true
 				}
-			}
-			if open > 0 {
-				scanRule := rule
-				if triple && p.lits&litRawTriple != 0 {
-					scanRule = &stringRule{Quote: rule.Quote, MultiLine: true, Repeat: true, Interp: rule.Interp}
+				if rule.Pair {
+					if k+1 >= n || src[k+1] != c {
+						open = 0
+					} else {
+						open = 2
+					}
 				}
-				end, closed, _ := scanString(src, k+open, scanRule, triple, rule.Interp, p.lits, p.lcSlash, p.hasCBlock)
-				if !closed {
-					return -1
+				if open > 0 {
+					end, closed := scanEmbedString(src, k+open, rule, triple, rule.Interp, p)
+					if !closed {
+						return -1
+					}
+					k = end
+					continue
 				}
-				k = end
-				continue
 			}
 		}
 		if c == '/' && k+1 < n {
-			if p.hasCBlock && src[k+1] == '*' {
+			if p.has(pfHasCBlock) && src[k+1] == '*' {
 				end := strings.Index(src[k+2:], "*/")
 				if end < 0 {
 					return -1
@@ -1428,32 +1290,26 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 				k = k + 2 + end + 2
 				continue
 			}
-			if p.lcSlash && src[k+1] == '/' {
+			if p.has(pfLcSlash) && src[k+1] == '/' {
 				// Inline close marker terminates a `//` single-line comment.
-				if rel := strings.Index(src[k+2:], closeMark); rel >= 0 {
-					return k + 2 + rel
-				}
-				return -1
+				return indexAfter(src, k+2, closeMark)
 			}
-			if p.regex && src[k+1] != '=' && exprOKAt(src, k, st) {
+			if p.has(pfRegex) && src[k+1] != '=' && exprOKAt(src, k, st) {
 				if end, ok := scanRegex(src, k+1); ok {
 					k = end
 					continue
 				}
 			}
 		}
-		if p.lcHash && c == '#' {
+		if p.has(pfLcHash) && c == '#' {
 			// Guard PHP 8 attributes (`#[Attr("?>")]`) and hashSpace languages.
-			attr := p.attrs && k+1 < n && src[k+1] == '['
-			hashOK := !p.hashSpace || k == 0 || isSpaceByte(src[k-1]) ||
-				(p.vars && (src[k-1] == ';' || src[k-1] == '|' || src[k-1] == '&' || src[k-1] == '(' || src[k-1] == ')'))
+			attr := p.has(pfAttrs) && k+1 < n && src[k+1] == '['
+			hashOK := !p.has(pfHashSpace) || k == 0 || isSpaceByte(src[k-1]) ||
+				(p.has(pfVars) && (src[k-1] == ';' || src[k-1] == '|' || src[k-1] == '&' || src[k-1] == '(' || src[k-1] == ')'))
 			if !attr && hashOK {
 				// Inline close marker terminates a `#` comment even if the comment
 				// holds apostrophes.
-				if rel := strings.Index(src[k+1:], closeMark); rel >= 0 {
-					return k + 1 + rel
-				}
-				return -1
+				return indexAfter(src, k+1, closeMark)
 			}
 		}
 		if c == closeMark[0] && strings.HasPrefix(src[k:], closeMark) {
@@ -1464,48 +1320,40 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 	return -1
 }
 
-// openAt is where an embed's opener starts, or -1. Markup opens the same region
-// in any case; openers ending in a name byte (`<script`, `<?php`) require a
-// word boundary so `<scripting` opens none, while punctuation-ended openers
-// (`<?=`, `<%=`, `<%`, `<%#`) match directly before identifiers (`<?=foo()?>`).
-func openAt(src, open string) int {
-	if open == "" || len(open) > len(src) {
+// foldIndexAfter returns the byte index where needle appears at or after off
+// (ASCII case-insensitively), optionally requiring a non-nameByte boundary
+// immediately after the match, or -1.
+func foldIndexAfter(src string, off int, needle string, needBoundary bool) int {
+	if needle == "" || off < 0 || off+len(needle) > len(src) {
 		return -1
 	}
-	needBoundary := nameByte(open[len(open)-1])
-	first := open[0]
-	if !isASCIILetter(first) {
-		limit := len(src) - len(open)
-		for i := 0; i <= limit; {
+	first := needle[0]
+	fast := !isASCIILetter(first)
+	limit := len(src) - len(needle)
+	for i := off; i <= limit; i++ {
+		if fast {
 			rel := strings.IndexByte(src[i:limit+1], first)
 			if rel < 0 {
 				return -1
 			}
 			i += rel
-			if foldAt(src, i, open) {
-				if !needBoundary {
-					return i
-				}
-				if j := i + len(open); j == len(src) || !nameByte(src[j]) {
-					return i
-				}
-			}
-			i++
 		}
-		return -1
-	}
-	for i := 0; i+len(open) <= len(src); i++ {
-		if !foldAt(src, i, open) {
-			continue
-		}
-		if !needBoundary {
-			return i
-		}
-		if j := i + len(open); j == len(src) || !nameByte(src[j]) {
+		if foldAt(src, i, needle) && (!needBoundary || i+len(needle) == len(src) || !nameByte(src[i+len(needle)])) {
 			return i
 		}
 	}
 	return -1
+}
+
+// openAt is where an embed's opener starts, or -1. Markup opens the same region
+// in any case; openers ending in a name byte (`<script`, `<?php`) require a
+// word boundary so `<scripting` opens none, while punctuation-ended openers
+// (`<?=`, `<%=`, `<%`, `<%#`) match directly before identifiers (`<?=foo()?>`).
+func openAt(src, open string) int {
+	if open == "" {
+		return -1
+	}
+	return foldIndexAfter(src, 0, open, nameByte(open[len(open)-1]))
 }
 
 // selfClosingAt reports whether the tag spanning src[off..gt] ends with "/>",
@@ -1525,43 +1373,8 @@ func selfClosingAt(src string, off, gt int) bool {
 // (ASCII case-insensitively), guarding tag closers (`</script`) against longer
 // names (`</scripting>`), or -1.
 func closeIndexAfter(src string, off int, close string) int {
-	if close == "" || off < 0 || off+len(close) > len(src) {
-		return -1
-	}
 	checkBoundary := len(close) >= 2 && close[0] == '<' && close[1] == '/'
-	first := close[0]
-	if !isASCIILetter(first) {
-		limit := len(src) - len(close)
-		for i := off; i <= limit; {
-			rel := strings.IndexByte(src[i:limit+1], first)
-			if rel < 0 {
-				return -1
-			}
-			i += rel
-			if foldAt(src, i, close) {
-				if !checkBoundary {
-					return i
-				}
-				if j := i + len(close); j == len(src) || !nameByte(src[j]) {
-					return i
-				}
-			}
-			i++
-		}
-		return -1
-	}
-	for i := off; i+len(close) <= len(src); i++ {
-		if !foldAt(src, i, close) {
-			continue
-		}
-		if checkBoundary {
-			if j := i + len(close); j < len(src) && nameByte(src[j]) {
-				continue
-			}
-		}
-		return i
-	}
-	return -1
+	return foldIndexAfter(src, off, close, checkBoundary)
 }
 
 // foldAt reports whether src has want at i, comparing ASCII case-insensitively.

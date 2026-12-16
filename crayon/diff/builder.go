@@ -237,19 +237,39 @@ func (b *Builder) emit() uint64 {
 	if len(b.buf) == 0 {
 		return 0
 	}
-	need := min(len(b.buf), 0xffff)
+	need := len(b.buf)
+	if b.buf[len(b.buf)-1].End-b.buf[0].Start > slab.TokenMaxLen {
+		need = 0
+		for _, s := range b.buf {
+			if s.Start < 0 || s.Start > slab.TokenMax || s.End <= s.Start {
+				continue
+			}
+			n := int(min(s.End, slab.TokenMax) - s.Start)
+			need += (n + slab.TokenMaxLen - 1) / slab.TokenMaxLen
+		}
+		if need == 0 {
+			return 0
+		}
+	}
+	need = min(need, 0xffff)
 	slabIdx, off, dst := b.idx.store.Reserve(need)
+	_ = dst[need-1]
 	cnt := 0
 	for _, s := range b.buf {
-		if s.Start <= slab.TokenMax && s.End-s.Start > slab.TokenMaxLen {
-			s.End = s.Start + slab.TokenMaxLen
+		if s.Start < 0 || s.Start > slab.TokenMax || s.End <= s.Start {
+			continue
 		}
-		if w, ok := s.Pack(); ok {
-			dst[cnt] = w
+		end := min(s.End, slab.TokenMax)
+		for pos := s.Start; pos < end && cnt < need; {
+			n := min(end-pos, slab.TokenMaxLen)
+			dst[cnt] = crayon.Token(uint32(pos)<<(slab.TokenLenBits+slab.TokenClassBits) |
+				uint32(n-1)<<slab.TokenClassBits |
+				uint32(s.Class)&slab.TokenClassMask)
 			cnt++
-			if cnt == need {
-				break
-			}
+			pos += n
+		}
+		if cnt == need {
+			break
 		}
 	}
 	return b.idx.store.Commit(slabIdx, off, cnt)

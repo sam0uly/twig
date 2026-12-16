@@ -263,13 +263,7 @@ func (s *asciiSet) has(c byte) bool {
 
 // ctxSentinel marks a contextual keyword entry in wordTab so the length
 // bitmask passes it to lookupWordCtx while plain lookupWord treats it as a miss.
-const ctxSentinel = Class(0xff)
-
-// wordSlot is one entry in prepared's flat open-addressed word table.
-type wordSlot struct {
-	word  string
-	class Class
-}
+const ctxSentinel = Class(31)
 
 // Fast per-byte dispatch classes precomputed for each Language in prepared.
 const (
@@ -282,145 +276,217 @@ const (
 	dispSpecial
 )
 
+// Packed boolean flags in prepared.flags.
+const (
+	pfNoCase uint64 = 1 << iota
+	pfFastIdent
+	pfHasLineStart
+	pfHasLitCheck
+	pfHasRaw
+	pfHasBlock
+	pfHasBlockAlt
+	pfNestAlt
+	pfLuaBlock
+	pfDocBlock
+	pfLcSlash
+	pfLcHash
+	pfHasCBlock
+	pfVars
+	pfHyphen
+	pfAttrs
+	pfHashSpace
+	pfCmtFirst
+	pfAtoms
+	pfRawPython
+	pfNest
+	pfRegex
+	pfPreproc
+	pfMustache
+	pfVue
+	pfSvelte
+	pfHeex
+	pfAstro
+	pfCWideStr
+	pfIsLisp
+	pfNoSpaceCall
+	pfInterp
+	pfBlockScalar
+	pfBackslashCmd
+	pfNumSuffix
+	pfHasInlineEmbed
+	pfBraceStr
+	pfPlainHooks
+	pfIsPerl
+	pfCsGenerics
+)
+
+// Bit layout for each 32-bit slot in prepared.wordTab (0 marks an empty slot):
+//
+//	bits 0..4   (5 bits): Class (1..22, or 31 = ctxSentinel)
+//	bits 5..9   (5 bits): word length (1..31)
+//	bits 10..26 (17 bits): byte offset in wordBase, or ctx rule index when Class == ctxSentinel
+//	bits 27..31 (5 bits): high 5 bits of wordHash
+const (
+	wsLenShift = 5
+	wsOffShift = 10
+	wsOffMask  = 0x1ffff
+	wsTagShift = 27
+	wsTagLenM  = uint32(0x1f)<<wsTagShift | uint32(0x1f)<<wsLenShift
+)
+
 // prepared holds precomputed lookup tables for a [Language], built lazily on
 // first use so unused languages allocate no memory at startup.
 type prepared struct {
-	dispatch       [256]uint8
-	wordLenMask    [256]uint32
-	wordTab        []wordSlot
-	wordMask       uint32
-	lc             []string
-	doc            []string
-	blockOpen      string
-	blockClose     string
-	blockAltOpen   string
-	blockAltCls    string
-	strings        []stringRule
-	raw            []rawKind
-	lineStr        string
-	lcFirst        asciiSet
-	docFirst       asciiSet
-	rawFirst       asciiSet
-	quote          [128]int8
-	lits           literalFlags
-	rawMask        uint16
-	keySep         byte
-	heading        byte
-	hd             heredocKind
-	atPrefix       atKind
-	noCase         bool
-	fastIdent      bool
-	hasLineStart   bool
-	hasLitCheck    bool
-	hasRaw         bool
-	hasBlock       bool
-	hasBlockAlt    bool
-	nestAlt        bool
-	luaBlock       bool
-	docBlock       bool
-	lcSlash        bool
-	lcHash         bool
-	hasCBlock      bool
-	vars           bool
-	hyphen         bool
-	attrs          bool
-	hashSpace      bool
-	cmtFirst       bool
-	atoms          bool
-	rawPython      bool
-	nest           bool
-	regex          bool
-	preproc        bool
-	mustache       bool
-	vue            bool
-	svelte         bool
-	heex           bool
-	astro          bool
-	cWideStr       bool
-	isLisp         bool
-	noSpaceCall    bool
-	interp         bool
-	blockScalar    bool
-	backslashCmd   bool
-	numSuffix      bool
-	hasInlineEmbed bool
-	braceStr       bool
-	ctxTab         []ctxRule
-	plainHooks     bool
-	docTag         Class
-	isPerl         bool
-	csGenerics     bool
+	dispatch    [128]uint8
+	wordLenMask [32]uint32
+	wordTab     []uint32
+	wordBase    string
+	flags       uint64
+	l           *Language
+	lcFirst     asciiSet
+	docFirst    asciiSet
+	rawFirst    asciiSet
+	lits        literalFlags
+	wordMask    uint32
+	rawMask     uint16
+	hd          heredocKind
+	atPrefix    atKind
+	docTag      Class
+	keySep      byte
+	heading     byte
+	quoteDbl    int8
+	quoteSgl    int8
+	quoteTick   int8
+}
+
+func (p *prepared) has(f uint64) bool { return p.flags&f != 0 }
+
+func (p *prepared) quoteRule(c byte) int8 {
+	switch c {
+	case '"':
+		return p.quoteDbl
+	case '\'':
+		return p.quoteSgl
+	case '`':
+		return p.quoteTick
+	}
+	return 0
 }
 
 var emptyStringRule stringRule
 
 // prepared returns the language's lookup tables, initializing them once on
-// first use.
-//
-// Note: The atomic pointer load provides a lock-free fast path safe for
-// concurrent readers; once published by initPrepared, *prepared is immutable.
+// first use. sync.Once guarantees initPrepared completes before any caller
+// reads l.p.
 func (l *Language) prepared() *prepared {
-	if p := l.p.Load(); p != nil {
-		return p
-	}
-	return l.initPrepared()
+	l.once.Do(l.buildPrepared)
+	return l.p
 }
 
-func (l *Language) initPrepared() *prepared {
-	l.once.Do(func() {
-		p := new(prepared)
-		p.noCase = l.noCase
-		p.wordTab, p.wordMask, p.wordLenMask = buildWordTable(l.noCase, l.contextual, l.keywords, l.types, l.consts, l.bools, l.builtins)
-		p.lc = l.lineCmt
-		for _, m := range l.lineCmt {
-			if m != "" {
-				p.lcFirst.set(m[0])
-				if l.noCase && isASCIILetter(m[0]) {
-					p.lcFirst.set(lowerASCII(m[0]))
-					p.lcFirst.set(lowerASCII(m[0]) - 'a' + 'A')
-				}
-				switch m {
-				case "//":
-					p.lcSlash = true
-				case "#":
-					p.lcHash = true
-				}
+func (l *Language) buildPrepared() {
+	p := new(prepared)
+	p.l = l
+	noCase := l.hasFlag(lfNoCase)
+	var flags uint64
+	if noCase {
+		flags |= pfNoCase
+	}
+	p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
+	lineCmts := l.lineCmts()
+	for _, m := range lineCmts {
+		if m != "" {
+			p.lcFirst.set(m[0])
+			if noCase && isASCIILetter(m[0]) {
+				p.lcFirst.set(lowerASCII(m[0]))
+				p.lcFirst.set(lowerASCII(m[0]) - 'a' + 'A')
+			}
+			switch m {
+			case "//":
+				flags |= pfLcSlash
+			case "#":
+				flags |= pfLcHash
 			}
 		}
-		p.doc = l.docCmt
-		for _, m := range l.docCmt {
-			if m != "" {
-				p.docFirst.set(m[0])
+	}
+	docCmts := l.docCmts()
+	for _, m := range docCmts {
+		if m != "" {
+			p.docFirst.set(m[0])
+		}
+	}
+	bp := l.blockPair()
+	blockOpen, blockClose := bp[0], bp[1]
+	hasBlock := blockOpen != "" && blockClose != ""
+	hasCBlock := blockOpen == "/*" && blockClose == "*/"
+	luaBlock := blockOpen == "--[["
+	bap := l.blockAltPair()
+	blockAltOpen, blockAltCls := bap[0], bap[1]
+	hasBlockAlt := blockAltOpen != "" && blockAltCls != ""
+	if hasBlock {
+		flags |= pfHasBlock
+	}
+	if hasCBlock {
+		flags |= pfHasCBlock
+	}
+	if luaBlock {
+		flags |= pfLuaBlock
+	}
+	if hasBlockAlt {
+		flags |= pfHasBlockAlt
+	}
+	if l.hasFlag(lfDocBlock) {
+		flags |= pfDocBlock
+	}
+	strRules := l.stringRules()
+	for i, r := range strRules {
+		if i >= int(stateRule)-1 {
+			break
+		}
+		v := int8(i + 1)
+		switch r.Quote {
+		case '"':
+			if p.quoteDbl == 0 {
+				p.quoteDbl = v
+			}
+		case '\'':
+			if p.quoteSgl == 0 {
+				p.quoteSgl = v
+			}
+		case '`':
+			if p.quoteTick == 0 {
+				p.quoteTick = v
 			}
 		}
-		p.blockOpen, p.blockClose = l.block[0], l.block[1]
-		p.hasBlock = p.blockOpen != "" && p.blockClose != ""
-		p.hasCBlock = p.blockOpen == "/*" && p.blockClose == "*/"
-		p.luaBlock = p.blockOpen == "--[["
-		p.blockAltOpen, p.blockAltCls = l.blockAlt[0], l.blockAlt[1]
-		p.hasBlockAlt = p.blockAltOpen != "" && p.blockAltCls != ""
-		p.docBlock = l.docBlock
-		for i, r := range l.strings {
-			if i >= int(stateRule)-1 {
-				break
+	}
+	p.keySep = l.keySep
+	p.heading = l.heading
+	if l.hasFlag(lfVars) {
+		flags |= pfVars
+	}
+	if l.hasFlag(lfHyphen) {
+		flags |= pfHyphen
+	}
+	if l.hasFlag(lfAttrs) {
+		flags |= pfAttrs
+	}
+	if l.hasFlag(lfHashSpace) {
+		flags |= pfHashSpace
+	}
+	if l.hasFlag(lfBraceStr) {
+		flags |= pfBraceStr
+	}
+	if l.hasFlag(lfCommentFirst) {
+		flags |= pfCmtFirst
+	}
+	if l.hasFlag(lfAtoms) {
+		flags |= pfAtoms
+	}
+	p.rawMask = l.rawMask
+	if p.rawMask != 0 {
+		for k := rawRust; k <= rawSingleVerbatim; k++ {
+			if p.rawMask&(1<<uint(k)) == 0 {
+				continue
 			}
-			if r.Quote < 128 && p.quote[r.Quote] == 0 {
-				p.quote[r.Quote] = int8(i + 1)
-			}
-		}
-		p.strings = l.strings
-		p.keySep = l.keySep
-		p.vars = l.vars
-		p.hyphen = l.hyphen
-		p.attrs = l.attrs
-		p.hashSpace = l.hashSpace
-		p.braceStr = l.braceStr
-		p.cmtFirst = l.commentFirst
-		p.heading = l.heading
-		p.atoms = l.atoms
-		p.raw = l.raw
-		for _, k := range l.raw {
-			p.rawMask |= 1 << uint(k)
 			switch k {
 			case rawRust:
 				p.rawFirst.set('r')
@@ -443,7 +509,7 @@ func (l *Language) initPrepared() *prepared {
 				p.rawFirst.set('u')
 				p.rawFirst.set('U')
 			case rawPython:
-				p.rawPython = true
+				flags |= pfRawPython
 				for _, ch := range []byte{'r', 'R', 'f', 'F', 'b', 'B', 'u', 'U'} {
 					p.rawFirst.set(ch)
 				}
@@ -451,176 +517,226 @@ func (l *Language) initPrepared() *prepared {
 				p.rawFirst.set('$')
 			}
 		}
-		p.nest = l.nest
-		p.nestAlt = l.nest || p.blockAltOpen == "/+"
-		p.regex = l.regex
-		p.hd = l.heredoc
-		p.preproc = l.preproc
-		p.lineStr = l.lineStr
-		p.mustache = l.mustache
-		p.vue = l.vue
-		p.svelte = l.svelte
-		p.heex = l == eexLang
-		p.astro = l == astroLang
-		p.cWideStr = l == cLang || l == cppLang || l == cudaLang
-		p.isLisp = l == lispLang || l == clojureLang || l == watLang
-		p.noSpaceCall = p.isLisp || l == haskellLang || l == ocamlLang || l == elmLang || l == fsharpLang || l == purescriptLang
-		p.lits = l.literals
-		p.interp = l.interp
-		if l.interp {
-			// An interpolated string opens on the raw rule's gate, so one
-			// byte test per character covers both.
-			p.rawFirst.set('$')
+	}
+	nestAlt := l.hasFlag(lfNest) || blockAltOpen == "/+"
+	cWideStr := l == cLang || l == cppLang || l == cudaLang
+	isLisp := l == lispLang || l == clojureLang || l == watLang
+	noSpaceCall := isLisp || l == haskellLang || l == ocamlLang || l == elmLang || l == fsharpLang || l == purescriptLang
+	p.lits = l.literals
+	if l.hasFlag(lfNest) {
+		flags |= pfNest
+	}
+	if nestAlt {
+		flags |= pfNestAlt
+	}
+	if l.hasFlag(lfRegex) {
+		flags |= pfRegex
+	}
+	p.hd = l.heredoc
+	if l.hasFlag(lfPreproc) {
+		flags |= pfPreproc
+	}
+	if l.hasFlag(lfMustache) {
+		flags |= pfMustache
+	}
+	if l.hasFlag(lfVue) {
+		flags |= pfVue
+	}
+	if l.hasFlag(lfSvelte) {
+		flags |= pfSvelte
+	}
+	if l == eexLang {
+		flags |= pfHeex
+	}
+	if l == astroLang {
+		flags |= pfAstro
+	}
+	if cWideStr {
+		flags |= pfCWideStr
+		p.rawFirst.set('L')
+		p.rawFirst.set('u')
+		p.rawFirst.set('U')
+	}
+	if isLisp {
+		flags |= pfIsLisp
+	}
+	if noSpaceCall {
+		flags |= pfNoSpaceCall
+	}
+	if l.hasFlag(lfInterp) {
+		flags |= pfInterp
+		// An interpolated string opens on the raw rule's gate, so one
+		// byte test per character covers both.
+		p.rawFirst.set('$')
+	}
+	hasRaw := p.rawMask != 0 || l.hasFlag(lfInterp) || cWideStr
+	if hasRaw {
+		flags |= pfHasRaw
+	}
+	if l.hasFlag(lfBlockScalar) {
+		flags |= pfBlockScalar
+	}
+	if l.hasFlag(lfBackslashCmd) {
+		flags |= pfBackslashCmd
+	}
+	p.atPrefix = l.atPrefix
+	if l.hasFlag(lfNumSuffix) {
+		flags |= pfNumSuffix
+	}
+	if l == perlLang {
+		flags |= pfIsPerl
+	}
+	if l == csharpLang {
+		flags |= pfCsGenerics
+	}
+	switch {
+	case p.lits&litJava != 0 || l == phpLang:
+		p.docTag = Tag
+	case p.lits&litJS != 0:
+		p.docTag = Key
+	}
+	if l.ctxRule != ctxNone || p.lits&litJava != 0 || cWideStr {
+		flags |= pfPlainHooks
+	}
+	if !l.hasFlag(lfHyphen) && p.keySep == 0 && l.ctxRule == ctxNone && !cWideStr && l != perlLang && p.lits&(litRust|litDocker|litShell|litWordSuffix|litJava) == 0 {
+		flags |= pfFastIdent
+	}
+	if p.heading != 0 || l.hasFlag(lfLineStrBackslash) || l.hasFlag(lfPreproc) || p.lits&(litYAML|litTOML|litDiff|litAsciiDoc) != 0 || l == rubyLang || l == perlLang {
+		flags |= pfHasLineStart
+	}
+	if p.lits&(litChar|litRust|litJS|litRuby|litCSS|litYAML|litMarkdown|litSized|litDollar) != 0 {
+		flags |= pfHasLitCheck
+	}
+	for _, em := range l.embeds() {
+		if isInlineEmbed(em.Open) {
+			flags |= pfHasInlineEmbed
+			break
 		}
-		if p.cWideStr {
-			p.rawFirst.set('L')
-			p.rawFirst.set('u')
-			p.rawFirst.set('U')
-		}
-		p.hasRaw = p.rawMask != 0 || p.interp || p.cWideStr
-		p.blockScalar = l.blockScalar
-		p.backslashCmd = l.backslashCmd
-		p.atPrefix = l.atPrefix
-		p.numSuffix = l.numSuffix
-		p.ctxTab = l.contextual
-		p.isPerl = l == perlLang
-		p.csGenerics = l == csharpLang
-		switch {
-		case p.lits&litJava != 0 || l == phpLang:
-			p.docTag = Tag
-		case p.lits&litJS != 0:
-			p.docTag = Key
-		}
-		p.plainHooks = p.ctxTab != nil || p.lits&litJava != 0 || p.cWideStr
-		p.fastIdent = !p.hyphen && p.keySep == 0 && p.ctxTab == nil && !p.cWideStr && !p.isPerl && p.lits&(litRust|litDocker|litShell|litWordSuffix|litJava) == 0
-		p.hasLineStart = p.heading != 0 || p.lineStr != "" || p.preproc || p.lits&(litYAML|litTOML|litDiff|litAsciiDoc) != 0 || l == rubyLang || l == perlLang
-		p.hasLitCheck = p.lits&(litChar|litRust|litJS|litRuby|litCSS|litYAML|litMarkdown|litSized|litDollar) != 0
-		for i := range l.embed {
-			if isInlineEmbed(l.embed[i].Open) {
-				p.hasInlineEmbed = true
-				break
-			}
-		}
+	}
+	p.flags = flags
 
-		// Build the per-language 256-byte fast dispatch table so normal
-		// identifiers, whitespace, digits, punctuation, and operators jump
-		// straight to their handler in one table load.
-		for c := range 256 {
-			b := byte(c)
-			switch {
-			case b == ' ' || b == '\t' || b == '\r':
-				p.dispatch[c] = dispSpace
-			case charClass[b]&ccIdentStart != 0:
-				p.dispatch[c] = dispIdent
-			case charClass[b]&ccDigit != 0:
-				p.dispatch[c] = dispDigit
-			case charClass[b]&ccPunct != 0:
-				p.dispatch[c] = dispPunct
-			case charClass[b]&ccOp != 0:
-				p.dispatch[c] = dispOp
-			default:
-				p.dispatch[c] = dispOther
+	// Build the per-language 128-byte ASCII fast dispatch table so normal
+	// identifiers, whitespace, digits, punctuation, and operators jump
+	// straight to their handler in one table load.
+	for c := range 128 {
+		b := byte(c)
+		switch {
+		case b == ' ' || b == '\t' || b == '\r':
+			p.dispatch[c] = dispSpace
+		case charClass[b]&ccIdentStart != 0:
+			p.dispatch[c] = dispIdent
+		case charClass[b]&ccDigit != 0:
+			p.dispatch[c] = dispDigit
+		case charClass[b]&ccPunct != 0:
+			p.dispatch[c] = dispPunct
+		case charClass[b]&ccOp != 0:
+			p.dispatch[c] = dispOp
+		default:
+			p.dispatch[c] = dispOther
+		}
+	}
+	setDisp := func(c byte) {
+		if c < 128 {
+			p.dispatch[c] = dispSpecial
+		}
+	}
+	if hasBlock {
+		setDisp(blockOpen[0])
+	}
+	if hasBlockAlt {
+		setDisp(blockAltOpen[0])
+	}
+	if luaBlock {
+		p.dispatch['-'] = dispSpecial
+	}
+	for _, m := range docCmts {
+		if m != "" {
+			setDisp(m[0])
+		}
+	}
+	for _, m := range lineCmts {
+		if m != "" {
+			setDisp(m[0])
+			if noCase && isASCIILetter(m[0]) {
+				p.dispatch[lowerASCII(m[0])] = dispSpecial
+				p.dispatch[lowerASCII(m[0])-'a'+'A'] = dispSpecial
 			}
 		}
-		if p.hasBlock {
-			p.dispatch[p.blockOpen[0]] = dispSpecial
-		}
-		if p.hasBlockAlt {
-			p.dispatch[p.blockAltOpen[0]] = dispSpecial
-		}
-		if p.luaBlock {
-			p.dispatch['-'] = dispSpecial
-		}
-		for _, m := range p.doc {
-			if m != "" {
-				p.dispatch[m[0]] = dispSpecial
+	}
+	if l.hasFlag(lfBlockScalar) {
+		p.dispatch['|'] = dispSpecial
+		p.dispatch['>'] = dispSpecial
+	}
+	if l.hasFlag(lfBackslashCmd) || l.hasFlag(lfBraceStr) || l == markdownLang || p.lits&(litShell|litDocker) != 0 {
+		p.dispatch['\\'] = dispSpecial
+	}
+	if l.hasFlag(lfBraceStr) {
+		p.dispatch['{'] = dispSpecial
+	}
+	if l.atPrefix != atNone {
+		p.dispatch['@'] = dispSpecial
+	}
+	if p.lits&litRust != 0 {
+		p.dispatch['r'] = dispSpecial
+		p.dispatch['#'] = dispSpecial
+		p.dispatch['\''] = dispSpecial
+	}
+	if hasRaw {
+		for c := range 128 {
+			if p.rawFirst.has(byte(c)) {
+				p.dispatch[c] = dispSpecial
 			}
 		}
-		for _, m := range p.lc {
-			if m != "" {
-				p.dispatch[m[0]] = dispSpecial
-				if p.noCase && isASCIILetter(m[0]) {
-					p.dispatch[lowerASCII(m[0])] = dispSpecial
-					p.dispatch[lowerASCII(m[0])-'a'+'A'] = dispSpecial
-				}
-			}
+	}
+	if p.lits&litMarkdown != 0 {
+		p.dispatch['`'] = dispSpecial
+		p.dispatch['*'] = dispSpecial
+		p.dispatch['_'] = dispSpecial
+	}
+	for _, r := range strRules {
+		if r.Quote < 128 {
+			p.dispatch[r.Quote] = dispSpecial
 		}
-		if p.blockScalar {
-			p.dispatch['|'] = dispSpecial
-			p.dispatch['>'] = dispSpecial
-		}
-		if p.backslashCmd || p.braceStr || l == markdownLang || p.lits&(litShell|litDocker) != 0 {
-			p.dispatch['\\'] = dispSpecial
-		}
-		if p.braceStr {
-			p.dispatch['{'] = dispSpecial
-		}
-		if p.atPrefix != atNone {
-			p.dispatch['@'] = dispSpecial
-		}
-		if p.lits&litRust != 0 {
-			p.dispatch['r'] = dispSpecial
-			p.dispatch['#'] = dispSpecial
-			p.dispatch['\''] = dispSpecial
-		}
-		if p.hasRaw {
-			for c := range 128 {
-				if p.rawFirst.has(byte(c)) {
-					p.dispatch[c] = dispSpecial
-				}
-			}
-		}
-		if p.lits&litMarkdown != 0 {
-			p.dispatch['`'] = dispSpecial
-			p.dispatch['*'] = dispSpecial
-			p.dispatch['_'] = dispSpecial
-		}
-		for _, r := range p.strings {
-			if r.Quote < 128 {
-				p.dispatch[r.Quote] = dispSpecial
-			}
-		}
-		if p.atoms {
-			p.dispatch[':'] = dispSpecial
-		}
-		if p.vars || p.lits&(litShell|litMake|litDollar) != 0 {
-			p.dispatch['$'] = dispSpecial
-		}
-		if p.lits&(litChar|litSized) != 0 {
-			p.dispatch['\''] = dispSpecial
-		}
-		if p.lits&(litJS|litCSS) != 0 {
-			p.dispatch['#'] = dispSpecial
-		}
-		if p.lits&(litRuby|litCSS) != 0 {
-			p.dispatch['@'] = dispSpecial
-		}
-		if p.lits&litRuby != 0 {
-			p.dispatch['?'] = dispSpecial
-		}
-		if p.lits&litCSS != 0 {
-			p.dispatch['!'] = dispSpecial
-			p.dispatch['-'] = dispSpecial
-		}
-		if p.lits&litYAML != 0 {
-			p.dispatch['&'] = dispSpecial
-			p.dispatch['*'] = dispSpecial
-			p.dispatch['!'] = dispSpecial
-		}
-		if l.jsx {
-			p.dispatch['<'] = dispSpecial
-			p.dispatch['{'] = dispSpecial
-			p.dispatch['}'] = dispSpecial
-		}
-		if p.regex {
-			p.dispatch['/'] = dispSpecial
-		}
-		if p.hd != hdNone {
-			p.dispatch['<'] = dispSpecial
-		}
-		l.p.Store(p)
-	})
-	return l.p.Load()
+	}
+	if l.hasFlag(lfAtoms) {
+		p.dispatch[':'] = dispSpecial
+	}
+	if l.hasFlag(lfVars) || p.lits&(litShell|litMake|litDollar) != 0 {
+		p.dispatch['$'] = dispSpecial
+	}
+	if p.lits&(litChar|litSized) != 0 {
+		p.dispatch['\''] = dispSpecial
+	}
+	if p.lits&(litJS|litCSS) != 0 {
+		p.dispatch['#'] = dispSpecial
+	}
+	if p.lits&(litRuby|litCSS) != 0 {
+		p.dispatch['@'] = dispSpecial
+	}
+	if p.lits&litRuby != 0 {
+		p.dispatch['?'] = dispSpecial
+	}
+	if p.lits&litCSS != 0 {
+		p.dispatch['!'] = dispSpecial
+		p.dispatch['-'] = dispSpecial
+	}
+	if p.lits&litYAML != 0 {
+		p.dispatch['&'] = dispSpecial
+		p.dispatch['*'] = dispSpecial
+		p.dispatch['!'] = dispSpecial
+	}
+	if l.hasFlag(lfJSX) {
+		p.dispatch['<'] = dispSpecial
+		p.dispatch['{'] = dispSpecial
+		p.dispatch['}'] = dispSpecial
+	}
+	if l.hasFlag(lfRegex) {
+		p.dispatch['/'] = dispSpecial
+	}
+	if p.hd != hdNone {
+		p.dispatch['<'] = dispSpecial
+	}
+	l.p = p
 }
 
 // wordHash computes a fast inline hash for short identifier lookups without
@@ -636,41 +752,68 @@ func wordHash(s string) uint32 {
 	return x ^ (x >> 16)
 }
 
-// wordHashBytes matches wordHash over a stack-lowercased byte buffer.
-func wordHashBytes(b []byte) uint32 {
-	n := len(b)
-	h := uint32(b[0]) | uint32(b[n-1])<<8 | uint32(n)<<16
+func wordHashFold(s string) uint32 {
+	n := len(s)
+	h := uint32(lowerASCII(s[0])) | uint32(lowerASCII(s[n-1]))<<8 | uint32(n)<<16
 	if n > 2 {
-		h ^= uint32(b[1])<<4 ^ uint32(b[n>>1])<<12
+		h ^= uint32(lowerASCII(s[1]))<<4 ^ uint32(lowerASCII(s[n>>1]))<<12
 	}
 	x := h * 0x9e3779b1
 	return x ^ (x >> 16)
 }
 
-// equalStrBytes reports whether s equals b without allocating.
-func equalStrBytes(s string, b []byte) bool {
-	if len(s) != len(b) {
+func equalFoldLower(lowerStr, word string) bool {
+	if len(lowerStr) != len(word) {
 		return false
 	}
-	for i := range len(b) {
-		if s[i] != b[i] {
+	for i := range len(word) {
+		if lowerStr[i] != lowerASCII(word[i]) {
 			return false
 		}
 	}
 	return true
 }
 
-// buildWordTable indexes the language's reserved-word lists and contextual
-// entries into an open-addressed table (load factor <= 40%) and builds a
-// per-first-byte length bitmask to reject mismatched lengths before hashing.
-func buildWordTable(noCase bool, ctx []ctxRule, lists ...string) ([]wordSlot, uint32, [256]uint32) {
-	classes := [5]Class{Keyword, Type, Constant, Boolean, Function}
-	var lenMask [256]uint32
+var wordSectionClass = [5]Class{Keyword, Type, Constant, Boolean, Function}
+
+func slotWord(base string, ctx []ctxRule, slot uint32) string {
+	off := (slot >> wsOffShift) & wsOffMask
+	if Class(slot&0x1f) == ctxSentinel {
+		return ctx[off].word
+	}
+	ln := (slot >> wsLenShift) & 31
+	return base[off : off+ln]
+}
+
+// buildWordTable indexes the language's '|'-delimited reserved-word string
+// (plus any inherited base language words) and contextual entries into a
+// compact open-addressed []uint32 table (no GC pointers) and a 32-entry
+// first-byte length bitmask. When !noCase and l.base == nil, wordBase points
+// directly to l.words with zero string allocation.
+func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
+	var lenMask [32]uint32
+	noCase := l.hasFlag(lfNoCase)
+	ctx := l.ctxRules()
+
+	// Collect word sources in inheritance order (base first, then l so l overrides).
+	var srcs [2]string
+	nsrc := 0
+	if l.base != nil && l.base.words != "" {
+		srcs[nsrc] = l.base.words
+		nsrc++
+	}
+	if l.words != "" {
+		srcs[nsrc] = l.words
+		nsrc++
+	}
+
 	n := 0
-	for _, list := range lists {
+	for si := range nsrc {
+		s := srcs[si]
 		inWord := false
-		for i := range len(list) {
-			if list[i] == ' ' || list[i] == '\t' || list[i] == '\n' {
+		for i := range len(s) {
+			c := s[i]
+			if c == ' ' || c == '|' || c == '\t' || c == '\n' {
 				inWord = false
 			} else if !inWord {
 				inWord = true
@@ -679,92 +822,135 @@ func buildWordTable(noCase bool, ctx []ctxRule, lists ...string) ([]wordSlot, ui
 		}
 	}
 	if n == 0 && len(ctx) == 0 {
-		return nil, 0, lenMask
+		return nil, 0, "", lenMask
 	}
+
+	// Build a single contiguous wordBase string. Zero allocation in the common
+	// case (!noCase && single source).
+	var wordBase string
+	var srcOffsets [2]int
+	if !noCase && nsrc == 1 {
+		wordBase = srcs[0]
+	} else {
+		total := 0
+		for si := range nsrc {
+			total += len(srcs[si])
+		}
+		var b strings.Builder
+		b.Grow(total)
+		for si := range nsrc {
+			srcOffsets[si] = b.Len()
+			s := srcs[si]
+			if noCase {
+				for i := range len(s) {
+					b.WriteByte(lowerASCII(s[i]))
+				}
+			} else {
+				b.WriteString(s)
+			}
+		}
+		wordBase = b.String()
+	}
+
 	size := uint32(8)
-	need := uint32(n*5/2 + 1 + len(ctx))
+	need := uint32(n*2 + 1 + len(ctx))
 	for size < need {
 		size <<= 1
 	}
 	mask := size - 1
-	tab := make([]wordSlot, size)
-	for idx, list := range lists {
-		if idx >= len(classes) {
-			break
-		}
-		cls := classes[idx]
-		for i := 0; i < len(list); {
-			for i < len(list) && (list[i] == ' ' || list[i] == '\t' || list[i] == '\n') {
+	tab := make([]uint32, size)
+
+	for si := range nsrc {
+		s := srcs[si]
+		baseOff := srcOffsets[si]
+		sec := 0
+		for i := 0; i < len(s); {
+			c := s[i]
+			if c == '|' {
+				sec++
 				i++
-			}
-			start := i
-			for i < len(list) && list[i] != ' ' && list[i] != '\t' && list[i] != '\n' {
-				i++
-			}
-			if i == start {
 				continue
 			}
-			w := list[start:i]
-			if noCase {
-				w = strings.ToLower(w)
+			if c == ' ' || c == '\t' || c == '\n' {
+				i++
+				continue
 			}
-			for slot := wordHash(w) & mask; ; slot = (slot + 1) & mask {
-				if tab[slot].class == Plain || tab[slot].word == w {
-					tab[slot] = wordSlot{word: w, class: cls}
+			start := i
+			for i < len(s) && s[i] != ' ' && s[i] != '|' && s[i] != '\t' && s[i] != '\n' {
+				i++
+			}
+			ln := i - start
+			if ln == 0 || ln > 31 || sec >= len(wordSectionClass) {
+				continue
+			}
+			off := baseOff + start
+			w := wordBase[off : off+ln]
+			h := wordHash(w)
+			packed := uint32(wordSectionClass[sec]) | uint32(ln)<<wsLenShift | uint32(off)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+			for slot := h & mask; ; slot = (slot + 1) & mask {
+				e := tab[slot]
+				if e == 0 || slotWord(wordBase, ctx, e) == w {
+					tab[slot] = packed
 					break
 				}
 			}
-			bit := uint32(1) << min(len(w), 31)
-			lenMask[w[0]] |= bit
-			if noCase && w[0] >= 'a' && w[0] <= 'z' {
-				lenMask[w[0]-'a'+'A'] |= bit
-			}
+			lenMask[w[0]&31] |= uint32(1) << ln
 		}
 	}
-	for _, r := range ctx {
-		if r.word == "" {
+	for k := range ctx {
+		w := ctx[k].word
+		if w == "" || len(w) > 31 {
 			continue
 		}
-		w := r.word
+		h := wordHash(w)
 		if noCase {
-			w = strings.ToLower(w)
+			h = wordHashFold(w)
 		}
-		for slot := wordHash(w) & mask; ; slot = (slot + 1) & mask {
-			if tab[slot].class == Plain || tab[slot].word == w {
-				tab[slot] = wordSlot{word: w, class: ctxSentinel}
+		packed := uint32(ctxSentinel) | uint32(len(w))<<wsLenShift | uint32(k)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+		for slot := h & mask; ; slot = (slot + 1) & mask {
+			e := tab[slot]
+			if e == 0 || slotWord(wordBase, ctx, e) == w {
+				tab[slot] = packed
 				break
 			}
 		}
-		bit := uint32(1) << min(len(w), 31)
-		lenMask[w[0]] |= bit
-		if noCase && w[0] >= 'a' && w[0] <= 'z' {
-			lenMask[w[0]-'a'+'A'] |= bit
-		}
+		lenMask[w[0]&31] |= uint32(1) << len(w)
 	}
-	return tab, mask, lenMask
+	return tab, mask, wordBase, lenMask
 }
 
 // lookupWord looks up word in p.wordTab using the per-first-byte length bitmask
 // to reject non-keywords without hashing. Contextual entries count as misses.
 func (p *prepared) lookupWord(word string) (Class, bool) {
-	if len(word) == 0 || p.wordLenMask[word[0]]&(uint32(1)<<min(len(word), 31)) == 0 {
+	n := len(word)
+	if n == 0 || n > 31 || p.wordLenMask[word[0]&31]&(uint32(1)<<uint(n)) == 0 {
 		return Plain, false
 	}
-	if p.noCase {
+	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
+	h := wordHash(word)
 	tab := p.wordTab
 	mask := p.wordMask
-	for slot := wordHash(word) & mask; ; slot = (slot + 1) & mask {
+	base := p.wordBase
+	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
+	for slot := h & mask; ; slot = (slot + 1) & mask {
 		e := tab[slot]
-		if e.class == Plain {
+		if e == 0 {
 			return Plain, false
 		}
-		if e.word == word {
-			if e.class == ctxSentinel {
-				return Plain, false
+		if e&wsTagLenM == tagLen {
+			cls := Class(e & 0x1f)
+			off := (e >> wsOffShift) & wsOffMask
+			if cls == ctxSentinel {
+				if p.l.ctxRules()[off].word == word {
+					return Plain, false
+				}
+				continue
 			}
-			return e.class, true
+			if base[off:off+uint32(n)] == word {
+				return cls, true
+			}
 		}
 	}
 }
@@ -772,47 +958,66 @@ func (p *prepared) lookupWord(word string) (Class, bool) {
 // lookupWordCtx is like lookupWord, except contextual keyword entries return
 // (ctxSentinel, true) so positional rules can classify them.
 func (p *prepared) lookupWordCtx(word string) (Class, bool) {
-	if len(word) == 0 || p.wordLenMask[word[0]]&(uint32(1)<<min(len(word), 31)) == 0 {
+	n := len(word)
+	if n == 0 || n > 31 || p.wordLenMask[word[0]&31]&(uint32(1)<<uint(n)) == 0 {
 		return Plain, false
 	}
-	if p.noCase {
+	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
+	h := wordHash(word)
 	tab := p.wordTab
 	mask := p.wordMask
-	for slot := wordHash(word) & mask; ; slot = (slot + 1) & mask {
+	base := p.wordBase
+	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
+	for slot := h & mask; ; slot = (slot + 1) & mask {
 		e := tab[slot]
-		if e.class == Plain {
+		if e == 0 {
 			return Plain, false
 		}
-		if e.word == word {
-			return e.class, true
+		if e&wsTagLenM == tagLen {
+			cls := Class(e & 0x1f)
+			off := (e >> wsOffShift) & wsOffMask
+			if cls == ctxSentinel {
+				if p.l.ctxRules()[off].word == word {
+					return ctxSentinel, true
+				}
+				continue
+			}
+			if base[off:off+uint32(n)] == word {
+				return cls, true
+			}
 		}
 	}
 }
 
 func (p *prepared) lookupWordNoCase(word string) (Class, bool) {
 	n := len(word)
-	if n > 64 {
+	if n > 31 {
 		return Plain, false
 	}
-	var buf [64]byte
-	for i := range n {
-		buf[i] = lowerASCII(word[i])
-	}
-	lo := buf[:n]
+	h := wordHashFold(word)
 	tab := p.wordTab
 	mask := p.wordMask
-	for slot := wordHashBytes(lo) & mask; ; slot = (slot + 1) & mask {
+	base := p.wordBase
+	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
+	for slot := h & mask; ; slot = (slot + 1) & mask {
 		e := tab[slot]
-		if e.class == Plain {
+		if e == 0 {
 			return Plain, false
 		}
-		if equalStrBytes(e.word, lo) {
-			if e.class == ctxSentinel {
-				return Plain, false
+		if e&wsTagLenM == tagLen {
+			cls := Class(e & 0x1f)
+			off := (e >> wsOffShift) & wsOffMask
+			if cls == ctxSentinel {
+				if equalFoldLower(p.l.ctxRules()[off].word, word) {
+					return Plain, false
+				}
+				continue
 			}
-			return e.class, true
+			if equalFoldLower(base[off:off+uint32(n)], word) {
+				return cls, true
+			}
 		}
 	}
 }

@@ -796,11 +796,14 @@ func TestAuditRegressions(t *testing.T) {
 		cb := NewIndexBuilder(goLang)
 		cb.Add(longComment, 1)
 		toks := cb.Build().Line(1)
-		if len(toks) != 1 {
-			t.Fatalf("clamped tokens = %d, want 1", len(toks))
+		if len(toks) != 2 {
+			t.Fatalf("clamped tokens = %d, want 2", len(toks))
 		}
 		if s, e, cls := toks[0].Unpack(); s != 0 || e != slab.TokenMaxLen || cls != Comment {
-			t.Fatalf("clamped = (%d,%d,%v), want (0,%d,Comment)", s, e, cls, slab.TokenMaxLen)
+			t.Fatalf("clamped[0] = (%d,%d,%v), want (0,%d,Comment)", s, e, cls, slab.TokenMaxLen)
+		}
+		if s, e, cls := toks[1].Unpack(); s != slab.TokenMaxLen || e != slab.TokenMax || cls != Comment {
+			t.Fatalf("clamped[1] = (%d,%d,%v), want (%d,%d,Comment)", s, e, cls, slab.TokenMaxLen, slab.TokenMax)
 		}
 
 		// Huge minified line keeps EOL comment state without emitting past slab.TokenMax.

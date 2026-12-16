@@ -185,16 +185,7 @@ func isExprKeyword(word string) bool {
 
 // lineJSX scans a line that starts inside a tag or between elements.
 func (l *Language) lineJSX(dst []Span, src string, st scanState, dels *[]string, maxEmit int) ([]Span, scanState) {
-	switch st.mode() {
-	case modeExpr:
-		// An expression is JavaScript: hand it to the ordinary scanner, which
-		// returns to JSX when the brace that opened it closes.
-		return l.lineJS(dst, src, 0, st, dels, nil, 0, maxEmit)
-	case modeTag:
-		return l.lineTag(dst, src, 0, st, dels, maxEmit)
-	default:
-		return l.lineChildren(dst, src, 0, st, dels, maxEmit)
-	}
+	return l.continueAt(dst, src, 0, st, dels, maxEmit)
 }
 
 // lineTag scans the attributes of an open tag from i, and finishes the tag.
@@ -205,36 +196,22 @@ func (l *Language) lineTag(dst []Span, src string, i int, st scanState, dels *[]
 		if st.doc() {
 			class = Doc
 		}
-		if k := strings.Index(src, "*/"); k >= 0 {
-			end := k + 2
-			if 0 <= maxEmit {
-				dst = append(dst, Span{0, int32(end), class})
-			}
-			i = end
-			st &^= stateOpenMask
-		} else {
-			if n > 0 && 0 <= maxEmit {
-				dst = append(dst, Span{0, int32(n), class})
-			}
+		var closed bool
+		dst, i, closed = scanBlockComment(dst, src, 0, 0, "*/", class, maxEmit)
+		if !closed {
 			return dst, st
 		}
+		st &^= stateOpenMask
 	} else if i == 0 && st.inString() {
 		rule := &jsxDoubleRule
 		if st.rule() == 2 {
 			rule = &jsxSingleRule
 		}
-		end, closed, _ := scanString(src, 0, rule, false, interpNone, 0, false, false)
-		if 0 <= maxEmit {
-			bodyEnd := end
-			if closed {
-				bodyEnd = stringBodyEnd(src, 0, end, rule, false)
-			}
-			dst = appendString(dst, l, src, 0, 0, bodyEnd, end, rule, interpNone, true, 0)
-		}
+		var closed bool
+		dst, i, closed = scanEmitString(dst, l, src, 0, 0, rule, false, true, maxEmit)
 		if !closed {
 			return dst, st
 		}
-		i = end
 		st &^= stateOpenMask
 	}
 	// Resume multiline TypeScript generic arguments on a JSX component tag
@@ -242,18 +219,17 @@ func (l *Language) lineTag(dst []Span, src string, i int, st scanState, dels *[]
 	// in modeTag.
 	if gDepth := st.brace(); gDepth > 0 {
 		closeAt, newDepth := scanJSXGenericCont(src, i, gDepth)
+		end := closeAt
 		if closeAt < 0 {
-			if i < n && i <= maxEmit {
-				dst = appendChildDepth(dst, typescriptLang, src, i, n, 1)
-			}
+			end = n
+		}
+		if i <= maxEmit {
+			dst = appendChildDepth(dst, typescriptLang, src, i, end, 1)
+		}
+		if closeAt < 0 {
 			return dst, st.withBrace(newDepth)
 		}
-		if closeAt > i && i <= maxEmit {
-			dst = appendChildDepth(dst, typescriptLang, src, i, closeAt, 1)
-		}
-		if closeAt <= maxEmit {
-			dst = append(dst, Span{int32(closeAt), int32(closeAt + 1), Operator})
-		}
+		dst = emitCold(dst, closeAt, closeAt+1, Operator, maxEmit)
 		i = closeAt + 1
 		st = st.withBrace(0)
 	}
@@ -263,71 +239,47 @@ func (l *Language) lineTag(dst []Span, src string, i int, st scanState, dels *[]
 		case isSpaceByte(c) || c == '\r':
 			i++
 		case c == '/' && i+1 < n && src[i+1] == '/':
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(n), Comment})
-			}
-			return dst, st
+			return emitCold(dst, i, n, Comment, maxEmit), st
 		case c == '/' && i+1 < n && src[i+1] == '*':
 			class, doc := Comment, false
 			if isDocBlock(src[i:], "/*", "*/") {
 				class, doc = Doc, true
 			}
-			if k := strings.Index(src[i+2:], "*/"); k >= 0 {
-				end := i + 2 + k + 2
-				if i <= maxEmit {
-					dst = append(dst, Span{int32(i), int32(end), class})
-				}
-				i = end
-				continue
+			var closed bool
+			dst, i, closed = scanBlockComment(dst, src, i, i+2, "*/", class, maxEmit)
+			if !closed {
+				return dst, blockState(doc, 1) | (st & stateJSXMask)
 			}
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(n), class})
-			}
-			return dst, blockState(doc, 1) | (st & stateJSXMask)
 		case c == '>':
+			next := finishTag(st)
 			if st.closing() {
-				return l.continueAt(dst, src, i+1, popElement(st), dels, maxEmit)
+				next = popElement(st)
 			}
-			return l.continueAt(dst, src, i+1, finishTag(st), dels, maxEmit)
+			return l.continueAt(dst, src, i+1, next, dels, maxEmit)
 		case c == '/' && i+1 < n && src[i+1] == '>':
 			return l.continueAt(dst, src, i+2, popElement(st), dels, maxEmit)
 		case c == '{':
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(i + 1), Punct})
-			}
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 			next := st.withMode(modeExpr).withBrace(0) | stateReturn
 			return l.lineJS(dst, src, i+1, next, dels, nil, 0, maxEmit)
 		case c == '"' || c == '\'':
 			// Per the JSX spec, backslashes are literal inside JSX attribute
 			// string literals (no escape sequences).
-			rule := &jsxDoubleRule
-			ruleIdx := 0
+			rule, ruleIdx := &jsxDoubleRule, 0
 			if c == '\'' {
-				rule = &jsxSingleRule
-				ruleIdx = 1
+				rule, ruleIdx = &jsxSingleRule, 1
 			}
-			end, closed, _ := scanString(src, i+1, rule, false, interpNone, 0, false, false)
-			if i <= maxEmit {
-				bodyEnd := end
-				if closed {
-					bodyEnd = stringBodyEnd(src, i+1, end, rule, false)
-				}
-				dst = appendString(dst, l, src, i, i+1, bodyEnd, end, rule, interpNone, true, 0)
-			}
+			var closed bool
+			dst, i, closed = scanEmitString(dst, l, src, i, i+1, rule, false, true, maxEmit)
 			if !closed {
 				return dst, stringState(ruleIdx, false) | (st & stateJSXMask)
 			}
-			i = end
 		case c == '=':
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(i + 1), Operator})
-			}
+			dst = emitCold(dst, i, i+1, Operator, maxEmit)
 			i++
 		case isIdentStart(c):
 			end := scanIdent(src, i, true, 0)
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(end), Key})
-			}
+			dst = emitCold(dst, i, end, Key, maxEmit)
 			i = end
 		default:
 			i++
@@ -380,9 +332,7 @@ func (l *Language) lineChildren(dst []Span, src string, i int, st scanState, del
 	for i < n {
 		switch src[i] {
 		case '{':
-			if i <= maxEmit {
-				dst = append(dst, Span{int32(i), int32(i + 1), Punct})
-			}
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 			next := st.withMode(modeExpr).withBrace(0) &^ stateReturn
 			return l.lineJS(dst, src, i+1, next, dels, nil, 0, maxEmit)
 		case '<':
@@ -394,19 +344,12 @@ func (l *Language) lineChildren(dst []Span, src string, i int, st scanState, del
 				continue
 			}
 			st = next
-			switch st.mode() {
-			case modeTag:
-				return l.lineTag(dst, src, i, st, dels, maxEmit)
-			case modeChildren:
-				continue
-			default:
-				return l.lineJS(dst, src, i, st, dels, nil, 0, maxEmit)
+			if st.mode() != modeChildren {
+				return l.continueAt(dst, src, i, st, dels, maxEmit)
 			}
 		case '&':
 			if el := htmlEntityLen(src, i, n); el > 0 {
-				if i <= maxEmit {
-					dst = append(dst, Span{int32(i), int32(i + el), Escape})
-				}
+				dst = emitCold(dst, i, i+el, Escape, maxEmit)
 				i += el
 				continue
 			}
@@ -447,31 +390,20 @@ func (l *Language) openTag(dst []Span, src string, i int, st scanState, maxEmit 
 	if !isIdentStart(src[j]) {
 		return dst, i, st, false
 	}
-	end := scanIdent(src, j, true, 0)
 	// A dotted or namespaced name (<Foo.Bar>, <svg:path>) stays one tag token.
-	for end+1 < n && (src[end] == '.' || src[end] == ':') && isIdentStart(src[end+1]) {
-		end = scanIdent(src, end+1, true, 0)
-	}
-	if j <= maxEmit {
-		dst = append(dst, Span{int32(j), int32(end), Tag})
-	}
+	end := scanTagName(src, j, true, true)
+	dst = emitCold(dst, j, end, Tag, maxEmit)
 	// Handle TypeScript generic arguments on a JSX component: <List<Item> ...>
 	// as well as multiline generics <Table<\n  UserRow\n> data={rows} />.
 	gDepth := 0
 	if !closing && end < n && src[end] == '<' {
 		if gt := matchJSXGeneric(src, end); gt > 0 {
-			if end <= maxEmit {
-				dst = append(dst, Span{int32(end), int32(end + 1), Operator})
-				dst = appendChildDepth(dst, typescriptLang, src, end+1, gt, 1)
-				dst = append(dst, Span{int32(gt), int32(gt + 1), Operator})
-			}
+			dst = emitDelimChild(dst, typescriptLang, src, end, gt, 1, Operator, maxEmit)
 			end = gt + 1
 		} else if closeAt, openDepth := scanJSXGenericCont(src, end+1, 1); closeAt < 0 && openDepth > 0 {
 			if end <= maxEmit {
-				dst = append(dst, Span{int32(end), int32(end + 1), Operator})
-				if end+1 < n {
-					dst = appendChildDepth(dst, typescriptLang, src, end+1, n, 1)
-				}
+				dst = pushSpan(dst, end, end+1, Operator)
+				dst = appendChildDepth(dst, typescriptLang, src, end+1, n, 1)
 			}
 			end = n
 			gDepth = openDepth
@@ -501,14 +433,8 @@ func scanJSXGenericCont(src string, from, depth int) (int, int) {
 				k = end
 			}
 		case '/':
-			if k+1 < n && src[k+1] == '/' {
-				return -1, depth
-			}
-			if k+1 < n && src[k+1] == '*' {
-				if end := strings.Index(src[k+2:], "*/"); end >= 0 {
-					k = k + 2 + end + 1
-					continue
-				}
+			var eol bool
+			if k, eol = skipJSComment(src, k, n); eol {
 				return -1, depth
 			}
 		case '<':
