@@ -1,6 +1,10 @@
 package crayon
 
-import "strings"
+import (
+	"strings"
+
+	"samouly.fun/twig/crayon/internal/slab"
+)
 
 // A Scanner tokenizes a single source document one line at a time while
 // maintaining cross-line lexical state (multi-line comments and strings, raw
@@ -14,6 +18,7 @@ import "strings"
 // continues to advance across the full line.
 type Scanner struct {
 	lang *Language
+	p    *prepared
 	st   scanState
 	// hd holds open heredocs allocated lazily on the first heredoc opener so
 	// files without heredocs pay only a nil check.
@@ -41,7 +46,7 @@ func NewScanner(lang *Language) *Scanner {
 	if lang == nil {
 		return nil
 	}
-	s := &Scanner{lang: lang}
+	s := &Scanner{lang: lang, p: lang.prepared()}
 	s.buf = s.bufArr[:0]
 	return s
 }
@@ -71,6 +76,87 @@ func (s *Scanner) SetMaxLineBytes(n int) {
 func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 	if s == nil {
 		return dst
+	}
+	if !s.degraded && len(line) <= slab.TokenMax && (s.maxLineBytes <= 0 || len(line) <= s.maxLineBytes) {
+		// Fast path for active heredoc body lines (e.g. Bash <<EOF).
+		if s.in.depth == 0 && s.st.inHeredoc() && s.hd != nil && s.hd.n > 0 {
+			slot := &s.hd.slots[s.hd.q[0]]
+			if end, closed := slot.closeEnd(line); !closed {
+				if slot.flags&heredocFlagQuoted != 0 || (s.lang.heredoc == hdShell && strings.IndexByte(line, '$') < 0 && strings.IndexByte(line, '\\') < 0) {
+					if len(line) > 0 {
+						dst = append(dst, Span{0, int32(len(line)), String})
+					}
+					return dst
+				}
+			} else if end == len(line) {
+				if end > 0 {
+					dst = append(dst, Span{0, int32(end), String})
+				}
+				s.hd.close(int(s.hd.q[0]))
+				if s.hd.n == 0 {
+					s.st &^= stateHeredoc
+				}
+				return dst
+			}
+		}
+		// Fast path inside a Markdown/Typst fenced code block.
+		if s.in.depth == 1 && s.in.frames[0].fc != 0 {
+			f0 := &s.in.frames[0]
+			if !fenceCloses(line, f0.fc, int(f0.fn)) && f0.lang != nil && f0.lang.fastScan != fsNone && f0.lang.embed == embNone && (f0.hd == nil || f0.hd.n == 0) {
+				if f0.lang.fastScan == fsCode {
+					dst, f0.state = lineCodeFast(f0.lang, f0.lang.prepared(), dst, line, f0.state, &s.dels)
+					return dst
+				}
+			}
+		}
+		if s.in.depth == 0 && (s.hd == nil || s.hd.n == 0) {
+			fs := s.lang.fastScan
+			if fs == fsMarkdown {
+				first := 0
+				for first < len(line) && (line[first] == ' ' || line[first] == '\t') {
+					first++
+				}
+				if first >= len(line) || (line[first] != '`' && line[first] != '~') {
+					if !s.seenHost && first < len(line) && line[first] != '\r' {
+						s.seenHost = true
+					}
+					dst, s.st = lineMarkdownFast(dst, line)
+					return dst
+				}
+			} else if s.lang.embed == embNone {
+				if !s.seenHost && !isBlankLine(line) {
+					s.seenHost = true
+				}
+				if fs == fsCode {
+					dst, s.st = lineCodeFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				}
+				if fs == fsJS && (!s.lang.hasFlag(lfJSX) || s.st.mode() == modeJS) {
+					dst, s.st = lineJSFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				}
+				if fs != fsNone && fs != fsJS {
+					dst, s.st = s.scanFast(dst, line, fs)
+					if s.st&^stateExpr != 0 || (s.hd != nil && s.hd.n > 0) {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				}
+				if s.p.hd == hdNone && !s.lang.hasFlag(lfJSX|lfMarkup) {
+					dst, s.st = s.lang.lineJSPrepared(s.p, dst, line, 0, s.st, &s.dels, nil, 0, slab.TokenMax)
+					if s.st&^stateExpr != 0 {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				}
+			}
+		}
 	}
 	dst, s.st = s.scan(dst, line, s.st, &s.in, &s.hd, &s.seenHost)
 	s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)

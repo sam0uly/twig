@@ -54,7 +54,7 @@ func (x *Index) Bytes() int {
 // safe for concurrent use by multiple goroutines and must not be reused after
 // [IndexBuilder.Build] is called.
 type IndexBuilder struct {
-	s      *Scanner
+	s      Scanner
 	idx    *Index
 	buf    []Span
 	bufArr [32]Span
@@ -74,9 +74,10 @@ func NewIndexBuilderCap(lang *Language, lines int) *IndexBuilder {
 	idx := &Index{lang: lang}
 	idx.store.Init(lines)
 	b := &IndexBuilder{
-		s:   NewScanner(lang),
+		s:   Scanner{lang: lang, p: lang.prepared()},
 		idx: idx,
 	}
+	b.s.buf = b.s.bufArr[:0]
 	b.buf = b.bufArr[:0]
 	return b
 }
@@ -94,7 +95,7 @@ func (b *IndexBuilder) Add(src string, line int) {
 
 // Skip advances scanner state across src without emitting or storing tokens.
 func (b *IndexBuilder) Skip(src string) {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return
 	}
 	b.s.SkipLine(src)
@@ -104,7 +105,7 @@ func (b *IndexBuilder) Skip(src string) {
 // emitted. Longer lines still advance scanner state without emitting tokens.
 // A non-positive n disables the limit.
 func (b *IndexBuilder) SetMaxLineBytes(n int) {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return
 	}
 	b.s.SetMaxLineBytes(n)
@@ -112,7 +113,7 @@ func (b *IndexBuilder) SetMaxLineBytes(n int) {
 
 // SeedMidFile seeds mid-file scanner assumptions when starting after line 1.
 func (b *IndexBuilder) SeedMidFile(firstLine string, startLine int) {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return
 	}
 	b.s.SeedMidFile(firstLine, startLine)
@@ -121,7 +122,7 @@ func (b *IndexBuilder) SeedMidFile(firstLine string, startLine int) {
 // Cursor returns an immutable [Cursor] checkpoint representing b's state at
 // the current line boundary.
 func (b *IndexBuilder) Cursor() Cursor {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return Cursor{}
 	}
 	return b.s.Cursor()
@@ -131,7 +132,7 @@ func (b *IndexBuilder) Cursor() Cursor {
 // the zero [Cursor]. If c belongs to a different [Language] than b, state is
 // reset and marked degraded.
 func (b *IndexBuilder) SetCursor(c Cursor) {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return
 	}
 	b.s.SetCursor(c)
@@ -140,7 +141,7 @@ func (b *IndexBuilder) SetCursor(c Cursor) {
 // Reset clears scanner state, open embedded regions, heredocs, and raw
 // delimiters back to start-of-file state.
 func (b *IndexBuilder) Reset() {
-	if b == nil || b.s == nil {
+	if b == nil || b.s.lang == nil {
 		return
 	}
 	b.s.Reset()

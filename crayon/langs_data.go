@@ -75,6 +75,7 @@ var jsonLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet7,
+	fastScan: fsJSON,
 	keySep:   ':',
 }
 
@@ -84,6 +85,7 @@ var yamlLang = &Language{
 	words:    "||null yes no on off|true false True False TRUE FALSE",
 	lineCmt:  cmtHash,
 	strRule:  strSet23,
+	fastScan: fsYAML,
 	literals: litYAML,
 	keySep:   ':',
 	flags:    lfHyphen | lfHashSpace | lfBlockScalar,
@@ -95,6 +97,7 @@ var tomlLang = &Language{
 	words:    "|||true false",
 	lineCmt:  cmtHash,
 	strRule:  strSet31,
+	fastScan: fsTOML,
 	literals: litTOML,
 	keySep:   '=',
 	flags:    lfHyphen,
@@ -157,6 +160,7 @@ var markdownLang = &Language{
 	extFiles: ".md .markdown .mdown .mdx",
 	strRule:  strSet33,
 	embed:    embFence,
+	fastScan: fsMarkdown,
 	literals: litMarkdown,
 	heading:  '#',
 }

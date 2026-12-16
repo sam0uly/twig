@@ -273,6 +273,9 @@ const (
 	dispDigit
 	dispPunct
 	dispOp
+	dispSlash
+	dispHash
+	dispQuote
 	dispSpecial
 )
 
@@ -324,12 +327,14 @@ const (
 //
 //	bits 0..4   (5 bits): Class (1..22, or 31 = ctxSentinel)
 //	bits 5..9   (5 bits): word length (1..31)
-//	bits 10..26 (17 bits): byte offset in wordBase, or ctx rule index when Class == ctxSentinel
+//	bits 10..25 (16 bits): byte offset in wordBase, or ctx rule index when Class == ctxSentinel
+//	bit  26     (1 bit):  wsTypeDecl (1 if word can introduce a lowercase type name)
 //	bits 27..31 (5 bits): high 5 bits of wordHash
 const (
 	wsLenShift = 5
 	wsOffShift = 10
-	wsOffMask  = 0x1ffff
+	wsOffMask  = 0xffff
+	wsTypeDecl = uint32(1) << 26
 	wsTagShift = 27
 	wsTagLenM  = uint32(0x1f)<<wsTagShift | uint32(0x1f)<<wsLenShift
 )
@@ -598,7 +603,7 @@ func (l *Language) buildPrepared() {
 	if l.ctxRule != ctxNone || p.lits&litJava != 0 || cWideStr {
 		flags |= pfPlainHooks
 	}
-	if !l.hasFlag(lfHyphen) && p.keySep == 0 && l.ctxRule == ctxNone && !cWideStr && l != perlLang && p.lits&(litRust|litDocker|litShell|litWordSuffix|litJava) == 0 {
+	if !l.hasFlag(lfHyphen) && !noCase && l != perlLang && p.lits&(litDocker|litShell|litWordSuffix|litMake|litCSS|litYAML) == 0 {
 		flags |= pfFastIdent
 	}
 	if p.heading != 0 || l.hasFlag(lfLineStrBackslash) || l.hasFlag(lfPreproc) || p.lits&(litYAML|litTOML|litDiff|litAsciiDoc) != 0 || l == rubyLang || l == perlLang {
@@ -677,13 +682,12 @@ func (l *Language) buildPrepared() {
 		p.dispatch['@'] = dispSpecial
 	}
 	if p.lits&litRust != 0 {
-		p.dispatch['r'] = dispSpecial
 		p.dispatch['#'] = dispSpecial
 		p.dispatch['\''] = dispSpecial
 	}
 	if hasRaw {
 		for c := range 128 {
-			if p.rawFirst.has(byte(c)) {
+			if p.rawFirst.has(byte(c)) && (flags&pfFastIdent == 0 || charClass[c]&ccLetter == 0) {
 				p.dispatch[c] = dispSpecial
 			}
 		}
@@ -735,6 +739,20 @@ func (l *Language) buildPrepared() {
 	}
 	if p.hd != hdNone {
 		p.dispatch['<'] = dispSpecial
+	}
+	// Promote common comment and double-quote openers to inline fast dispatch
+	// when no conflicting special rule applies.
+	if flags&pfLcSlash != 0 && flags&(pfRegex|pfHasBlockAlt|pfCmtFirst) == 0 && p.lits&litCSS == 0 {
+		p.dispatch['/'] = dispSlash
+	}
+	if flags&pfLcHash != 0 && flags&(pfAttrs|pfHashSpace|pfPreproc|pfCmtFirst) == 0 && (!hasBlock || blockOpen[0] != '#') && l != lispLang && p.lits&(litRust|litJS|litCSS) == 0 && !p.rawFirst.has('#') {
+		p.dispatch['#'] = dispHash
+	}
+	if p.quoteDbl != 0 && flags&pfCmtFirst == 0 {
+		dr := &strRules[p.quoteDbl-1]
+		if dr.Escape == '\\' && !dr.Pair && !dr.DoubleEscape && dr.Interp == interpNone {
+			p.dispatch['"'] = dispQuote
+		}
 	}
 	l.p = p
 }
@@ -886,7 +904,11 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 			off := baseOff + start
 			w := wordBase[off : off+ln]
 			h := wordHash(w)
-			packed := uint32(wordSectionClass[sec]) | uint32(ln)<<wsLenShift | uint32(off)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+			cls := wordSectionClass[sec]
+			packed := uint32(cls) | uint32(ln)<<wsLenShift | uint32(off)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+			if (cls == Keyword || (l == pythonLang && w == "type")) && isTypeDeclWord(w) {
+				packed |= wsTypeDecl
+			}
 			for slot := h & mask; ; slot = (slot + 1) & mask {
 				e := tab[slot]
 				if e == 0 || slotWord(wordBase, ctx, e) == w {
@@ -917,6 +939,74 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 		lenMask[w[0]&31] |= uint32(1) << len(w)
 	}
 	return tab, mask, wordBase, lenMask
+}
+
+func isTypeDeclWord(w string) bool {
+	if len(w) < 4 || len(w) > 9 {
+		return false
+	}
+	return wordInList(" class data default enum impl interface namespace newtype protocol record struct trait type union ", w)
+}
+
+// lookupWordProbe continues probing wordTab from (h+1)&mask after a first-slot
+// hash collision or handles a ctxSentinel match on the first slot.
+//
+//go:noinline
+func (p *prepared) lookupWordProbe(word string, h uint32) (Class, bool, bool) {
+	n := len(word)
+	tab := p.wordTab
+	mask := p.wordMask
+	base := p.wordBase
+	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
+	for slot := h & mask; ; slot = (slot + 1) & mask {
+		e := tab[slot]
+		if e == 0 {
+			return Plain, false, false
+		}
+		if e&wsTagLenM == tagLen {
+			cls := Class(e & 0x1f)
+			off := (e >> wsOffShift) & wsOffMask
+			if cls == ctxSentinel {
+				if p.l.ctxRules()[off].word == word {
+					return ctxSentinel, false, true
+				}
+				continue
+			}
+			if base[off:off+uint32(n)] == word {
+				return cls, e&wsTypeDecl != 0, true
+			}
+		}
+	}
+}
+
+// lookupWordFast probes a case-sensitive language's wordTab directly, returning
+// (class, isTypeDecl, hit). Contextual entries return (ctxSentinel, false, true).
+func (p *prepared) lookupWordFast(word string) (Class, bool, bool) {
+	n := len(word)
+	h := wordHash(word)
+	tab := p.wordTab
+	mask := p.wordMask
+	base := p.wordBase
+	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
+	for slot := h & mask; ; slot = (slot + 1) & mask {
+		e := tab[slot]
+		if e == 0 {
+			return Plain, false, false
+		}
+		if e&wsTagLenM == tagLen {
+			cls := Class(e & 0x1f)
+			off := (e >> wsOffShift) & wsOffMask
+			if cls == ctxSentinel {
+				if p.l.ctxRules()[off].word == word {
+					return ctxSentinel, false, true
+				}
+				continue
+			}
+			if base[off:off+uint32(n)] == word {
+				return cls, e&wsTypeDecl != 0, true
+			}
+		}
+	}
 }
 
 // lookupWord looks up word in p.wordTab using the per-first-byte length bitmask

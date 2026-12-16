@@ -99,7 +99,10 @@ func asciidocCommentRun(src string, from int) int {
 // byte start. A nonzero start is a resume after a JSX tag opened mid-line, so
 // the open-construct switch only runs when the line begins here.
 func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels *[]string, hds **heredocSet, depth, maxEmit int) ([]Span, scanState) {
-	p := l.prepared()
+	return l.lineJSPrepared(l.prepared(), dst, src, start, st, dels, hds, depth, maxEmit)
+}
+
+func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int, st scanState, dels *[]string, hds **heredocSet, depth, maxEmit int) ([]Span, scanState) {
 	n := len(src)
 	i := start
 	resumePos := start
@@ -160,8 +163,12 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 	ternTop := 0
 	var braceDepth uint8
 	afterCase := false
+	maybeTypeDecl := false
 	dockerFrom := false
 	dockerChain := uint8(0) // 1: ONBUILD next instruction; 2: HEALTHCHECK CMD/NONE
+	hints := l.hasFlag(lfHints)
+	plainHooks := p.has(pfPlainHooks)
+	hasRaw := p.has(pfHasRaw)
 
 	for i < n {
 		c := src[i]
@@ -172,6 +179,9 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 		switch dc {
 		case dispSpace:
 			i++
+			for i < n && (src[i] == ' ' || src[i] == '\t') {
+				i++
+			}
 			continue
 		case dispIdent:
 			if fastIdent {
@@ -179,30 +189,167 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 				for end < n && identContTable[src[end]] {
 					end++
 				}
-				if i <= maxEmit {
-					// Fast inline reject: a lowercase non-keyword identifier not
-					// followed by a call opener is guaranteed Plain unless an explicit
-					// type-declaration keyword immediately precedes it.
-					if c >= 'a' && c <= 'z' && (end-i > 31 || p.wordLenMask[c&31]&(uint32(1)<<uint(end-i)) == 0) {
-						skip := end == n
-						if !skip {
-							nb := src[end]
-							skip = nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' &&
-								((nb != ' ' && nb != '\t') || (end+1 < n && src[end+1] != '(' && src[end+1] != ' ' && src[end+1] != '\t'))
+				// Prefix/raw strings (r"...", f"...", b"...", r#"..."#, L"...", u8R"(...)")
+				// and Rust raw identifiers (r#type) keep letter bytes on dispIdent and
+				// only jump to dispSpecial when a 1..3-byte prefix precedes ", ', or #.
+				if end-i <= 3 && end < n {
+					nb := src[end]
+					if (nb == '"' || nb == '\'' || nb == '#') &&
+						((hasRaw && p.rawFirst.has(c)) || (lits&litRust != 0 && c == 'r' && nb == '#')) {
+						goto dispSpecialEntry
+					}
+				}
+				prevDecl := maybeTypeDecl
+				maybeTypeDecl = false
+				if i > maxEmit {
+					i = end
+					continue
+				}
+				if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
+					dst = emitSpan(dst, i, end+1, Function)
+					i = end + 1
+					continue
+				}
+				ln := end - i
+				if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
+					if cls, isDecl, ok := p.lookupWordFast(src[i:end]); ok {
+						if cls == ctxSentinel {
+							goto classifyFastSlow
 						}
-						if skip && (!l.hasFlag(lfHints) || !precededByTypeDecl(l, p, src, i)) {
+						if keySep == ':' {
+							if cls == Keyword && src[i:end] == "case" {
+								afterCase = true
+							} else if lits&litJS != 0 && cls == Keyword && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) &&
+								end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') {
+								if (src[i:end] != "default" || !isSwitchDefault(src, i, end, first, braceDepth)) && keyFollowsSep(src, end, keySep, lits) {
+									cls = Key
+								}
+							}
+						}
+						maybeTypeDecl = isDecl
+						dst = emitSpan(dst, i, end, cls)
+						i = end
+						continue
+					}
+				}
+				if !prevDecl && !plainHooks {
+					if c >= 'a' && c <= 'z' {
+						if end == n {
+							i = end
+							continue
+						}
+						nb := src[end]
+						if nb == '(' && hints && !p.has(pfIsLisp) {
+							dst = emitSpan(dst, i, end, Function)
+							i = end
+							continue
+						}
+						if nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
+							i = end
+							continue
+						}
+						if (nb == ' ' || nb == '\t') && keySep == 0 && lits&litJS == 0 && (end+1 < n && src[end+1] != '(' && src[end+1] != ' ' && src[end+1] != '\t') {
+							i = end
+							continue
+						}
+					} else if hints && c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.') {
+						if end == n {
+							dst = emitSpan(dst, i, end, Type)
+							i = end
+							continue
+						}
+						nb := src[end]
+						if nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
+							dst = emitSpan(dst, i, end, Type)
 							i = end
 							continue
 						}
 					}
-					if class := l.classify(p, src, i, end, first, braceDepth); class != Plain {
-						dst = emitSpan(dst, i, end, class)
+				}
+			classifyFastSlow:
+				class := l.classify(p, src, i, end, first, braceDepth)
+				if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
+					class = Function
+				}
+				if lits&litJS != 0 && class == Plain && end < n {
+					nb := src[end]
+					if nb == '=' || nb == '`' || nb == ' ' || nb == '\t' {
+						j := end
+						for j < n && (src[j] == ' ' || src[j] == '\t') {
+							j++
+						}
+						if j < n && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
+							class = Function
+						}
 					}
+				}
+				if keySep != 0 && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) {
+					if lits&litJS != 0 && (class == Plain || class == Type) {
+						if keyFollowsSep(src, end, keySep, lits) {
+							class = Key
+						}
+					} else if class == Plain || class == Type {
+						if keyFollows(src, end, keySep) {
+							class = Key
+						}
+					}
+				}
+				if class != Plain {
+					dst = emitSpan(dst, i, end, class)
 				}
 				i = end
 				continue
 			}
 			goto scanIdentFull
+		case dispSlash:
+			if i+1 < n && src[i+1] == '/' {
+				if (!p.docFirst.has('/') || i+2 >= n || src[i+2] != '/') &&
+					(lits&litGo == 0 || i != first || i+2 >= n || (src[i+2] != 'g' && src[i+2] != '+')) {
+					if i <= maxEmit {
+						dst = emitSpan(dst, i, n, Comment)
+					}
+					ret := st & stateJSXMask
+					if directive && lineContinues(src) {
+						ret |= statePreproc
+					}
+					return dst, ret
+				}
+				goto dispSpecialEntry
+			}
+			if i+1 < n && src[i+1] == '*' {
+				goto dispSpecialEntry
+			}
+			goto handleOp
+		case dispHash:
+			if !p.docFirst.has('#') || i+1 >= n || src[i+1] != '#' {
+				if i <= maxEmit {
+					dst = emitSpan(dst, i, n, Comment)
+				}
+				return dst, st & stateJSXMask
+			}
+			goto dispSpecialEntry
+		case dispQuote:
+			if !(i+2 < n && src[i+1] == '"' && src[i+2] == '"') {
+				if k := strings.IndexByte(src[i+1:], '"'); k >= 0 {
+					body := src[i+1 : i+1+k]
+					if strings.IndexByte(body, '\\') < 0 &&
+						(lits&litPrintf == 0 || strings.IndexByte(body, '%') < 0) &&
+						(lits&litBraceFmt == 0 || (strings.IndexByte(body, '{') < 0 && strings.IndexByte(body, '}') < 0)) {
+						end := i + k + 2
+						cls := String
+						if keySep != 0 && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) && keyFollowsSep(src, end, keySep, lits) {
+							cls = Key
+						}
+						if i <= maxEmit {
+							dst = emitSpan(dst, i, end, cls)
+						}
+						maybeTypeDecl = false
+						i = end
+						continue
+					}
+				}
+			}
+			goto dispSpecialEntry
 		case dispPunct:
 			if c == '.' && i+1 < n && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
 				goto handleDigit
@@ -211,11 +358,29 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 		case dispOp:
 			goto handleOp
 		case dispDigit:
+			{
+				end := i + 1
+				for end < n && isDigit(src[end]) {
+					end++
+				}
+				if end == n || (!identContTable[src[end]] && src[end] != '.' && src[end] != '\'' && src[end] != '#') {
+					if i <= maxEmit {
+						dst = emitSpan(dst, i, end, Number)
+					}
+					maybeTypeDecl = false
+					i = end
+					continue
+				}
+			}
 			goto handleDigit
 		case dispOther:
+			maybeTypeDecl = false
 			i++
 			continue
 		}
+
+	dispSpecialEntry:
+		maybeTypeDecl = false
 
 		// dispSpecial: handle language-specific comments, strings, raw literals,
 		// sigils, JSX, regexes, and heredocs.
@@ -285,6 +450,7 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 				return dst, next
 			}
 			if handled {
+				maybeTypeDecl = true
 				continue
 			}
 		}
@@ -476,6 +642,7 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 		continue
 
 	handlePunct:
+		maybeTypeDecl = false
 		switch c {
 		case '{':
 			braceDepth++
@@ -500,6 +667,7 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 		continue
 
 	handleOp:
+		maybeTypeDecl = false
 		{
 			end := i + 1
 			if lits&litJS != 0 && (c == '?' || c == ':') {
@@ -553,6 +721,7 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 		}
 
 	handleDigit:
+		maybeTypeDecl = false
 		{
 			end := scanNumber(src, i, lits, p.has(pfNumSuffix))
 			if i <= maxEmit {
