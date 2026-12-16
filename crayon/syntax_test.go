@@ -313,7 +313,7 @@ func TestDetect(t *testing.T) {
 		{"init.tcl", "", tclLang},
 		{"run.bat", "", batchLang},
 		{"rc.vim", "", vimLang},
-		{"lib.scm", "", lispLang},
+		{"lib.scm", "", schemeLang},
 		{"main.fs", "", fsharpLang},
 		{"Main.purs", "", purescriptLang},
 		{"lib.raku", "", rakuLang},
@@ -338,14 +338,14 @@ func name(l *Language) string {
 // costs bytes in the binary, so the count and the word list are asserted rather
 // than assumed.
 func TestTableBudget(t *testing.T) {
-	// 100 is the exact curated language-table count; keep this cap tight so
+	// 150 is the exact curated language-table count; keep this cap tight so
 	// new tables stay deliberate.
-	if n := len(Languages()); n > 100 {
-		t.Errorf("%d languages, budget is 100", n)
+	if n := len(Languages()); n > 150 {
+		t.Errorf("%d languages, budget is 150", n)
 	}
-	// Enforce the 5300-word ceiling across all 100 tables.
-	if n := words(); n > 5300 {
-		t.Errorf("%d reserved words, budget is 5300", n)
+	// Enforce the 8500-word ceiling across all 150 tables.
+	if n := words(); n > 8500 {
+		t.Errorf("%d reserved words, budget is 8500", n)
 	}
 }
 

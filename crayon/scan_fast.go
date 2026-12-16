@@ -21,17 +21,24 @@ const (
 )
 
 // mdPlain marks ASCII bytes that never start a Markdown inline construct
-// (letters, spaces, tabs) so prose runs skip in one tight loop.
+// (everything except `, \, *, _, and \r) so prose runs skip in one tight loop.
 var mdPlain = [128]bool{
-	' ': true, '\t': true,
-	'A': true, 'B': true, 'C': true, 'D': true, 'E': true, 'F': true, 'G': true,
-	'H': true, 'I': true, 'J': true, 'K': true, 'L': true, 'M': true, 'N': true,
-	'O': true, 'P': true, 'Q': true, 'R': true, 'S': true, 'T': true, 'U': true,
-	'V': true, 'W': true, 'X': true, 'Y': true, 'Z': true,
-	'a': true, 'b': true, 'c': true, 'd': true, 'e': true, 'f': true, 'g': true,
-	'h': true, 'i': true, 'j': true, 'k': true, 'l': true, 'm': true, 'n': true,
-	'o': true, 'p': true, 'q': true, 'r': true, 's': true, 't': true, 'u': true,
-	'v': true, 'w': true, 'x': true, 'y': true, 'z': true,
+	0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true,
+	8: true, '\t': true, 10: true, 11: true, 12: true, 14: true, 15: true,
+	16: true, 17: true, 18: true, 19: true, 20: true, 21: true, 22: true, 23: true,
+	24: true, 25: true, 26: true, 27: true, 28: true, 29: true, 30: true, 31: true,
+	' ': true, '!': true, '"': true, '#': true, '$': true, '%': true, '&': true, '\'': true,
+	'(': true, ')': true, '+': true, ',': true, '-': true, '.': true, '/': true,
+	'0': true, '1': true, '2': true, '3': true, '4': true, '5': true, '6': true, '7': true,
+	'8': true, '9': true, ':': true, ';': true, '<': true, '=': true, '>': true, '?': true,
+	'@': true, 'A': true, 'B': true, 'C': true, 'D': true, 'E': true, 'F': true, 'G': true,
+	'H': true, 'I': true, 'J': true, 'K': true, 'L': true, 'M': true, 'N': true, 'O': true,
+	'P': true, 'Q': true, 'R': true, 'S': true, 'T': true, 'U': true, 'V': true, 'W': true,
+	'X': true, 'Y': true, 'Z': true, '[': true, ']': true, '^': true,
+	'a': true, 'b': true, 'c': true, 'd': true, 'e': true, 'f': true, 'g': true, 'h': true,
+	'i': true, 'j': true, 'k': true, 'l': true, 'm': true, 'n': true, 'o': true, 'p': true,
+	'q': true, 'r': true, 's': true, 't': true, 'u': true, 'v': true, 'w': true, 'x': true,
+	'y': true, 'z': true, '{': true, '|': true, '}': true, '~': true, 127: true,
 }
 
 func (s *Scanner) scanFast(dst []Span, src string, kind uint8) ([]Span, scanState) {
@@ -405,10 +412,14 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 			if !prevDecl && !plainHooks {
 				if end < n && src[end] == '(' {
-					cls = Function
+					if c >= 'A' && c <= 'Z' && prevWordIs(src, i, "new") {
+						cls = Type
+					} else {
+						cls = Function
+					}
 					goto emit
 				}
-				if c >= 'a' && c <= 'z' {
+				if c >= 'a' && c <= 'z' && (lits&litRust == 0 || ((i == 0 || src[i-1] != '.') && (end >= n || src[end] != ':'))) {
 					if end == n {
 						i = end
 						continue
@@ -758,37 +769,48 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 
 			if !prevDecl {
 				if end < n && src[end] == '(' {
-					cls = Function
+					if c >= 'A' && c <= 'Z' && prevWordIs(src, i, "new") {
+						cls = Type
+					} else {
+						cls = Function
+					}
 					goto emit
 				}
 				if c >= 'a' && c <= 'z' {
-					if end == n {
-						i = end
-						continue
-					}
-					nb := src[end]
-					if nb == ':' && !afterCase && (end+1 >= n || src[end+1] != ':') {
-						cls = Key
-						goto emit
-					}
-					if nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
-						i = end
-						continue
-					}
-					if (nb == ' ' || nb == '\t') && end+1 < n {
-						nb2 := src[end+1]
-						if nb2 == '=' {
-							k := end + 2
-							for k < n && (src[k] == ' ' || src[k] == '\t') {
-								k++
-							}
-							if k >= n || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
+					if i > 0 && src[i-1] == '.' && (i < 2 || (src[i-2] != '.' && src[i-2] != '?')) {
+						if end == n || (src[end] != '?' && src[end] != '<' && src[end] != '[' && src[end] != '`' && src[end] != '=' && src[end] != ' ' && src[end] != '\t') {
+							cls = Property
+							goto emit
+						}
+					} else {
+						if end == n {
+							i = end
+							continue
+						}
+						nb := src[end]
+						if nb == ':' && !afterCase && (end+1 >= n || src[end+1] != ':') {
+							cls = Key
+							goto emit
+						}
+						if nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
+							i = end
+							continue
+						}
+						if (nb == ' ' || nb == '\t') && end+1 < n {
+							nb2 := src[end+1]
+							if nb2 == '=' {
+								k := end + 2
+								for k < n && (src[k] == ' ' || src[k] == '\t') {
+									k++
+								}
+								if k >= n || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
+									i = end
+									continue
+								}
+							} else if nb2 != '(' && nb2 != ':' && nb2 != '?' && nb2 != '`' && nb2 != ' ' && nb2 != '\t' {
 								i = end
 								continue
 							}
-						} else if nb2 != '(' && nb2 != ':' && nb2 != '?' && nb2 != '`' && nb2 != ' ' && nb2 != '\t' {
-							i = end
-							continue
 						}
 					}
 				} else if c >= 'A' && c <= 'Z' && ln >= 2 {
@@ -1320,11 +1342,18 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				cls = String
 				if end < n && (src[end] == ':' || src[end] == ' ' || src[end] == '\t') && keyFollowsYAML(src, end) {
 					cls = Key
+				} else if end < n && yamlScalarCont(src, end) {
+					end = scanYAMLScalarTail(src, end)
 				} else if end-i <= 5 && p.wordLenMask[c&31]&(uint32(1)<<uint(end-i)) != 0 {
 					if c2, ok := p.lookupWord(src[i:end]); ok {
 						cls = c2
 					}
 				}
+				break
+			}
+			if c == '.' && i+1 < n && (src[i+1] == '/' || src[i+1] == '.') {
+				end = scanYAMLScalarTail(src, i+1)
+				cls = String
 				break
 			}
 			if isOp(c) {
@@ -1662,6 +1691,10 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 		return append(dst, Span{int32(first), int32(n), Keyword}), 0
 	}
 	i := first
+	if c0 := src[i]; c0 == '>' || ((c0 == '-' || c0 == '+' || c0 == '*') && i+1 < n && isSpaceByte(src[i+1])) {
+		dst = append(dst, Span{int32(i), int32(i + 1), Operator})
+		i++
+	}
 	var end int
 	var cls Class
 	for i < n {
@@ -1694,37 +1727,12 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 			continue
 		case '*', '_':
 			if end = scanMarkdownEmph(src, i); end > 0 {
-				cls = Constant
-				break
-			}
-			if c == '*' {
-				end = i + 1
-				for end < n && charClass[src[end]]&ccOp != 0 && src[end] != '*' {
-					end++
-				}
-				cls = Operator
+				cls = String
 				break
 			}
 			i++
 			continue
-		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			end = scanFastNum(src, i, litMarkdown, false)
-			cls = Number
 		default:
-			cc := charClass[c]
-			if cc&ccPunct != 0 {
-				end = i + 1
-				cls = Punct
-				break
-			}
-			if cc&ccOp != 0 {
-				end = i + 1
-				for end < n && charClass[src[end]]&ccOp != 0 && src[end] != '*' {
-					end++
-				}
-				cls = Operator
-				break
-			}
 			i++
 			continue
 		}

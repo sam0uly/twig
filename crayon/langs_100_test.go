@@ -7,12 +7,12 @@ import (
 )
 
 // TestHundredLanguageRegistry verifies exact table count, zero extension or
-// filename collisions across all 100 registered languages, and zero duplicate,
-// overlapping, or unmatchable words across all 100 tables plus internal
+// filename collisions across all 150 registered languages, and zero duplicate,
+// overlapping, or unmatchable words across all 150 tables plus internal
 // template-expression tables.
 func TestHundredLanguageRegistry(t *testing.T) {
-	if got := len(Languages()); got != 100 {
-		t.Fatalf("len(Languages()) = %d, want 100", got)
+	if got := len(Languages()); got != 150 {
+		t.Fatalf("len(Languages()) = %d, want 150", got)
 	}
 
 	seenExt := make(map[string]string, 256)
@@ -693,7 +693,7 @@ func TestAll31NewLanguages(t *testing.T) {
 }
 
 // TestLazyPreparedConcurrency exercises concurrent first-use initialization of
-// Language's lazy atomic.Pointer[prepared] across all 100 tables under -race.
+// Language's lazy atomic.Pointer[prepared] across all 150 tables under -race.
 func TestLazyPreparedConcurrency(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
@@ -707,4 +707,264 @@ func TestLazyPreparedConcurrency(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// TestNew50Languages verifies detection (extensions, filenames, disambiguations,
+// shebangs, fence aliases) and tokenization across all 50 added languages.
+func TestNew50Languages(t *testing.T) {
+	detectCases := []struct {
+		path, first string
+		want        *Language
+	}{
+		// Splits & disambiguations (8)
+		{"script.mlx", "", matlabLang},
+		{"plot.m", "% matlab header", matlabLang},
+		{"plot.m", "function y = f(x)", matlabLang},
+		{"site.pp", "# puppet manifest", puppetLang},
+		{"site.pp", "class nginx {", puppetLang},
+		{"config.fish", "", fishLang},
+		{"script", "#!/usr/bin/env fish", fishLang},
+		{"Justfile", "", justLang},
+		{"justfile", "", justLang},
+		{".justfile", "", justLang},
+		{"tasks.just", "", justLang},
+		{"application.properties", "", propertiesLang},
+		{"config.json5", "", json5Lang},
+		{"styles.scss", "", scssLang},
+		{"styles.less", "", lessLang},
+		// Config / DevOps / Data / Query (27)
+		{"BUILD", "", starlarkLang},
+		{"BUILD.bazel", "", starlarkLang},
+		{"WORKSPACE", "", starlarkLang},
+		{"defs.bzl", "", starlarkLang},
+		{"rules.star", "", starlarkLang},
+		{"go.mod", "", gomodLang},
+		{"go.work", "", gomodLang},
+		{"COMMIT_EDITMSG", "", gitcommitLang},
+		{"MERGE_MSG", "", gitcommitLang},
+		{"SQUASH_MSG", "", gitcommitLang},
+		{".gitconfig", "", gitconfigLang},
+		{".gitmodules", "", gitconfigLang},
+		{".gitignore", "", gitignoreLang},
+		{".gitattributes", "", gitignoreLang},
+		{".dockerignore", "", gitignoreLang},
+		{"ssh_config", "", sshconfigLang},
+		{"sshd_config", "", sshconfigLang},
+		{".editorconfig", "", editorconfigLang},
+		{"requirements.txt", "", requirementsLang},
+		{"constraints.txt", "", requirementsLang},
+		{"data.csv", "", csvLang},
+		{"data.tsv", "", csvLang},
+		{"api.http", "", httpLang},
+		{"api.rest", "", httpLang},
+		{"smoke.hurl", "", hurlLang},
+		{"filter.jq", "", jqLang},
+		{"alerts.promql", "", promqlLang},
+		{"query.rq", "", sparqlLang},
+		{"query.sparql", "", sparqlLang},
+		{"vocab.ttl", "", turtleLang},
+		{"main.bicep", "", bicepLang},
+		{"main.bicepparam", "", bicepLang},
+		{"Caddyfile", "", caddyLang},
+		{"site.caddy", "", caddyLang},
+		{"meson.build", "", mesonLang},
+		{"meson_options.txt", "", mesonLang},
+		{"build.ninja", "", ninjaLang},
+		{"rules.ninja", "", ninjaLang},
+		{"Earthfile", "", earthfileLang},
+		{"BUILD.gn", "", gnLang},
+		{"defs.gni", "", gnLang},
+		{"schema.capnp", "", capnpLang},
+		{"cfg.textproto", "", textprotoLang},
+		{"cfg.txtpb", "", textprotoLang},
+		{"cfg.pbtxt", "", textprotoLang},
+		{"scene.ron", "", ronLang},
+		{"app.pkl", "", pklLang},
+		{"config.dhall", "", dhallLang},
+		{"config.ncl", "", nickelLang},
+		// Programming Languages (15)
+		{"main.ada", "", adaLang},
+		{"main.adb", "", adaLang},
+		{"main.ads", "", adaLang},
+		{"payroll.cob", "", cobolLang},
+		{"payroll.cbl", "", cobolLang},
+		{"copybook.cpy", "", cobolLang},
+		{"stack.fth", "", forthLang},
+		{"stack.4th", "", forthLang},
+		{"stack.forth", "", forthLang},
+		{"facts.pro", "", prologLang},
+		{"facts.prolog", "", prologLang},
+		{"lib.scm", "", schemeLang},
+		{"lib.ss", "", schemeLang},
+		{"lib.sld", "", schemeLang},
+		{"main.rkt", "", racketLang},
+		{"main.rktl", "", racketLang},
+		{"script", "#!/usr/bin/env racket", racketLang},
+		{"init.fnl", "", fennelLang},
+		{"app.janet", "", janetLang},
+		{"script", "#!/usr/bin/env janet", janetLang},
+		{"main.ha", "", hareLang},
+		{"contract.cairo", "", cairoLang},
+		{"coin.move", "", moveLang},
+		{"app.hack", "", hackLang},
+		{"defs.hhi", "", hackLang},
+		{"Main.hx", "", haxeLang},
+		{"build.hxml", "", haxeLang},
+		{"App.res", "", rescriptLang},
+		{"App.resi", "", rescriptLang},
+		{"app.vala", "", valaLang},
+		{"glib.vapi", "", valaLang},
+	}
+	for _, tc := range detectCases {
+		if got := Detect(tc.path, tc.first); got != tc.want {
+			t.Errorf("Detect(%q, %q) = %s, want %s", tc.path, tc.first, name(got), name(tc.want))
+		}
+	}
+
+	fenceCases := []struct {
+		tag  string
+		want *Language
+	}{
+		{"matlab", matlabLang},
+		{"octave", matlabLang},
+		{"puppet", puppetLang},
+		{"fish", fishLang},
+		{"just", justLang},
+		{"justfile", justLang},
+		{"properties", propertiesLang},
+		{"json5", json5Lang},
+		{"scss", scssLang},
+		{"less", lessLang},
+		{"starlark", starlarkLang},
+		{"bzl", starlarkLang},
+		{"bazel", starlarkLang},
+		{"gomod", gomodLang},
+		{"go.mod", gomodLang},
+		{"gitcommit", gitcommitLang},
+		{"gitconfig", gitconfigLang},
+		{"gitignore", gitignoreLang},
+		{"sshconfig", sshconfigLang},
+		{"editorconfig", editorconfigLang},
+		{"requirements", requirementsLang},
+		{"csv", csvLang},
+		{"tsv", csvLang},
+		{"http", httpLang},
+		{"hurl", hurlLang},
+		{"jq", jqLang},
+		{"promql", promqlLang},
+		{"sparql", sparqlLang},
+		{"turtle", turtleLang},
+		{"bicep", bicepLang},
+		{"caddy", caddyLang},
+		{"caddyfile", caddyLang},
+		{"meson", mesonLang},
+		{"ninja", ninjaLang},
+		{"earthfile", earthfileLang},
+		{"gn", gnLang},
+		{"capnp", capnpLang},
+		{"textproto", textprotoLang},
+		{"ron", ronLang},
+		{"pkl", pklLang},
+		{"dhall", dhallLang},
+		{"nickel", nickelLang},
+		{"ada", adaLang},
+		{"cobol", cobolLang},
+		{"forth", forthLang},
+		{"prolog", prologLang},
+		{"scheme", schemeLang},
+		{"scm", schemeLang},
+		{"racket", racketLang},
+		{"fennel", fennelLang},
+		{"janet", janetLang},
+		{"hare", hareLang},
+		{"cairo", cairoLang},
+		{"move", moveLang},
+		{"hack", hackLang},
+		{"haxe", haxeLang},
+		{"rescript", rescriptLang},
+		{"vala", valaLang},
+	}
+	for _, tc := range fenceCases {
+		if got := fenceTag(tc.tag); got != tc.want {
+			t.Errorf("fenceTag(%q) = %s, want %s", tc.tag, name(got), name(tc.want))
+		}
+	}
+
+	tokCases := []struct {
+		lang *Language
+		src  string
+		want []tok
+	}{
+		{matlabLang, `function y = f(x) % note`, []tok{{Keyword, "function"}, {Comment, "% note"}}},
+		{puppetLang, `class web { $port = 80 } # ok`, []tok{{Keyword, "class"}, {Constant, "$port"}, {Comment, "# ok"}}},
+		{fishLang, `function hi; set x true; end`, []tok{{Keyword, "function"}, {Keyword, "set"}, {Boolean, "true"}, {Keyword, "end"}}},
+		{justLang, `export FOO := "bar" # note`, []tok{{Keyword, "export"}, {String, `"bar"`}, {Comment, "# note"}}},
+		{propertiesLang, `app.enabled = true`, []tok{{Key, "enabled"}, {Boolean, "true"}}},
+		{json5Lang, `{ key: 'val', n: Infinity, ok: true } // c`, []tok{{Key, "key"}, {String, `'val'`}, {Constant, "Infinity"}, {Boolean, "true"}, {Comment, "// c"}}},
+		{scssLang, `@use "base"; $c: #fff; @if true {}`, []tok{{Keyword, "@use"}, {Constant, "$c"}, {Constant, "#fff"}, {Boolean, "true"}}},
+		{lessLang, `@color: #fff; .a when (true) {}`, []tok{{Tag, "@color"}, {Constant, "#fff"}, {Keyword, "when"}, {Boolean, "true"}}},
+		{starlarkLang, `load("//foo:defs.bzl", "bar")`, []tok{{Keyword, "load"}, {String, `"//foo:defs.bzl"`}}},
+		{gomodLang, `module example.com/app // mod`, []tok{{Keyword, "module"}, {Comment, "// mod"}}},
+		{gitcommitLang, `# Please enter the commit message`, []tok{{Comment, "# Please enter the commit message"}}},
+		{gitconfigLang, `[user]`, []tok{{Key, "user"}}},
+		{gitignoreLang, `# build artifacts`, []tok{{Comment, "# build artifacts"}}},
+		{sshconfigLang, `Host prod # main`, []tok{{Keyword, "Host"}, {Comment, "# main"}}},
+		{editorconfigLang, `root = true`, []tok{{Key, "root"}, {Boolean, "true"}}},
+		{requirementsLang, `requests==2.32.0 # pin`, []tok{{Comment, "# pin"}}},
+		{csvLang, `1,"a""b",3`, []tok{{Number, "1"}, {Escape, `""`}, {Number, "3"}}},
+		{httpLang, `GET https://example.com`, []tok{{Keyword, "GET"}}},
+		{hurlLang, `POST https://example.com`, []tok{{Keyword, "POST"}}},
+		{jqLang, `def f: select(.ok == true);`, []tok{{Keyword, "def"}, {Boolean, "true"}}},
+		{promqlLang, `sum by (job) (rate(http_total[5m]))`, []tok{{Keyword, "sum"}, {Keyword, "by"}}},
+		{sparqlLang, `SELECT ?s WHERE { ?s ?p true }`, []tok{{Keyword, "SELECT"}, {Keyword, "WHERE"}, {Boolean, "true"}}},
+		{turtleLang, `@prefix ex: <http://example.org/> .`, []tok{{Tag, "@prefix"}}},
+		{bicepLang, `@description('x') param env string = 'prod'`, []tok{{Tag, "@description"}, {Keyword, "param"}, {Type, "string"}}},
+		{caddyLang, `reverse_proxy localhost:8080 # up`, []tok{{Keyword, "reverse_proxy"}, {Comment, "# up"}}},
+		{mesonLang, `if true # check`, []tok{{Keyword, "if"}, {Boolean, "true"}, {Comment, "# check"}}},
+		{ninjaLang, `rule cc`, []tok{{Keyword, "rule"}}},
+		{earthfileLang, `FROM alpine:3.20`, []tok{{Keyword, "FROM"}}},
+		{gnLang, `executable("app") { deps = [] }`, []tok{{Keyword, "executable"}, {String, `"app"`}}},
+		{capnpLang, `struct Person { id @0 :UInt32; }`, []tok{{Keyword, "struct"}, {Type, "UInt32"}}},
+		{textprotoLang, `enabled: true # flag`, []tok{{Key, "enabled"}, {Boolean, "true"}, {Comment, "# flag"}}},
+		{ronLang, `(name: "demo", ok: Some(true))`, []tok{{Key, "name"}, {Constant, "Some"}, {Boolean, "true"}}},
+		{pklLang, `/// doc`, []tok{{Doc, "/// doc"}}},
+		{dhallLang, `let x : Bool = True in x -- ok`, []tok{{Keyword, "let"}, {Type, "Bool"}, {Boolean, "True"}, {Comment, "-- ok"}}},
+		{nickelLang, `let x | Number = 1 in x`, []tok{{Keyword, "let"}, {Type, "Number"}, {Number, "1"}}},
+		{adaLang, `PROCEDURE Main IS BEGIN NULL; END; -- ok`, []tok{{Keyword, "PROCEDURE"}, {Constant, "NULL"}, {Comment, "-- ok"}}},
+		{cobolLang, `IDENTIFICATION DIVISION. END-IF.`, []tok{{Keyword, "IDENTIFICATION"}, {Keyword, "DIVISION"}, {Keyword, "END-IF"}}},
+		{forthLang, `: square dup * ;`, []tok{{Keyword, "dup"}}},
+		{prologLang, `parent(X, Y) :- true. % fact`, []tok{{Function, "parent"}, {Boolean, "true"}, {Comment, "% fact"}}},
+		{schemeLang, `(let* ((x 1)) (set! x 2))`, []tok{{Keyword, "let*"}, {Keyword, "set!"}}},
+		{racketLang, `(define x (match y [1 #t]))`, []tok{{Keyword, "define"}, {Keyword, "match"}}},
+		{fennelLang, `(local x (if true 1 nil))`, []tok{{Keyword, "local"}, {Boolean, "true"}, {Constant, "nil"}}},
+		{janetLang, `(defn add [a b] (if-let [x a] x nil))`, []tok{{Keyword, "defn"}, {Keyword, "if-let"}, {Constant, "nil"}}},
+		{hareLang, `export fn main() void = { return; };`, []tok{{Keyword, "export"}, {Keyword, "fn"}, {Type, "void"}}},
+		{cairoLang, `pub fn f(x: felt252) -> Option<u32> { Some(1) }`, []tok{{Keyword, "pub"}, {Type, "felt252"}, {Constant, "Some"}}},
+		{moveLang, `public entry fun mint(a: address) {}`, []tok{{Keyword, "public"}, {Keyword, "entry"}, {Type, "address"}}},
+		{hackLang, `async function f(int $x): Awaitable<void> {}`, []tok{{Keyword, "async"}, {Type, "int"}, {Constant, "$x"}}},
+		{haxeLang, `@:keep class Main { static function main():Void {} }`, []tok{{Keyword, "class"}, {Type, "Void"}}},
+		{rescriptLang, `let el = <div className="a">{React.string("hi")}</div>`, []tok{{Keyword, "let"}, {Tag, "div"}, {Key, "className"}}},
+		{valaLang, `/** doc */ public class App { bool ok = true; }`, []tok{{Doc, "/** doc */"}, {Keyword, "public"}, {Type, "bool"}, {Boolean, "true"}}},
+	}
+	for _, tc := range tokCases {
+		got, _ := tc.lang.line(nil, tc.src, 0)
+		toks := tokens(tc.src, got)
+		for _, w := range tc.want {
+			if !hasTok(toks, w) {
+				t.Errorf("%s(%q) missing %v in %v", tc.lang.name, tc.src, w, toks)
+			}
+		}
+	}
+
+	if !testing.Short() {
+		buf := make([]Span, 0, 64)
+		for _, tc := range tokCases {
+			buf, _ = tc.lang.line(buf[:0], tc.src, 0)
+			if a := testing.AllocsPerRun(50, func() {
+				buf, _ = tc.lang.line(buf[:0], tc.src, 0)
+			}); a != 0 {
+				t.Errorf("%s.line allocs = %.1f, want 0", tc.lang.name, a)
+			}
+		}
+	}
 }

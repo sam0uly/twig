@@ -58,12 +58,7 @@ var typescriptLang = &Language{
 var typescriptJSX = &Language{
 	name:     "tsx",
 	extFiles: ".tsx",
-	words: "await break case catch class const continue debugger default delete do else export " +
-		"extends finally for from function if import in instanceof let new return super " +
-		"switch this throw try typeof var while with yield abstract assert declare enum " +
-		"implements infer interface is keyof namespace out override private protected public " +
-		"readonly satisfies type using|any bigint boolean never number object string symbol " +
-		"unknown void Array Promise Record Partial|null undefined NaN Infinity|true false",
+	base:     typescriptLang,
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet26,
@@ -121,7 +116,7 @@ var htmlEmbeds = []embedRule{
 	{
 		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
 		ByAttr: []attrLang{
-			{"scss", cssLang}, {"sass", cssLang}, {"less", cssLang}, {"styl", cssLang},
+			{"scss", scssLang}, {"sass", cssLang}, {"less", lessLang}, {"styl", cssLang},
 		},
 	},
 }
@@ -164,7 +159,7 @@ var svelteLang = &Language{
 
 var cssLang = &Language{
 	name:     "css",
-	extFiles: ".css .scss .sass .less",
+	extFiles: ".css .sass",
 	words: "charset font-face keyframes mixin namespace supports media import page container " +
 		"counter-style property layer scope starting-style view-transition position-try",
 	lineCmt:  cmtSlash,
@@ -196,7 +191,7 @@ var astroEmbeds = []embedRule{
 	{
 		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
 		ByAttr: []attrLang{
-			{"scss", cssLang}, {"sass", cssLang}, {"less", cssLang}, {"styl", cssLang},
+			{"scss", scssLang}, {"sass", cssLang}, {"less", lessLang}, {"styl", cssLang},
 		},
 	},
 }

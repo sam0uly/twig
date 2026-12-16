@@ -605,6 +605,9 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 	}
 	if idStart >= 0 && idStart < n && isIdentStart(src[idStart]) {
 		end = scanIdent(src, idStart, idHyphen, 0)
+		if c == '-' && cls == Constant && keyFollowsCSS(src, end) {
+			cls = Key
+		}
 	}
 	if end > 0 {
 		return emitCold(dst, i, end, cls, maxEmit), end, true

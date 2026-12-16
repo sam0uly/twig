@@ -66,8 +66,13 @@ func tclBlockBrace(src string, i int) bool {
 }
 
 const (
-	tclBlockCmds     = " if elseif else while for foreach switch proc namespace catch return expr uplevel upvar eval lmap "
-	latexDefinerCmds = " newcommand renewcommand providecommand newenvironment renewenvironment " +
+	tclBlockCmds       = " if elseif else while for foreach switch proc namespace catch return expr uplevel upvar eval lmap "
+	declKeywords       = " class data newtype namespace struct record enum trait type interface union "
+	dotTypeKeywords    = " type extends implements new as is chan interface of "
+	switchDefaultStmts = " break return throw continue const let var if for while switch try case "
+	erlangAttrs        = " module behaviour behavior export export_type import define record spec type opaque callback include include_lib compile vsn ifdef ifndef else endif undef "
+	psOperators        = " eq ne gt ge lt le ieq ine igt ige ilt ile ceq cne cgt cge clt cle like notlike match notmatch contains notcontains in notin replace split join and or xor not band bor bxor bnot is isnot as shl shr f "
+	latexDefinerCmds   = " newcommand renewcommand providecommand newenvironment renewenvironment " +
 		"NewDocumentCommand RenewDocumentCommand NewDocumentEnvironment DeclareDocumentCommand NewCommand " +
 		"def gdef edef xdef newtheorem DeclareMathOperator newif "
 	latexCmdsBlob = " " +
@@ -229,6 +234,8 @@ func ctxPrevPos(src string, start, first int) ctxPos {
 }
 
 // prevWordIs reports whether the significant token before start is word on a boundary.
+//
+//go:noinline
 func prevWordIs(src string, start int, word string) bool {
 	k := start
 	for k > 0 && isSpaceByte(src[k-1]) {
@@ -242,6 +249,8 @@ func prevWordIs(src string, start int, word string) bool {
 }
 
 // prevSigIs reports whether the significant token before start ends with mark.
+//
+//go:noinline
 func prevSigIs(src string, start int, mark string) bool {
 	k := start
 	for k > 0 && isSpaceByte(src[k-1]) {
@@ -255,6 +264,8 @@ var javaChainHeads = [...]string{"new", "import", "package", "extends", "impleme
 // javaTypeChain reports whether the identifier ending at start is the tail of a
 // dotted Java type reference following new, import, package, extends,
 // implements, or instanceof.
+//
+//go:noinline
 func javaTypeChain(src string, start int) bool {
 	k := start
 	for k > 0 {
@@ -297,6 +308,8 @@ func hasWordAt(src string, i int, word string) bool {
 // jsFuncDecl reports whether the identifier ending at end binds a function or
 // arrow expression (`name = function`, `name = async function`, `name = (...) =>`,
 // `name = arg =>`) or tags a template literal (`tag`...“).
+//
+//go:noinline
 func jsFuncDecl(src string, end int) bool {
 	n := len(src)
 	j := end
@@ -457,6 +470,182 @@ func cssSelectorName(src string, i, end, n int) bool {
 		}
 	}
 	return cssSelectorFollow(src, end, n)
+}
+
+// inParenScope reports whether the nearest unmatched '(' or '{' before i on
+// the current line is '('. Used to distinguish TS parameter annotations
+// `fn(x: T)` and Rust fn params `fn f(x: T)` from object/struct keys `{ x: T }`.
+//
+//go:noinline
+func inParenScope(src string, i int) bool {
+	pDepth, bDepth := 0, 0
+	for k := i - 1; k >= 0; k-- {
+		switch src[k] {
+		case ')':
+			pDepth++
+		case '(':
+			if pDepth > 0 {
+				pDepth--
+			} else if bDepth == 0 {
+				return true
+			}
+		case '}':
+			bDepth++
+		case '{':
+			if bDepth > 0 {
+				bDepth--
+			} else if pDepth == 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+// isDotPropLang reports whether an identifier immediately after '.' (not a call
+// and not a type) represents a member property in l.
+func isDotPropLang(l *Language) bool {
+	return l.literals&litJS != 0 || l == rustLang || l == luaLang || l == luauLang ||
+		l == swiftLang || l == juliaLang || l == ocamlLang || l == mojoLang ||
+		l == scalaLang || l == solidityLang || l == hclLang || l == powershellLang
+}
+
+// classifyPostDot classifies an identifier that follows '.' (or '->' in C/C++)
+// when normal keyword/type/call rules left it Plain.
+//
+//go:noinline
+func classifyPostDot(l *Language, src string, start, end int) Class {
+	if start >= 2 && src[start-1] == '>' && src[start-2] == '-' {
+		if l == cLang || l == cppLang {
+			return Property
+		}
+		return Plain
+	}
+	if start > 0 && src[start-1] == '.' && (start < 2 || (src[start-2] != '.' && src[start-2] != '?')) {
+		if l == rubyLang {
+			if src[start] >= 'a' && src[start] <= 'z' && (end >= len(src) || src[end] != '=') {
+				return Function
+			}
+			return Plain
+		}
+		if l == scalaLang && (hasWordBefore(src[:start], "package") || hasWordBefore(src[:start], "import")) {
+			return Plain
+		}
+		if l == ocamlLang {
+			// Module.func (capitalized qualifier) vs record.field (lowercase qualifier).
+			k := start - 1
+			for k > 0 && identContTable[src[k-1]] {
+				k--
+			}
+			if k < start-1 && src[k] >= 'A' && src[k] <= 'Z' {
+				return Function
+			}
+			return Property
+		}
+		if isDotPropLang(l) {
+			return Property
+		}
+	}
+	return Plain
+}
+
+// classifyLangPreCall handles positional identifier rules that take precedence
+// over generic call detection (such as Erlang -module/-export attributes,
+// JS/TS `new Foo()`, and Java constructor declarations).
+//
+//go:noinline
+func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
+	word := src[start:end]
+	if l == erlangLang && start == first+1 && src[first] == '-' && wordInList(erlangAttrs, word) {
+		return Keyword
+	}
+	if word[0] >= 'A' && word[0] <= 'Z' {
+		if prevWordIs(src, start, "new") {
+			return Type
+		}
+		if l.literals&litJava != 0 && end < len(src) && src[end] == '(' &&
+			(prevWordIs(src, start, "public") || prevWordIs(src, start, "private") || prevWordIs(src, start, "protected")) {
+			return Type
+		}
+	}
+	return Plain
+}
+
+// classifyLangFallback handles language-specific positional rules for otherwise
+// Plain identifiers (Erlang arities/module args, Perl autoquoted hash keys and
+// modules, PowerShell operators, Ruby def/:: methods, Lua self, CUE package,
+// Rust struct fields, GraphQL fields, and member property access).
+//
+//go:noinline
+func classifyLangFallback(l *Language, src string, start, end, first int) Class {
+	word := src[start:end]
+	n := len(src)
+	switch {
+	case l == erlangLang:
+		if end+1 < n && src[end] == '/' && isDigit(src[end+1]) {
+			return Function
+		}
+		if start > 1 && src[start-1] == '(' {
+			if prevWordIs(src, start-1, "module") || prevWordIs(src, start-1, "behaviour") ||
+				prevWordIs(src, start-1, "behavior") || prevWordIs(src, start-1, "record") {
+				return Type
+			}
+		}
+	case l == perlLang:
+		if prevWordIs(src, start, "use") || prevWordIs(src, start, "require") {
+			return Type
+		}
+		j := end
+		for j < n && isSpaceByte(src[j]) {
+			j++
+		}
+		if j+1 < n && src[j] == '=' && src[j+1] == '>' {
+			return String
+		}
+		if j < n && src[j] == '}' && prevSigIs(src, start, "{") {
+			return String
+		}
+	case l == powershellLang:
+		if start > 0 && src[start-1] == '-' && wordInList(psOperators, word) {
+			return Operator
+		}
+		if start > 0 && src[start-1] == '[' && end < n && src[end] == ']' && word == "void" {
+			return Type
+		}
+	case l == rubyLang:
+		if prevWordIs(src, start, "def") {
+			return Function
+		}
+		if prevSigIs(src, start, "::") && word[0] >= 'a' && word[0] <= 'z' {
+			return Function
+		}
+	case l == scalaLang:
+		if prevWordIs(src, start, "def") {
+			return Function
+		}
+	case l == luaLang:
+		if word == "self" {
+			return Builtin
+		}
+	case l == cueLang:
+		if prevWordIs(src, start, "package") {
+			return Type
+		}
+	case l == graphqlLang:
+		if keyFollows(src, end, ':') && !inParenScope(src, start) {
+			return Property
+		}
+	case l == typstLang:
+		if keyFollows(src, end, ':') && inParenScope(src, start) {
+			return Property
+		}
+	case l.literals&litRust != 0:
+		if keyFollows(src, end, ':') && !inParenScope(src, start) &&
+			(start == first || prevSigIs(src, start, "{") || prevSigIs(src, start, ",")) {
+			return Property
+		}
+	}
+	return classifyPostDot(l, src, start, end)
 }
 
 // isASCIIPunct reports whether c is an ASCII punctuation character for Markdown

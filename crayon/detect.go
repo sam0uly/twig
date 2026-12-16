@@ -22,6 +22,13 @@ var languages = []*Language{
 	glslLang, wgslLang, hlslLang,
 	prismaLang, cueLang, regoLang, jsonnetLang, kdlLang, nushellLang, thriftLang,
 	vhdlLang, watLang, llvmLang, pascalLang, vbLang,
+	matlabLang, puppetLang, fishLang, justLang, propertiesLang, json5Lang, scssLang, lessLang,
+	starlarkLang, gomodLang, gitcommitLang, gitconfigLang, gitignoreLang, sshconfigLang,
+	editorconfigLang, requirementsLang, csvLang, httpLang, hurlLang, jqLang, promqlLang,
+	sparqlLang, turtleLang, bicepLang, caddyLang, mesonLang, ninjaLang, earthfileLang,
+	gnLang, capnpLang, textprotoLang, ronLang, pklLang, dhallLang, nickelLang,
+	adaLang, cobolLang, forthLang, prologLang, schemeLang, racketLang, fennelLang, janetLang,
+	hareLang, cairoLang, moveLang, hackLang, haxeLang, rescriptLang, valaLang,
 }
 
 // fenceTag maps a fenced code block's info tag to a table without allocating.
@@ -248,14 +255,14 @@ func disambiguateFirstLine(lang *Language, ext, firstLine string) *Language {
 		if len(ext) == 2 && lowerASCII(ext[1]) == 'm' {
 			t := trimLeadingSpaceBOM(firstLine)
 			if len(t) > 0 && (t[0] == '%' || strings.HasPrefix(t, "function ") || strings.HasPrefix(t, "function\t")) {
-				return nil
+				return matlabLang
 			}
 		}
 	case pascalLang:
 		if len(ext) == 3 && lowerASCII(ext[1]) == 'p' && lowerASCII(ext[2]) == 'p' {
 			t := trimLeadingSpaceBOM(firstLine)
-			if len(t) > 0 && t[0] == '#' {
-				return nil
+			if len(t) > 0 && (t[0] == '#' || strings.HasPrefix(t, "class ") || strings.HasPrefix(t, "define ") || strings.HasPrefix(t, "node ")) {
+				return puppetLang
 			}
 		}
 	}
@@ -723,7 +730,9 @@ var shebangRules = [...]shebangRule{
 	{"sh", shellLang, false},
 	{"zsh", shellLang, false},
 	{"dash", shellLang, false},
-	{"fish", shellLang, false},
+	{"fish", fishLang, false},
+	{"racket", racketLang, false},
+	{"janet", janetLang, false},
 	{"ksh", shellLang, false},
 	{"ash", shellLang, false},
 	{"mksh", shellLang, false},

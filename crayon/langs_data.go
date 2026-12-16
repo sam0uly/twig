@@ -30,7 +30,7 @@ var cmakeLang = &Language{
 
 var makefileLang = &Language{
 	name:     "makefile",
-	extFiles: ".mk .mak .just|Makefile GNUmakefile Justfile",
+	extFiles: ".mk .mak|Makefile GNUmakefile",
 	words: "include sinclude undefine ifeq ifneq ifdef ifndef else endif define endef export " +
 		"unexport override vpath",
 	lineCmt:  cmtHash,
@@ -70,7 +70,7 @@ var sqlLang = &Language{
 
 var jsonLang = &Language{
 	name:     "json",
-	extFiles: ".json .jsonc .json5 .jsonl .ndjson .webmanifest|.eslintrc .prettierrc .babelrc .swcrc",
+	extFiles: ".json .jsonc .jsonl .ndjson .webmanifest|.eslintrc .prettierrc .babelrc .swcrc",
 	words:    "||null|true false",
 	lineCmt:  cmtSlash,
 	block:    blkC,
@@ -167,7 +167,7 @@ var markdownLang = &Language{
 
 var iniLang = &Language{
 	name:     "ini",
-	extFiles: ".ini .cfg .conf .properties|.gitconfig .gitmodules .editorconfig",
+	extFiles: ".ini .cfg .conf",
 	words:    "|||true false yes no on off",
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,

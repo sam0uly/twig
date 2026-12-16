@@ -199,20 +199,8 @@ var crystalLang = &Language{
 var objcLang = &Language{
 	name:     "objc",
 	extFiles: ".m .mm",
-	words: "auto break case const continue default do else enum extern for goto if inline " +
-		"register restrict return sizeof static struct switch typedef union volatile while " +
-		"_Atomic _Thread_local thread_local _Alignas _Alignof _BitInt _Decimal32 _Decimal64 " +
-		"_Decimal128 _Decimal64x _Decimal128x _Float16 _Float32 _Float32x _Float64 _Float64x " +
-		"_Float128 _Float128x _Generic _Noreturn _Static_assert typeof typeof_unqual " +
-		"__typeof __typeof__ __attribute__ defined|char double float int long short signed " +
-		"unsigned void size_t ssize_t bool wchar_t wint_t wctrans_t wctype_t mbstate_t " +
-		"char8_t char16_t char32_t time_t clock_t fpos_t div_t ldiv_t lldiv_t imaxdiv_t " +
-		"max_align_t jmp_buf sig_atomic_t va_list FILE fenv_t fexcept_t complex imaginary " +
-		"atomic_bool atomic_char atomic_schar atomic_uchar atomic_short atomic_ushort " +
-		"atomic_int atomic_uint atomic_long atomic_ulong atomic_llong atomic_ullong " +
-		"atomic_flag thrd_t thrd_start_t mtx_t cnd_t tss_t tss_dtor_t once_flag int8_t " +
-		"int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t ptrdiff_t BOOL id SEL " +
-		"Class instancetype|NULL nil Nil|YES NO true false",
+	base:     cLang,
+	words:    "|BOOL id SEL Class instancetype|nil Nil|YES NO",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
@@ -227,28 +215,11 @@ var objcLang = &Language{
 var cudaLang = &Language{
 	name:     "cuda",
 	extFiles: ".cu .cuh",
-	words: "alignas alignof auto break case catch class co_await co_return co_yield concept " +
-		"const constexpr consteval constinit continue decltype default delete do " +
-		"dynamic_cast else enum explicit export extern final for friend goto if import " +
-		"inline module mutable namespace new noexcept operator override private protected " +
-		"public register reinterpret_cast requires return sizeof static static_assert " +
-		"static_cast struct switch template this throw try typedef typeid typename union " +
-		"using virtual volatile while _Atomic _Thread_local thread_local _Alignas _Alignof " +
-		"_BitInt _Decimal32 _Decimal64 _Decimal128 _Decimal64x _Decimal128x _Float16 " +
-		"_Float32 _Float32x _Float64 _Float64x _Float128 _Float128x _Generic _Noreturn " +
-		"_Static_assert typeof typeof_unqual __typeof __typeof__ __attribute__ defined " +
-		"__global__ __device__ __host__ __shared__ __constant__ __launch_bounds__ " +
+	base:     cppLang,
+	words: "__global__ __device__ __host__ __shared__ __constant__ __launch_bounds__ " +
 		"__grid_constant__ __managed__ __restrict__ gridDim blockDim blockIdx threadIdx " +
-		"warpSize|bool char char8_t wchar_t double float int long short signed unsigned void " +
-		"size_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t string " +
-		"string_view vector map set unordered_map unique_ptr shared_ptr optional span array " +
-		"tuple pair wint_t wctrans_t wctype_t mbstate_t char16_t char32_t time_t clock_t " +
-		"fpos_t div_t ldiv_t lldiv_t imaxdiv_t max_align_t jmp_buf sig_atomic_t va_list FILE " +
-		"fenv_t fexcept_t complex imaginary atomic_bool atomic_char atomic_schar " +
-		"atomic_uchar atomic_short atomic_ushort atomic_int atomic_uint atomic_long " +
-		"atomic_ulong atomic_llong atomic_ullong atomic_flag thrd_t thrd_start_t mtx_t cnd_t " +
-		"tss_t tss_dtor_t once_flag dim3 float2 float3 float4 double2 int2 int3 int4 uint2 " +
-		"uint3 uint4 cudaStream_t cudaEvent_t cudaError_t|nullptr NULL|true false",
+		"warpSize|dim3 float2 float3 float4 double2 int2 int3 int4 uint2 uint3 uint4 " +
+		"cudaStream_t cudaEvent_t cudaError_t",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,

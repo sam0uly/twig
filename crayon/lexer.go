@@ -205,10 +205,15 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					i = end
 					continue
 				}
-				if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
-					dst = emitSpan(dst, i, end+1, Function)
+				if (lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=')) ||
+					(l == juliaLang && end+1 < n && src[end] == '!' && src[end+1] == '(') {
+					dst = pushSpan(dst, i, end+1, Function)
 					i = end + 1
 					continue
+				}
+				if l == rubyLang && end < n && (src[end] == '?' || src[end] == '!') &&
+					(end+1 >= n || (!identContTable[src[end+1]] && src[end+1] != '=')) {
+					end++
 				}
 				ln := end - i
 				if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
@@ -227,20 +232,21 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 							}
 						}
 						maybeTypeDecl = isDecl
-						dst = emitSpan(dst, i, end, cls)
+						dst = pushSpan(dst, i, end, cls)
 						i = end
 						continue
 					}
 				}
-				if !prevDecl && !plainHooks {
+				if !prevDecl && !plainHooks && l != erlangLang && l != luaLang && l != cueLang && l != graphqlLang && l != rubyLang && l != scalaLang && l != typstLang &&
+					(i == 0 || (src[i-1] != '.' && src[i-1] != '>' && src[i-1] != '-' && src[i-1] != '(' && src[i-1] != ':')) {
 					if c >= 'a' && c <= 'z' {
 						if end == n {
 							i = end
 							continue
 						}
 						nb := src[end]
-						if nb == '(' && hints && !p.has(pfIsLisp) {
-							dst = emitSpan(dst, i, end, Function)
+						if nb == '(' && hints && !p.has(pfIsLisp) && l.name != "scheme" {
+							dst = pushSpan(dst, i, end, Function)
 							i = end
 							continue
 						}
@@ -252,15 +258,15 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 							i = end
 							continue
 						}
-					} else if hints && c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.') {
+					} else if hints && c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' {
 						if end == n {
-							dst = emitSpan(dst, i, end, Type)
+							dst = pushSpan(dst, i, end, Type)
 							i = end
 							continue
 						}
 						nb := src[end]
 						if nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
-							dst = emitSpan(dst, i, end, Type)
+							dst = pushSpan(dst, i, end, Type)
 							i = end
 							continue
 						}
@@ -268,7 +274,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 			classifyFastSlow:
 				class := l.classify(p, src, i, end, first, braceDepth)
-				if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
+				if (p.has(pfIsLisp) || l.name == "scheme") && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 					class = Function
 				}
 				if lits&litJS != 0 && class == Plain && end < n {
@@ -295,7 +301,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					}
 				}
 				if class != Plain {
-					dst = emitSpan(dst, i, end, class)
+					dst = pushSpan(dst, i, end, class)
 				}
 				i = end
 				continue
@@ -305,9 +311,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			if i+1 < n && src[i+1] == '/' {
 				if (!p.docFirst.has('/') || i+2 >= n || src[i+2] != '/') &&
 					(lits&litGo == 0 || i != first || i+2 >= n || (src[i+2] != 'g' && src[i+2] != '+')) {
-					if i <= maxEmit {
-						dst = emitSpan(dst, i, n, Comment)
-					}
+					dst = emitCold(dst, i, n, Comment, maxEmit)
 					ret := st & stateJSXMask
 					if directive && lineContinues(src) {
 						ret |= statePreproc
@@ -322,9 +326,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			goto handleOp
 		case dispHash:
 			if !p.docFirst.has('#') || i+1 >= n || src[i+1] != '#' {
-				if i <= maxEmit {
-					dst = emitSpan(dst, i, n, Comment)
-				}
+				dst = emitCold(dst, i, n, Comment, maxEmit)
 				return dst, st & stateJSXMask
 			}
 			goto dispSpecialEntry
@@ -340,9 +342,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 						if keySep != 0 && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) && keyFollowsSep(src, end, keySep, lits) {
 							cls = Key
 						}
-						if i <= maxEmit {
-							dst = emitSpan(dst, i, end, cls)
-						}
+						dst = emitCold(dst, i, end, cls, maxEmit)
 						maybeTypeDecl = false
 						i = end
 						continue
@@ -351,6 +351,13 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 			goto dispSpecialEntry
 		case dispPunct:
+			if lits&litYAML != 0 && c == '.' && i+1 < n && (src[i+1] == '/' || src[i+1] == '.') {
+				end := scanYAMLScalarTail(src, i+1)
+				dst = emitCold(dst, i, end, String, maxEmit)
+				maybeTypeDecl = false
+				i = end
+				continue
+			}
 			if c == '.' && i+1 < n && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
 				goto handleDigit
 			}
@@ -364,8 +371,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					end++
 				}
 				if end == n || (!identContTable[src[end]] && src[end] != '.' && src[end] != '\'' && src[end] != '#') {
-					if i <= maxEmit {
-						dst = emitSpan(dst, i, end, Number)
+					if l != markdownLang && l != rstLang && l != asciidocLang {
+						dst = emitCold(dst, i, end, Number, maxEmit)
 					}
 					maybeTypeDecl = false
 					i = end
@@ -375,6 +382,23 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			goto handleDigit
 		case dispOther:
 			maybeTypeDecl = false
+			if c == '#' {
+				if l == luaLang || l == typstLang {
+					dst = emitCold(dst, i, i+1, Operator, maxEmit)
+					i++
+					continue
+				}
+				if l == erlangLang {
+					dst = emitCold(dst, i, i+1, Operator, maxEmit)
+					i++
+					if i < n && isIdentStart(src[i]) {
+						end := scanIdent(src, i, false, 0)
+						dst = emitCold(dst, i, end, Type, maxEmit)
+						i = end
+					}
+					continue
+				}
+			}
 			i++
 			continue
 		}
@@ -464,6 +488,12 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			if handled {
 				continue
 			}
+		}
+		if l == cueLang && c == '#' && i+1 < n && isIdentStart(src[i+1]) {
+			end := scanIdent(src, i+1, false, 0)
+			dst = emitCold(dst, i, end, Type, maxEmit)
+			i = end
+			continue
 		}
 		if c < 128 && p.quoteRule(c) != 0 {
 			if lits&litMarkdown != 0 && c == '`' && (i != first || i+2 >= n || src[i+1] != '`' || src[i+2] != '`') {
@@ -609,7 +639,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			st = st.withMode(back).withBrace(0) &^ stateReturn
 			return l.continueAt(dst, src, i, st, dels, maxEmit)
 		}
-		if p.has(pfRegex) && c == '/' && i+1 < n && src[i+1] != '=' && (exprOKAt(src, i, st) || (l == awkLang && i == first)) {
+		if p.has(pfRegex) && c == '/' && i+1 < n && src[i+1] != '=' && src[i+1] != '/' && (exprOKAt(src, i, st) || (l == awkLang && i == first)) {
 			if end, ok := scanRegex(src, i+1); ok {
 				dst = emitCold(dst, i, end, String, maxEmit)
 				i = end
@@ -643,6 +673,37 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 
 	handlePunct:
 		maybeTypeDecl = false
+		if l == iniLang && c == '[' && i == first {
+			if closeAt := strings.IndexByte(src[i+1:], ']'); closeAt > 0 {
+				closePos := i + 1 + closeAt
+				rest := closePos + 1
+				for rest < n && (isSpaceByte(src[rest]) || src[rest] == '\r') {
+					rest++
+				}
+				if rest == n || src[rest] == ';' || src[rest] == '#' {
+					dst = emitCold(dst, i, i+1, Punct, maxEmit)
+					s0, s1 := i+1, closePos
+					for s0 < s1 && isSpaceByte(src[s0]) {
+						s0++
+					}
+					for s1 > s0 && isSpaceByte(src[s1-1]) {
+						s1--
+					}
+					dst = emitCold(dst, s0, s1, Type, maxEmit)
+					dst = emitCold(dst, closePos, closePos+1, Punct, maxEmit)
+					i = closePos + 1
+					continue
+				}
+			}
+		}
+		if l == ocamlLang && c == '{' && i+1 < n && src[i+1] == '|' {
+			if k := strings.Index(src[i+2:], "|}"); k >= 0 {
+				end := i + 2 + k + 2
+				dst = emitCold(dst, i, end, String, maxEmit)
+				i = end
+				continue
+			}
+		}
 		switch c {
 		case '{':
 			braceDepth++
@@ -660,14 +721,29 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 			}
 		}
-		if i <= maxEmit {
-			dst = emitSpan(dst, i, i+1, Punct)
+		if l != markdownLang && l != rstLang && l != asciidocLang {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 		}
 		i++
 		continue
 
 	handleOp:
 		maybeTypeDecl = false
+		if l == markdownLang || l == rstLang || l == asciidocLang {
+			if l == rstLang && i == first && (c == '=' || c == '-' || c == '~' || c == '^' || c == '+') && isRSTAdornment(src, i) {
+				end := n
+				for end > i && (isSpaceByte(src[end-1]) || src[end-1] == '\r') {
+					end--
+				}
+				dst = emitCold(dst, i, end, Heading, maxEmit)
+				return dst, 0
+			}
+			if l == markdownLang && i == first && (c == '>' || ((c == '-' || c == '+' || c == '*') && i+1 < n && isSpaceByte(src[i+1]))) {
+				dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			}
+			i++
+			continue
+		}
 		{
 			end := i + 1
 			if lits&litJS != 0 && (c == '?' || c == ':') {
@@ -713,9 +789,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					afterCase = false
 				}
 			}
-			if i <= maxEmit {
-				dst = emitSpan(dst, i, end, Operator)
-			}
+			dst = emitCold(dst, i, end, Operator, maxEmit)
 			i = end
 			continue
 		}
@@ -724,8 +798,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		maybeTypeDecl = false
 		{
 			end := scanNumber(src, i, lits, p.has(pfNumSuffix))
-			if i <= maxEmit {
-				dst = emitSpan(dst, i, end, Number)
+			if l != markdownLang && l != rstLang && l != asciidocLang {
+				dst = emitCold(dst, i, end, Number, maxEmit)
 			}
 			i = end
 			continue
@@ -739,12 +813,12 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 		if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
 			end++
-			dst = emitSpan(dst, i, end, Function)
+			dst = pushSpan(dst, i, end, Function)
 			i = end
 			continue
 		}
 		class := l.classify(p, src, i, end, first, braceDepth)
-		if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
+		if (p.has(pfIsLisp) || l.name == "scheme") && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 			class = Function
 		} else if p.has(pfIsPerl) && class == Plain && ((end < n && src[end] == '(') || perlFollowsSub(src, i)) {
 			class = Function
@@ -789,6 +863,9 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			case lits&litYAML != 0 && (class == Plain || class == Type || class == Constant || class == Boolean):
 				if keyFollowsYAML(src, end) {
 					class = Key
+				} else if end < n && yamlScalarCont(src, end) {
+					end = scanYAMLScalarTail(src, end)
+					class = String
 				}
 			case lits&litJS != 0 && (class == Plain || class == Type || (class == Keyword && (src[i:end] != "default" || !isSwitchDefault(src, i, end, first, braceDepth)))):
 				if keyFollowsSep(src, end, keySep, lits) {
@@ -807,9 +884,9 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			afterCase = true
 		}
 		if class != Plain {
-			dst = emitSpan(dst, i, end, class)
+			dst = pushSpan(dst, i, end, class)
 		} else if lits&litYAML != 0 && end > i {
-			dst = emitSpan(dst, i, end, String)
+			dst = pushSpan(dst, i, end, String)
 		}
 		i = end
 	}
@@ -1194,6 +1271,8 @@ func classifyDockerKeyword(w string, atLineStart bool, dockerFrom *bool, dockerC
 // exprCarry returns the stateExpr bit to carry into the next line after
 // scanning fragment, preserving st's prior bit when fragment is blank or
 // comment-only.
+//
+//go:noinline
 func exprCarry(fragment string, st scanState) scanState {
 	ok, decided := exprOKAfter(fragment)
 	if !decided {
@@ -1251,6 +1330,7 @@ var diffHdrPrefixes = [...]string{
 	"similarity index ", "Binary files ", "====", "*** ",
 }
 
+//go:noinline
 func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanState) {
 	n := len(src)
 	if n == 0 {
@@ -1313,6 +1393,38 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 		if clean == "GIT binary patch" {
 			return emitCold(dst, 0, n, Keyword, maxEmit), 0
 		}
+	case 'i':
+		if strings.HasPrefix(clean, "index ") {
+			j := 6
+			for j < len(clean) && isSpaceByte(clean[j]) {
+				j++
+			}
+			h1 := j
+			for j < len(clean) && isHex(clean[j]) {
+				j++
+			}
+			if j > h1 && j+2 <= len(clean) && clean[j] == '.' && clean[j+1] == '.' {
+				dst = emitCold(dst, 0, 5, Keyword, maxEmit)
+				dst = emitCold(dst, h1, j, Constant, maxEmit)
+				dst = emitCold(dst, j, j+2, Punct, maxEmit)
+				j += 2
+				h2 := j
+				for j < len(clean) && isHex(clean[j]) {
+					j++
+				}
+				dst = emitCold(dst, h2, j, Constant, maxEmit)
+				for j < len(clean) && isSpaceByte(clean[j]) {
+					j++
+				}
+				m0 := j
+				for j < len(clean) && isDigit(clean[j]) {
+					j++
+				}
+				dst = emitCold(dst, m0, j, Number, maxEmit)
+				return dst, 0
+			}
+			return emitCold(dst, 0, n, Keyword, maxEmit), 0
+		}
 	default:
 		for _, pfx := range diffHdrPrefixes {
 			if strings.HasPrefix(clean, pfx) {
@@ -1324,6 +1436,8 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 }
 
 // classify names an identifier.
+//
+//go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8) Class {
 	word := src[start:end]
 	if p.has(pfPlainHooks) {
@@ -1358,12 +1472,15 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		return class
 	}
 	if !l.hasFlag(lfHints) {
-		return Plain
+		return classifyLangFallback(l, src, start, end, first)
 	}
 	// Declaration keywords, unlike capitalization, identify a type name even
 	// when it is lowercase, a single letter, or followed by constructor parens.
 	if precededByTypeDecl(l, p, src, start) {
 		return Type
+	}
+	if cls := classifyLangPreCall(l, src, start, end, first); cls != Plain {
+		return cls
 	}
 	// In Lisp / Clojure S-expressions, parenthesized arguments like
 	// `(add x (mul y z))` are never C-style calls on `x`.
@@ -1375,7 +1492,7 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		case '(':
 			isCall = true
 		case ' ', '\t':
-			if !p.has(pfNoSpaceCall) {
+			if !p.has(pfNoSpaceCall) && !(p.has(pfPreproc) && prevWordIs(src, start, "define")) {
 				for i := end + 1; i < len(src); i++ {
 					if src[i] == ' ' || src[i] == '\t' {
 						continue
@@ -1432,13 +1549,13 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 	}
 	// Lowercase identifiers cannot be shouted constants or capitalized types.
 	if end-start < 2 || (word[0] >= 'a' && word[0] <= 'z') {
-		return Plain
+		return classifyLangFallback(l, src, start, end, first)
 	}
 	// Fast path for PascalCase types (e.g. ResponseWriter, Request): an ASCII
 	// capital followed by an ASCII lowercase letter cannot be a shouted constant.
 	if word[0] >= 'A' && word[0] <= 'Z' && word[1] >= 'a' && word[1] <= 'z' {
 		if start > 0 && src[start-1] == '.' && p.lits&litJava == 0 && !isDotType(l, p, src, start, end, first, braceDepth) {
-			return Plain
+			return classifyPostDot(l, src, start, end)
 		}
 		return Type
 	}
@@ -1464,17 +1581,19 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 	// chains ending in a capitalized class name (java.util.List) are types.
 	if word[0] >= 'A' && word[0] <= 'Z' {
 		if start > 0 && src[start-1] == '.' && p.lits&litJava == 0 && !isDotType(l, p, src, start, end, first, braceDepth) {
-			return Plain
+			return classifyPostDot(l, src, start, end)
 		}
 		return Type
 	}
-	return Plain
+	return classifyLangFallback(l, src, start, end, first)
 }
 
 // precededByTypeDecl reports whether the token immediately preceding start is a
 // type-declaration keyword (class, struct, record, enum, trait, interface,
 // type, union), so declarations like `class name():`, `struct point;`, or
 // `type result = ...` classify the declared name as Type.
+//
+//go:noinline
 func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 	k := start
 	for k > 0 && isSpaceByte(src[k-1]) {
@@ -1515,36 +1634,15 @@ func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 			}
 		}
 	}
-	// Fast first-letter gate before probing the keyword hash table so non-decl
-	// preceding words exit without hashing.
-	first := src[k]
+	var buf [9]byte
+	key := decl
 	if p.has(pfNoCase) {
-		first = lowerASCII(first)
+		for i := range wLen {
+			buf[i] = lowerASCII(decl[i])
+		}
+		key = string(buf[:wLen])
 	}
-	var hit bool
-	switch first {
-	case 'c':
-		hit = matchesDeclKeyword(p, decl, "class")
-	case 'd':
-		hit = matchesDeclKeyword(p, decl, "data") || (l == haskellLang && decl == "default")
-	case 'n':
-		hit = matchesDeclKeyword(p, decl, "newtype") || matchesDeclKeyword(p, decl, "namespace")
-	case 's':
-		hit = matchesDeclKeyword(p, decl, "struct")
-	case 'r':
-		hit = matchesDeclKeyword(p, decl, "record")
-	case 'e':
-		hit = matchesDeclKeyword(p, decl, "enum")
-	case 't':
-		hit = matchesDeclKeyword(p, decl, "trait") || matchesDeclKeyword(p, decl, "type")
-	case 'i':
-		hit = matchesDeclKeyword(p, decl, "interface")
-	case 'u':
-		hit = matchesDeclKeyword(p, decl, "union")
-	default:
-		return false
-	}
-	if !hit {
+	if !wordInList(declKeywords, key) && !(l == haskellLang && decl == "default") {
 		return false
 	}
 	// Python's `type` is a soft declaration keyword listed as a built-in
@@ -1576,6 +1674,8 @@ func matchesDeclKeyword(p *prepared, word, want string) bool {
 // contains expression-only binary operators (protecting "a < b && c > (d)").
 // Inside <...>, Rust '+' trait bounds (FnOnce() + Send) and balanced TypeScript
 // object constraints ({ id: number }) are allowed.
+//
+//go:noinline
 func skipGenericArgs(src string, open int) int {
 	openCh := src[open]
 	closeCh := byte('>')
@@ -1641,6 +1741,8 @@ func skipGenericArgs(src string, open int) int {
 // isDotType reports whether a capitalized identifier after '.' (such as
 // http.ResponseWriter or pkg.Type{}) appears in type or composite-literal
 // position rather than a field access (such as m.Width or f.Count).
+//
+//go:noinline
 func isDotType(l *Language, p *prepared, src string, start, end, first int, braceDepth uint8) bool {
 	chain := start
 	for chain > 0 && src[chain-1] == '.' {
@@ -1718,11 +1820,12 @@ func isDotType(l *Language, p *prepared, src string, start, end, first int, brac
 		if prevEnd >= 2 && src[prevEnd-2] == '.' {
 			return true
 		}
-		return inTypeList(src, prevEnd-1)
+		return inTypeList(src, prevEnd-1, false)
 	case ',', '[':
 		// Multi-return tuple (pkg.Type, error) / (int, pkg.Type), func(pkg.T),
-		// map[pkg.K]V, or generic type argument list Foo[pkg.A, pkg.B].
-		return inTypeList(src, prevEnd-1)
+		// map[pkg.K]V, generic type argument list Foo[pkg.A, pkg.B], or
+		// PowerShell type brackets [System.Collections.Generic.List[string]].
+		return inTypeList(src, prevEnd-1, l == powershellLang)
 	case '-':
 		// Go directional channel: chan<- io.Reader.
 		if prevEnd >= 2 && src[prevEnd-2] == '<' {
@@ -1782,11 +1885,7 @@ func isDotType(l *Language, p *prepared, src string, start, end, first int, brac
 		prevWord := src[prevStart:prevEnd]
 		if len(prevWord) <= 31 && p.wordLenMask[prevWord[0]&31]&(uint32(1)<<uint(len(prevWord))) != 0 {
 			if cls, ok := p.lookupWord(prevWord); ok && cls == Keyword {
-				switch prevWord {
-				case "type", "extends", "implements", "new", "as", "is", "chan", "interface", "of":
-					return true
-				}
-				return false
+				return wordInList(dotTypeKeywords, prevWord)
 			}
 		}
 		// A non-keyword identifier followed by whitespace before pkg.Type
@@ -1801,6 +1900,8 @@ func isDotType(l *Language, p *prepared, src string, start, end, first int, brac
 
 // lineStartsWithTypeDecl reports whether the line's first keyword (after optional
 // `export` / `declare`) is `type` or `interface`.
+//
+//go:noinline
 func lineStartsWithTypeDecl(src string, first int) bool {
 	k := first
 	n := len(src)
@@ -1828,7 +1929,9 @@ func lineStartsWithTypeDecl(src string, first int) bool {
 // inTypeList reports whether position pos sits inside a Go return type tuple
 // `func(...) (T1, T2)`, a Go function type `func(T1, T2)`, a type assertion
 // `x.(T)`, a map key `map[T]V`, or a capitalized generic list `Set[T1, T2]`.
-func inTypeList(src string, pos int) bool {
+//
+//go:noinline
+func inTypeList(src string, pos int, bareBracket bool) bool {
 	depth := 0
 	for k := pos; k >= 0; k-- {
 		switch src[k] {
@@ -1860,6 +1963,9 @@ func inTypeList(src string, pos int) bool {
 			if depth > 0 {
 				depth--
 				continue
+			}
+			if bareBracket {
+				return true
 			}
 			j := k
 			for j > 0 && isSpaceByte(src[j-1]) {
@@ -1908,6 +2014,8 @@ func hasWordBefore(s, word string) bool {
 
 // keyFollows reports whether the next non-space byte is sep and does not open a
 // doubled separator or URL scheme ("://"), so "a::b" and "https://x" stay plain.
+//
+//go:noinline
 func keyFollows(src string, from int, sep byte) bool {
 	n := len(src)
 	for i := from; i < n; i++ {
@@ -1930,6 +2038,8 @@ func keyFollows(src string, from int, sep byte) bool {
 
 // keyFollowsSep extends keyFollows for YAML (requiring space/EOL after ':')
 // and JS/TS optional properties (`name?: string`).
+//
+//go:noinline
 func keyFollowsSep(src string, from int, sep byte, lits literalFlags) bool {
 	if lits&litYAML != 0 && sep == ':' {
 		return keyFollowsYAML(src, from)
@@ -1959,6 +2069,8 @@ func keyFollowsSep(src string, from int, sep byte, lits literalFlags) bool {
 // keyFollowsYAML reports whether ':' follows from and is terminated by
 // whitespace, CR, or EOL (the YAML mapping-key rule, keeping https://... and
 // 12:30:00 from turning into keys).
+//
+//go:noinline
 func keyFollowsYAML(src string, from int) bool {
 	n := len(src)
 	for i := from; i < n; i++ {
@@ -1973,8 +2085,48 @@ func keyFollowsYAML(src string, from int) bool {
 	return false
 }
 
+// yamlScalarCont reports whether src[i] continues an unquoted YAML scalar value
+// (paths, URLs, emails, flags) without entering a flow delimiter or mapping ': '.
+func yamlScalarCont(src string, i int) bool {
+	c := src[i]
+	return !isSpaceByte(c) && c != '\r' && c != ',' && c != ']' && c != '}' && c != '#' &&
+		(c != ':' || (i+1 < len(src) && !isSpaceByte(src[i+1]) && src[i+1] != '\r'))
+}
+
+//go:noinline
+func scanYAMLScalarTail(src string, i int) int {
+	n := len(src)
+	for i < n && yamlScalarCont(src, i) {
+		i++
+	}
+	return i
+}
+
+// isRSTAdornment reports whether src[i:] (ignoring trailing spaces/CR) is a
+// reStructuredText heading underline of 3+ repeated adornment characters.
+//
+//go:noinline
+func isRSTAdornment(src string, i int) bool {
+	end := len(src)
+	for end > i && (isSpaceByte(src[end-1]) || src[end-1] == '\r') {
+		end--
+	}
+	if end-i < 3 {
+		return false
+	}
+	c := src[i]
+	for k := i + 1; k < end; k++ {
+		if src[k] != c {
+			return false
+		}
+	}
+	return true
+}
+
 // isSwitchDefault reports whether a JS/TS "default" keyword followed by ':' is
 // a switch default label rather than an object property key (`{ default: 1 }`).
+//
+//go:noinline
 func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 	n := len(src)
 	k := end
@@ -2035,9 +2187,7 @@ func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 	}
 	if isIdentStart(src[k]) {
 		wEnd := scanIdent(src, k, false, 0)
-		switch src[k:wEnd] {
-		case "break", "return", "throw", "continue", "const", "let", "var",
-			"if", "for", "while", "switch", "try", "case":
+		if wordInList(switchDefaultStmts, src[k:wEnd]) {
 			return true
 		}
 		// Standalone `default: foo();` or `default: x = 1;` at line start.
@@ -2060,6 +2210,8 @@ func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 // name rather than a selector before a pseudo-class (such as "a:hover {" or
 // "li:first-child,"). A property has whitespace or EOL after ':' or terminates
 // with ';' or '}' before any selector '{'.
+//
+//go:noinline
 func keyFollowsCSS(src string, from int) bool {
 	n := len(src)
 	i := from
@@ -2105,6 +2257,8 @@ func scanHexColor(src string, i int) int {
 // scanMarkdownCode scans a single-line CommonMark inline code span starting at
 // src[i] (`code`, “a ` b“, ```code```), returning its end offset or 0 if
 // unclosed on this line.
+//
+//go:noinline
 func scanMarkdownCode(src string, i int) int {
 	n := len(src)
 	run := 0
@@ -2132,6 +2286,8 @@ func scanMarkdownCode(src string, i int) int {
 // _italic_, __bold__, or ___bold italic___ span starting at src[i] without
 // breaking snake_case identifiers, bullet lists ("* item"), inline code spans
 // (`a*b`), or multiplication ("2 * 3" / "a*b*c").
+//
+//go:noinline
 func scanMarkdownEmph(src string, i int) int {
 	n := len(src)
 	c := src[i]
@@ -2239,6 +2395,8 @@ func yamlBlockMinIndent(src string, first, i int) int {
 
 // scanTOMLSection highlights a TOML [section] or [[array.of.tables]] header at
 // src[i], returning the end offset past the closing bracket(s) when valid.
+//
+//go:noinline
 func scanTOMLSection(dst *[]Span, src string, i int) (int, bool) {
 	n := len(src)
 	dbl := i+1 < n && src[i+1] == '['
@@ -2507,6 +2665,8 @@ func pythonStrOpen(src string, i int) (qIdx, body int, triple, isRaw, isF, ok bo
 // the first non-blank byte of the line: '#' and the directive name are marked
 // Keyword, angle-bracket headers on #include/#import are String, and #error or
 // #warning messages stay String so apostrophes do not open character literals.
+//
+//go:noinline
 func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
 	n := len(src)
 	if emit {
@@ -2620,6 +2780,8 @@ func scanBlockNested(src string, i int, open, close string, depth int) (int, int
 // scanRegex scans a regex literal body from the byte after the opening slash,
 // honoring backslash escapes and [...] classes. It requires the closing slash
 // and its flags on the same line.
+//
+//go:noinline
 func scanRegex(src string, i int) (int, bool) {
 	n := len(src)
 	inClass := false
@@ -2650,6 +2812,8 @@ func scanRegex(src string, i int) (int, bool) {
 // name, keeping "background-color", "--gray-100", "sha-256", and "runs-on" as
 // single tokens while "a - b" stays three. With litWordSuffix, a trailing '!',
 // '?', or '*' is included (e.g. Clojure set!, Lisp let*, Crystal as?).
+//
+//go:noinline
 func scanIdent(src string, i int, hyphen bool, lits literalFlags) int {
 	n := len(src)
 	j := i + 1

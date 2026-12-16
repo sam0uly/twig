@@ -66,7 +66,7 @@ func ExampleLanguages() {
 	fmt.Printf("go exts=%v\n", goLang.Extensions())
 	fmt.Printf("make files=%v\n", makeLang.Filenames()[:2])
 	// Output:
-	// count=100 first=asciidoc
+	// count=150 first=ada
 	// go exts=[.go]
 	// make files=[Makefile GNUmakefile]
 }

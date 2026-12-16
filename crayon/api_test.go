@@ -36,8 +36,8 @@ func hasSpanTok(got []spanTok, want spanTok) bool {
 
 func TestLanguageRegistryAndDetection(t *testing.T) {
 	langs := crayon.Languages()
-	if len(langs) != 100 {
-		t.Fatalf("len(Languages()) = %d, want 100", len(langs))
+	if len(langs) != 150 {
+		t.Fatalf("len(Languages()) = %d, want 150", len(langs))
 	}
 	prev := ""
 	for _, l := range langs {

@@ -119,60 +119,70 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				continue
 			}
 		}
+		if !inTag {
+			if c == '&' {
+				if el := htmlEntityLen(src, i, n); el > 0 {
+					dst = emitCold(dst, i, i+el, Escape, maxEmit)
+					i += el
+					continue
+				}
+			}
+			i++
+			for i < n {
+				b := src[i]
+				if b == '<' || b == '&' || b == ' ' || b == '\t' || b == '\r' ||
+					((mustache || braceExpr) && b == '{') ||
+					(hasBlock && b == blockOpen[0]) {
+					break
+				}
+				i++
+			}
+			continue
+		}
 		cls := Plain
 		end := i + 1
-		if !inTag && c == '&' {
-			if el := htmlEntityLen(src, i, n); el > 0 {
-				end = i + el
-				cls = Escape
+		switch {
+		case isIdentStart(c):
+			end = scanIdent(src, i, hyphen, 0)
+			if vue {
+				// A dot keeps a directive's value flag across its
+				// modifiers: @click.prevent="go" is still an expression.
+				if i == 0 || src[i-1] != '.' {
+					attrVue = vueAttrName(src, i, end)
+				}
 			}
-		}
-		if cls == Plain {
-			switch {
-			case inTag && isIdentStart(c):
-				end = scanIdent(src, i, hyphen, 0)
-				if vue {
-					// A dot keeps a directive's value flag across its
-					// modifiers: @click.prevent="go" is still an expression.
-					if i == 0 || src[i-1] != '.' {
-						attrVue = vueAttrName(src, i, end)
-					}
-				}
-				cls = Key
-			case isDigit(c) || (c == '.' && i+1 < n && isDigit(src[i+1]) && dotStartsFloat(src, i)):
-				end = scanNumber(src, i, 0, false)
-				cls = Number
-			case isIdentStart(c):
-				end = scanIdent(src, i, hyphen, 0)
-			case inTag && c == '=':
-				dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			cls = Key
+		case isDigit(c) || (c == '.' && i+1 < n && isDigit(src[i+1]) && dotStartsFloat(src, i)):
+			end = scanNumber(src, i, 0, false)
+			cls = Number
+		case c == '=':
+			dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			i++
+			for i < n && (src[i] == ' ' || src[i] == '\t') {
 				i++
-				for i < n && (src[i] == ' ' || src[i] == '\t') {
-					i++
-				}
-				end = i
-				// Unquoted HTML attribute value (e.g. onclick=tap, title=foo"/>).
-				if i < n && (src[i] >= 128 || p.quoteRule(src[i]) == 0) && src[i] != '>' && src[i] != '<' &&
-					(!braceExpr || src[i] != '{') && !isTagClose2(src, i) && src[i] != '\r' {
-					for end < n && !isSpaceByte(src[end]) && src[end] != '\r' && src[end] != '>' && src[end] != '<' {
-						if isTagClose2(src, end) {
-							break
-						}
-						end++
-					}
-					cls = String
-				}
-			case isOp(c):
-				for end < n && isOp(src[end]) && src[end] != '<' && src[end] != '>' {
-					if inTag && isTagClose2(src, end) {
+			}
+			end = i
+			// Unquoted HTML attribute value (e.g. onclick=tap, title=foo"/>).
+			if i < n && (src[i] >= 128 || p.quoteRule(src[i]) == 0) && src[i] != '>' && src[i] != '<' &&
+				(!braceExpr || src[i] != '{') && !isTagClose2(src, i) && src[i] != '\r' {
+				for end < n && !isSpaceByte(src[end]) && src[end] != '\r' && src[end] != '>' && src[end] != '<' {
+					if isTagClose2(src, end) {
 						break
 					}
 					end++
 				}
-				cls = Operator
-			case isPunct(c):
-				cls = Punct
+				cls = String
 			}
+		case isOp(c):
+			for end < n && isOp(src[end]) && src[end] != '<' && src[end] != '>' {
+				if isTagClose2(src, end) {
+					break
+				}
+				end++
+			}
+			cls = Operator
+		case isPunct(c):
+			cls = Punct
 		}
 		if cls != Plain {
 			dst = emitCold(dst, i, end, cls, maxEmit)
@@ -301,7 +311,7 @@ func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []
 			j++
 		}
 		if j < n && isIdentStart(src[j]) {
-			start, end, cls, enteredTag = tagStart, scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte)), Tag, true
+			start, end, cls, enteredTag = tagStart, scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte) || p.l == xmlLang), Tag, true
 		}
 	}
 	return emitCold(dst, start, end, cls, maxEmit), end, enteredTag, false

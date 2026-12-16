@@ -2,7 +2,7 @@ package crayon
 
 var pythonLang = &Language{
 	name:     "python",
-	extFiles: ".py .pyi .pyw .bzl .bazel .star|BUILD BUILD.bazel WORKSPACE WORKSPACE.bazel SConstruct SConscript",
+	extFiles: ".py .pyi .pyw|SConstruct SConscript",
 	words: "and as assert async await break class continue def del elif else except finally for " +
 		"from global if import in is lambda nonlocal not or pass raise return try while with " +
 		"yield match case|int float complex str bytes bool list dict set tuple frozenset " +
@@ -83,7 +83,7 @@ var rubyLang = &Language{
 
 var shellLang = &Language{
 	name:     "shell",
-	extFiles: ".sh .bash .zsh .fish .ksh|.gitignore .gitattributes .dockerignore .env .env.example .env.local .envrc .bashrc .bash_profile .zshrc .zprofile .profile",
+	extFiles: ".sh .bash .zsh .ksh|.env .env.example .env.local .envrc .bashrc .bash_profile .zshrc .zprofile .profile",
 	words: "if then else elif fi for while until do done case esac in function select local " +
 		"readonly declare coproc typeset alias time return break continue exit|||true false|" +
 		"echo printf read readarray mapfile cd pwd pushd popd dirs let eval trap source set " +
@@ -398,11 +398,11 @@ var vimLang = &Language{
 	flags:   lfCommentFirst | lfHints,
 }
 
-// lispLang is Scheme, Common Lisp and Emacs Lisp, whose :keywords and lists
-// share one shape, so one table serves the three.
+// lispLang is Common Lisp and Emacs Lisp, whose :keywords and lists share one
+// shape. Scheme uses its own table (schemeLang).
 var lispLang = &Language{
 	name:     "lisp",
-	extFiles: ".scm .lisp .el",
+	extFiles: ".lisp .el",
 	words: "define define-syntax syntax-rules lambda let let* letrec if cond else and or not " +
 		"begin do quote quasiquote unquote unquote-splicing set! delay force cons car cdr " +
 		"list reverse append length map apply eval display error defun defmacro defvar " +
