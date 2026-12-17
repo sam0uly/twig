@@ -189,7 +189,7 @@ func TestLineClasses(t *testing.T) {
 				{Keyword, "let"},
 				{Operator, ":"},
 				{Operator, "&"},
-				{Tag, "'a"},
+				{Label, "'a"},
 				{Type, "str"},
 				{Operator, "="},
 				{String, `"s"`},
@@ -259,10 +259,12 @@ func TestLineClasses(t *testing.T) {
 			lang: htmlLang,
 			src:  `<div class="x">`,
 			want: []tok{
+				{Punct, "<"},
 				{Tag, "div"},
-				{Key, "class"},
+				{Attribute, "class"},
 				{Operator, "="},
 				{String, `"x"`},
+				{Punct, ">"},
 			},
 		},
 	}
@@ -471,20 +473,22 @@ func TestLogicalClasses(t *testing.T) {
 			lang: htmlLang,
 			src:  `<a href="/x" data-id='7'>`,
 			want: []tok{
+				{Punct, "<"},
 				{Tag, "a"},
-				{Key, "href"},
+				{Attribute, "href"},
 				{Operator, "="},
 				{String, `"/x"`},
-				{Key, "data-id"},
+				{Attribute, "data-id"},
 				{Operator, "="},
 				{String, `'7'`},
+				{Punct, ">"},
 			},
 		},
 		{
 			name: "closing tag",
 			lang: htmlLang,
 			src:  "</body>",
-			want: []tok{{Tag, "body"}},
+			want: []tok{{Punct, "</"}, {Tag, "body"}, {Punct, ">"}},
 		},
 		{
 			name: "shell variable",
@@ -570,7 +574,7 @@ func TestMoreLanguages(t *testing.T) {
 			name: "markdown heading",
 			lang: markdownLang,
 			src:  "## Why it is fast",
-			want: []tok{{Keyword, "## Why it is fast"}},
+			want: []tok{{Punct, "##"}, {Heading, "Why it is fast"}},
 		},
 		{
 			name: "markdown inline code",
@@ -659,7 +663,7 @@ func TestMoreLanguages(t *testing.T) {
 			name: "xml tag and attribute",
 			lang: xmlLang,
 			src:  `<svg width="10">`,
-			want: []tok{{Tag, "svg"}, {Key, "width"}, {Operator, "="}, {String, `"10"`}},
+			want: []tok{{Punct, "<"}, {Tag, "svg"}, {Key, "width"}, {Operator, "="}, {String, `"10"`}, {Punct, ">"}},
 		},
 		{
 			name: "protobuf field",
@@ -712,18 +716,23 @@ func TestSelfClosingTagCloses(t *testing.T) {
 	cases := []struct {
 		name string
 		lang *Language
+		attr Class
 	}{
-		{"html", htmlLang},
-		{"vue", vueLang},
-		{"svelte", svelteLang},
-		{"xml", xmlLang},
+		{"html", htmlLang, Attribute},
+		{"vue", vueLang, Attribute},
+		{"svelte", svelteLang, Attribute},
+		{"xml", xmlLang, Key},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got, st := c.lang.line(nil, "<p>Hello<br/>", 0)
 			if words := tokens("<p>Hello<br/>", got); !equalTokens(words, []tok{
+				{Punct, "<"},
 				{Tag, "p"},
+				{Punct, ">"},
+				{Punct, "<"},
 				{Tag, "br"},
+				{Punct, "/>"},
 			}) {
 				t.Fatalf("tokens = %v", words)
 			}
@@ -731,16 +740,18 @@ func TestSelfClosingTagCloses(t *testing.T) {
 				t.Fatalf("state = %d, want no open tag", st)
 			}
 			got, _ = c.lang.line(nil, "world</p>", st)
-			if words := tokens("world</p>", got); !equalTokens(words, []tok{{Tag, "p"}}) {
+			if words := tokens("world</p>", got); !equalTokens(words, []tok{{Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 				t.Fatalf("next line tokens = %v, want plain text", words)
 			}
 
 			got, st = c.lang.line(nil, `<img src="a.png" />`, 0)
 			if words := tokens(`<img src="a.png" />`, got); !equalTokens(words, []tok{
+				{Punct, "<"},
 				{Tag, "img"},
-				{Key, "src"},
+				{c.attr, "src"},
 				{Operator, "="},
 				{String, `"a.png"`},
+				{Punct, "/>"},
 			}) {
 				t.Fatalf("empty element tokens = %v", words)
 			}

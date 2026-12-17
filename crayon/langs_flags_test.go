@@ -125,12 +125,12 @@ func TestDartFlags(t *testing.T) {
 }
 
 // TestRegexLanguages pins the plain /re/ form for Ruby and Perl: a regex in
-// expression position is a String, and division stays an Operator.
+// expression position is a Regex, and division stays an Operator.
 func TestRegexLanguages(t *testing.T) {
 	got, _ := rubyLang.line(nil, "x = /ab+c/i", 0)
 	if words := tokens("x = /ab+c/i", got); !equalTokens(words, []tok{
 		{Operator, "="},
-		{String, "/ab+c/i"},
+		{Regex, "/ab+c/i"},
 	}) {
 		t.Fatalf("ruby regex tokens = %v", words)
 	}
@@ -144,7 +144,7 @@ func TestRegexLanguages(t *testing.T) {
 	if words := tokens("$x = /ab+c/i", got); !equalTokens(words, []tok{
 		{Constant, "$x"},
 		{Operator, "="},
-		{String, "/ab+c/i"},
+		{Regex, "/ab+c/i"},
 	}) {
 		t.Fatalf("perl regex tokens = %v", words)
 	}

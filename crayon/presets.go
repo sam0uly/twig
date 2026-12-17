@@ -18,6 +18,7 @@ const (
 	cmtHashSlash
 	cmtDotDot
 	cmtDblPercent
+	cmtBackslash
 )
 
 var lineCmtPairs = [...][2]string{
@@ -37,6 +38,7 @@ var lineCmtPairs = [...][2]string{
 	cmtHashSlash:  {"#", "//"},
 	cmtDotDot:     {"..", ""},
 	cmtDblPercent: {"%%", ""},
+	cmtBackslash:  {"\\ ", ""},
 }
 
 // Doc comment preset indices for Language.docCmt.
@@ -72,6 +74,7 @@ const (
 	blkPS
 	blkLisp
 	blkCMake
+	blkForth
 )
 
 var blockPairs = [...][2]string{
@@ -89,6 +92,7 @@ var blockPairs = [...][2]string{
 	blkPS:      {"<#", "#>"},
 	blkLisp:    {"#|", "|#"},
 	blkCMake:   {"#[[", "]]"},
+	blkForth:   {"( ", ")"},
 }
 
 // String rule preset indices for Language.strRule.

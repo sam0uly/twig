@@ -29,14 +29,14 @@ var javaLang = &Language{
 	extFiles: ".java",
 	words: "abstract assert break case catch class const continue default do else enum extends " +
 		"final finally for goto if implements import instanceof interface native new package " +
-		"private protected public return static strictfp super switch synchronized this " +
+		"private protected public return static strictfp switch synchronized " +
 		"throw throws transient try void volatile while|boolean byte char double float int " +
 		"long short string String Integer Long Double Float Boolean Character Byte Short " +
 		"Number Math Object Class Record StringBuilder StringBuffer Thread Runnable Iterable " +
 		"Comparable ArrayList LinkedList HashMap HashSet LinkedHashSet LinkedHashMap TreeMap " +
 		"ArrayDeque PriorityQueue Optional Stream Collectors Arrays Collections Objects " +
 		"System Exception RuntimeException IOException Error Throwable Process Package Void|" +
-		"null|true false",
+		"null|true false||this super",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet4,
@@ -56,10 +56,10 @@ var csharpLang = &Language{
 		"init internal into is join let lock managed nameof namespace new not notnull on " +
 		"operator or orderby out override params partial private protected public readonly " +
 		"record ref remove required return scoped sealed select set sizeof stackalloc static " +
-		"struct switch this throw try typeof unchecked unmanaged unsafe using var virtual " +
+		"struct switch throw try typeof unchecked unmanaged unsafe using var virtual " +
 		"void volatile when where while with|bool byte char decimal double dynamic float int " +
 		"long nint nuint object sbyte short string uint ulong ushort Int32 Int64 Double " +
-		"String Boolean Object List Dictionary HashSet Task|null|true false",
+		"String Boolean Object List Dictionary HashSet Task|null|true false||this",
 	lineCmt:  cmtSlash,
 	docCmt:   docTripleSlash,
 	block:    blkC,
@@ -73,9 +73,9 @@ var rubyLang = &Language{
 	name:     "ruby",
 	extFiles: ".rb .rake .gemspec|Gemfile Rakefile Vagrantfile Podfile Fastfile Brewfile",
 	words: "alias and begin break case class def defined do else elsif end ensure for if in " +
-		"module next not or redo rescue retry return self super then undef unless until when " +
+		"module next not or redo rescue retry return then undef unless until when " +
 		"while yield require require_relative attr_accessor attr_reader attr_writer include " +
-		"extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false",
+		"extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false||self super",
 	lineCmt:  cmtHash,
 	strRule:  strSet11,
 	literals: litRuby | litPrintf,
@@ -118,9 +118,9 @@ var kotlinLang = &Language{
 		"delegate do dynamic else enum expect external field file finally for fun get if " +
 		"import in infix init inline inner interface internal is lateinit noinline object " +
 		"open operator out override package private protected public reified return sealed " +
-		"set super suspend tailrec this throw try typealias val var vararg when where while|" +
+		"set suspend tailrec throw try typealias val var vararg when where while|" +
 		"Any Array Boolean Byte Char Double Float Int List Long Map Nothing Number Pair Set " +
-		"Short String Triple Unit LongRange|null|true false",
+		"Short String Triple Unit LongRange|null|true false||this super",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet13,
@@ -136,11 +136,11 @@ var swiftLang = &Language{
 	words: "associatedtype borrowing class consuming deinit defer do else enum extension " +
 		"fileprivate for func get guard if import in init inout internal is let mutating " +
 		"nonmutating open operator private protocol public repeat required rethrows return " +
-		"set static struct subscript super switch throw try typealias var where while " +
+		"set static struct subscript switch throw try typealias var where while " +
 		"override convenience final lazy weak unowned async await as case catch continue " +
 		"default break fallthrough throws some any|Any AnyObject Array Bool Character Data " +
-		"Dictionary Double Error Float Int Optional Result Set String UInt Void|nil self|" +
-		"true false",
+		"Dictionary Double Error Float Int Optional Result Set String UInt Void|nil|" +
+		"true false||self super",
 	lineCmt:  cmtSlash,
 	docCmt:   docTripleSlash,
 	block:    blkC,
@@ -174,9 +174,9 @@ var dartLang = &Language{
 	words: "abstract as assert async await break case catch class const continue covariant " +
 		"default deferred do dynamic else enum export extends extension external factory " +
 		"final finally for get hide if implements import in interface is late library mixin " +
-		"new on operator part required rethrow return set show static super switch sync this " +
+		"new on operator part required rethrow return set show static switch sync " +
 		"throw try typedef var void while with yield|bool double int num Object String List " +
-		"Map Set Future Stream Iterable Never|null|true false",
+		"Map Set Future Stream Iterable Never|null|true false||this super",
 	lineCmt:  cmtSlash,
 	docCmt:   docTripleSlash,
 	block:    blkC,

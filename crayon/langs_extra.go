@@ -381,9 +381,9 @@ var pklLang = &Language{
 	name:     "pkl",
 	extFiles: ".pkl",
 	words: "abstract amends as class const else extends external fixed for function hidden if " +
-		"import in is let local module new nothing out outer read super this throw trace " +
+		"import in is let local module new nothing out outer read throw trace " +
 		"typealias when|Any Boolean Duration Float Int List Listing Map Mapping Number Pair " +
-		"Regex Set String UInt UInt8 UInt16 UInt32|Infinity NaN null|true false",
+		"Regex Set String UInt UInt8 UInt16 UInt32|Infinity NaN null|true false||this super",
 	lineCmt:  cmtSlash,
 	docCmt:   docTripleSlash,
 	block:    blkC,
@@ -463,6 +463,8 @@ var forthLang = &Language{
 		"is leave loop lshift max min mod negate nip of or over pick postpone rdrop recurse " +
 		"repeat require roll rot rshift space spaces swap then to tuck type unloop until " +
 		"value variable while xor|||true false",
+	lineCmt: cmtBackslash,
+	block:   blkForth,
 	strRule: strSet7,
 	flags:   lfNoCase | lfHyphen,
 }
@@ -556,9 +558,9 @@ var cairoLang = &Language{
 	name:     "cairo",
 	extFiles: ".cairo",
 	words: "as break const continue else enum extern fn if impl in let loop match mod move mut " +
-		"nopanic of pub ref return self static struct super trait type use where while|Array " +
+		"nopanic of pub ref return static struct super trait type use where while|Array " +
 		"Box ByteArray Nullable Option Result Self Span bool felt252 i8 i16 i32 i64 i128 u8 " +
-		"u16 u32 u64 u128 u256 usize|Err None Ok Some|true false",
+		"u16 u32 u64 u128 u256 usize|Err None Ok Some|true false||self",
 	lineCmt:  cmtSlash,
 	docCmt:   docRust,
 	strRule:  strSet3,
@@ -603,9 +605,9 @@ var haxeLang = &Language{
 	extFiles: ".hx .hxml",
 	words: "abstract break case cast catch class continue default do dynamic else enum " +
 		"extends extern final for function if implements import in inline interface macro new " +
-		"operator overload override package private public return static super switch this " +
+		"operator overload override package private public return static switch " +
 		"throw trace try typedef untyped using var while|Any Array Bool Dynamic Enum Float Int " +
-		"Iterable Iterator Map Null Single String UInt Void|null|true false",
+		"Iterable Iterator Map Null Single String UInt Void|null|true false||this super",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
@@ -635,10 +637,10 @@ var valaLang = &Language{
 		"delegate delete do dynamic else ensures enum errordomain extern finally for foreach " +
 		"get global if in inline interface internal is lock namespace new out override owned " +
 		"params private protected public ref requires return sealed set signal sizeof static " +
-		"struct switch this throw throws try typeof unowned using value var virtual void " +
+		"struct switch throw throws try typeof unowned using value var virtual void " +
 		"volatile weak while yield|bool char double float int int8 int16 int32 int64 long " +
 		"short size_t ssize_t string uchar uint uint8 uint16 uint32 uint64 ulong unichar " +
-		"ushort|null|true false",
+		"ushort|null|true false||this",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet4,

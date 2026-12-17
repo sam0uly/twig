@@ -370,7 +370,7 @@ func TestRegexLiterals(t *testing.T) {
 			want: []tok{
 				{Keyword, "const"},
 				{Operator, "="},
-				{String, "/foo/g"},
+				{Regex, "/foo/g"},
 				{Punct, ";"},
 			},
 		},
@@ -381,7 +381,7 @@ func TestRegexLiterals(t *testing.T) {
 			want: []tok{
 				{Keyword, "const"},
 				{Operator, "="},
-				{String, `/[a\/]+\w+/g`},
+				{Regex, `/[a\/]+\w+/g`},
 				{Punct, ";"},
 			},
 		},
@@ -436,7 +436,7 @@ func TestRegexLiterals(t *testing.T) {
 				{Operator, ":"},
 				{Type, "RegExp"},
 				{Operator, "="},
-				{String, "/a+/"},
+				{Regex, "/a+/"},
 				{Punct, ";"},
 			},
 		},
@@ -447,7 +447,7 @@ func TestRegexLiterals(t *testing.T) {
 			want: []tok{
 				{Keyword, "const"},
 				{Operator, "="},
-				{String, "/x/g"},
+				{Regex, "/x/g"},
 				{Punct, ";"},
 			},
 		},
@@ -480,7 +480,7 @@ func TestRegexExprBit(t *testing.T) {
 	}
 	got, _ = lang.line(nil, "/a+/g;", st)
 	if words := tokens("/a+/g;", got); !equalTokens(words, []tok{
-		{String, "/a+/g"},
+		{Regex, "/a+/g"},
 		{Punct, ";"},
 	}) {
 		t.Fatalf("regex line tokens = %v", words)

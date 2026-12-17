@@ -76,18 +76,21 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			continue
 		}
 		if inTag && c == '/' && i+1 < n && src[i+1] == '>' {
-			// "/>" is one operator run, so a self-closing tag has to
-			// step over the slash to reach the '>' that closes it.
-			i++
+			dst = emitCold(dst, i, i+2, Punct, maxEmit)
+			inTag = false
+			attrVue = false
+			i += 2
 			continue
 		}
 		if inTag && c == '>' {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 			inTag = false
 			attrVue = false
 			i++
 			continue
 		}
 		if inTag && c == '?' && i+1 < n && src[i+1] == '>' {
+			dst = emitCold(dst, i, i+2, Punct, maxEmit)
 			inTag = false
 			attrVue = false
 			i += 2
@@ -152,6 +155,9 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				}
 			}
 			cls = Key
+			if p.l != xmlLang {
+				cls = Attribute
+			}
 		case isDigit(c) || (c == '.' && i+1 < n && isDigit(src[i+1]) && dotStartsFloat(src, i)):
 			end = scanNumber(src, i, 0, false)
 			cls = Number
@@ -294,7 +300,12 @@ func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []
 	start, end, cls := i, i+1, Operator
 	// DOCTYPE or XML processing instruction: <!DOCTYPE html>, <?xml ... ?>
 	if i+1 < n && (src[i+1] == '!' || src[i+1] == '?') && i+2 < n && isIdentStart(src[i+2]) {
-		end, cls, enteredTag = scanIdent(src, i+2, hyphen, 0), Keyword, true
+		if src[i+1] == '?' {
+			dst = emitCold(dst, i, i+2, Punct, maxEmit)
+			start, end, cls, enteredTag = i+2, scanIdent(src, i+2, hyphen, 0), Keyword, true
+		} else {
+			end, cls, enteredTag = scanIdent(src, i+2, hyphen, 0), Keyword, true
+		}
 	} else if i+1 < n {
 		// Real opening or closing tag: only enter tag state when '<' is
 		// followed by a tag name or '/' + tag name, so bare '<' in text
@@ -311,6 +322,7 @@ func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []
 			j++
 		}
 		if j < n && isIdentStart(src[j]) {
+			dst = emitCold(dst, i, tagStart, Punct, maxEmit)
 			start, end, cls, enteredTag = tagStart, scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte) || p.l == xmlLang), Tag, true
 		}
 	}

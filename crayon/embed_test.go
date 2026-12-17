@@ -48,7 +48,7 @@ func TestMarkdownFence(t *testing.T) {
 	}) {
 		t.Fatalf("fence body 2 = %v", got)
 	}
-	if got := spansOf(idx.Line(6), lines[5]); !equalTokens(got, []tok{{String, "```"}}) {
+	if got := spansOf(idx.Line(6), lines[5]); !equalTokens(got, []tok{{Punct, "```"}}) {
 		t.Fatalf("fence closer = %v", got)
 	}
 	if got := spansOf(idx.Line(7), lines[6]); len(got) != 0 {
@@ -129,7 +129,7 @@ func TestPHPInHTML(t *testing.T) {
 	}
 	idx := indexLines(t, Detect("page.php", ""), lines)
 
-	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Tag, "h1"}, {Tag, "h1"}}) {
+	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "h1"}, {Punct, ">"}, {Punct, "</"}, {Tag, "h1"}, {Punct, ">"}}) {
 		t.Fatalf("php page markup = %v", got)
 	}
 	if got := spansOf(idx.Line(6), lines[5]); !equalTokens(got, []tok{
@@ -142,7 +142,7 @@ func TestPHPInHTML(t *testing.T) {
 	}) {
 		t.Fatalf("php code 2 = %v", got)
 	}
-	if got := spansOf(idx.Line(9), lines[8]); !equalTokens(got, []tok{{Tag, "body"}}) {
+	if got := spansOf(idx.Line(9), lines[8]); !equalTokens(got, []tok{{Punct, "</"}, {Tag, "body"}, {Punct, ">"}}) {
 		t.Fatalf("php page markup after = %v", got)
 	}
 }
@@ -153,9 +153,10 @@ func TestVueAttributeExpression(t *testing.T) {
 	lines := []string{`<div :class="a ? 'b' : 'c'">`}
 	idx := indexLines(t, Detect("comp.vue", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
+		{Punct, "<"},
 		{Tag, "div"},
 		{Operator, ":"},
-		{Key, "class"},
+		{Attribute, "class"},
 		{Operator, "="},
 		{Punct, `"`},
 		{Operator, "?"},
@@ -163,6 +164,7 @@ func TestVueAttributeExpression(t *testing.T) {
 		{Operator, ":"},
 		{String, `'c'`},
 		{Punct, `"`},
+		{Punct, ">"},
 	}) {
 		t.Fatalf("vue attribute expression = %v", got)
 	}
@@ -173,7 +175,7 @@ func TestVueMustache(t *testing.T) {
 	lines := []string{`<p>{{ count + 1 }}</p>`}
 	idx := indexLines(t, Detect("comp.vue", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Tag, "p"}, {Punct, "{{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}}"}, {Tag, "p"},
+		{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "{{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}}"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"},
 	}) {
 		t.Fatalf("vue mustache = %v", got)
 	}
@@ -185,13 +187,15 @@ func TestMustacheInAttributeValue(t *testing.T) {
 	lines := []string{`<a title="{{ msg }}">`}
 	idx := indexLines(t, Detect("x.html", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
+		{Punct, "<"},
 		{Tag, "a"},
-		{Key, "title"},
+		{Attribute, "title"},
 		{Operator, "="},
 		{String, `"`},
 		{Punct, "{{"},
 		{Punct, "}}"},
 		{String, `"`},
+		{Punct, ">"},
 	}) {
 		t.Fatalf("mustache in attribute = %v", got)
 	}
@@ -203,7 +207,7 @@ func TestVueAttributesOffInHTML(t *testing.T) {
 	lines := []string{`<div :class="a + b">`}
 	idx := indexLines(t, Detect("x.html", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Tag, "div"}, {Operator, ":"}, {Key, "class"}, {Operator, "="}, {String, `"a + b"`},
+		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {String, `"a + b"`}, {Punct, ">"},
 	}) {
 		t.Fatalf("html attribute value = %v", got)
 	}
@@ -218,12 +222,12 @@ func TestVueMultiLineExpressionFallsBack(t *testing.T) {
 	}
 	idx := indexLines(t, Detect("comp.vue", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Tag, "div"}, {Operator, ":"}, {Key, "class"}, {Operator, "="}, {String, `"a ?`},
+		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {String, `"a ?`},
 	}) {
 		t.Fatalf("multi-line expression opener = %v", got)
 	}
 	if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{
-		{String, `'b' : 'c'"`},
+		{String, `'b' : 'c'"`}, {Punct, ">"},
 	}) {
 		t.Fatalf("multi-line expression rest = %v", got)
 	}
@@ -239,7 +243,7 @@ func TestScriptBlockClosedOnItsOpeningLine(t *testing.T) {
 		"const x = 1",
 	}
 	idx := indexLines(t, Detect("x.html", ""), lines)
-	if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Tag, "p"}, {Tag, "p"}}) {
+	if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 		t.Fatalf("line after the block = %v, want HTML", got)
 	}
 	if got := spansOf(idx.Line(3), lines[2]); hasKeyword(got) {
@@ -255,7 +259,7 @@ func TestStyleBlockClosedOnItsOpeningLine(t *testing.T) {
 		"<p>after</p>",
 	}
 	idx := indexLines(t, Detect("x.html", ""), lines)
-	if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Tag, "p"}, {Tag, "p"}}) {
+	if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 		t.Fatalf("line after the block = %v, want HTML", got)
 	}
 }
@@ -270,7 +274,7 @@ func TestEmbedCloseIgnoresCase(t *testing.T) {
 		"const x = 1",
 	}
 	idx := indexLines(t, Detect("x.html", ""), lines)
-	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Tag, "p"}, {Tag, "p"}}) {
+	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 		t.Fatalf("line after the block = %v, want HTML", got)
 	}
 	if got := spansOf(idx.Line(5), lines[4]); hasKeyword(got) {
@@ -308,7 +312,7 @@ func TestSelfClosingScriptOpensNoRegion(t *testing.T) {
 				"const x = 1",
 			}
 			idx := indexLines(t, Detect("x.html", ""), lines)
-			if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Tag, "p"}, {Tag, "p"}}) {
+			if got := spansOf(idx.Line(2), lines[1]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 				t.Fatalf("line after the opener = %v, want HTML", got)
 			}
 			if got := spansOf(idx.Line(3), lines[2]); hasKeyword(got) {

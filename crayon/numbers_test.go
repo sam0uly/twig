@@ -13,34 +13,43 @@ func TestMarkupProseIsPlain(t *testing.T) {
 		want []tok
 	}{
 		{"html one word article", htmlLang, "<p>Hello</p>", []tok{
-			{Tag, "p"}, {Tag, "p"},
+			{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"},
 		}},
 		{"html tag names in prose", htmlLang, "<p>table small title</p>", []tok{
-			{Tag, "p"}, {Tag, "p"},
+			{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"},
 		}},
 		{"html attributes by position", htmlLang, `<a href="/x" data-id='7'>`, []tok{
+			{Punct, "<"},
 			{Tag, "a"},
-			{Key, "href"},
+			{Attribute, "href"},
 			{Operator, "="},
 			{String, `"/x"`},
-			{Key, "data-id"},
+			{Attribute, "data-id"},
 			{Operator, "="},
 			{String, `'7'`},
+			{Punct, ">"},
 		}},
 		{"html prose line", htmlLang, "a table small title", nil},
-		{"html closing tag", htmlLang, "</body>", []tok{{Tag, "body"}}},
+		{"html closing tag", htmlLang, "</body>", []tok{{Punct, "</"}, {Tag, "body"}, {Punct, ">"}}},
 		{"vue prose", vueLang, "<template><p>small title</p></template>", []tok{
-			{Tag, "template"}, {Tag, "p"}, {Tag, "p"}, {Tag, "template"},
+			{Punct, "<"}, {Tag, "template"}, {Punct, ">"},
+			{Punct, "<"}, {Tag, "p"}, {Punct, ">"},
+			{Punct, "</"}, {Tag, "p"}, {Punct, ">"},
+			{Punct, "</"}, {Tag, "template"}, {Punct, ">"},
 		}},
 		{"vue attribute", vueLang, `<div :class="c">`, []tok{
+			{Punct, "<"},
 			{Tag, "div"},
 			{Operator, ":"},
-			{Key, "class"},
+			{Attribute, "class"},
 			{Operator, "="},
 			{Punct, `"`},
 			{Punct, `"`},
+			{Punct, ">"},
 		}},
-		{"xml prose", xmlLang, "<a>table</a>", []tok{{Tag, "a"}, {Tag, "a"}}},
+		{"xml prose", xmlLang, "<a>table</a>", []tok{
+			{Punct, "<"}, {Tag, "a"}, {Punct, ">"}, {Punct, "</"}, {Tag, "a"}, {Punct, ">"},
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

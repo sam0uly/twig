@@ -432,7 +432,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 			if lits&litRust != 0 && uint(end) < uint(n) && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
 				end++
-				cls = Function
+				cls = Macro
 				goto emit
 			}
 
@@ -520,6 +520,14 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							k++
 						}
 						if uint(k) >= uint(n) || src[k] != '(' {
+							if lits&litGo != 0 && i == first && i > 0 && uint(k) < uint(n) {
+								kc := src[k]
+								if kc == '*' || kc == '[' || (kc >= 'A' && kc <= 'Z') ||
+									(kc >= 'a' && kc <= 'z' && isGoFieldTypeStart(src, k)) {
+									cls = Property
+									goto emit
+								}
+							}
 							cls = Type
 							goto emit
 						}
@@ -671,7 +679,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '.') {
 					end++
 				}
-				cls = Tag
+				cls = Attribute
 				goto emit
 			}
 			if c == '`' && p.quoteTick != 0 {
@@ -693,7 +701,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							end++
 						}
 						if end >= n || src[end] != '\'' {
-							cls = Tag
+							cls = Label
 							goto emit
 						}
 					}
@@ -954,6 +962,10 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 									k++
 								}
 								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
+									if i == first && i > 0 && (end+2 >= n || (src[end+2] != '=' && src[end+2] != '>')) {
+										cls = Property
+										goto emit
+									}
 									i = end
 									continue
 								}
@@ -1180,7 +1192,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 						exprKnown = true
 						exprVal = 0
 						end = reEnd
-						cls = String
+						cls = Regex
 						goto emit
 					}
 				}
@@ -1754,7 +1766,11 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						for k < closeAt && src[k] != '.' && src[k] != ' ' && src[k] != '\t' {
 							k++
 						}
-						pushOut(s0, k, Key)
+						secCls := Key
+						if l == gitconfigLang {
+							secCls = Tag
+						}
+						pushOut(s0, k, secCls)
 					}
 					pushOut(closeAt, closeEnd, Punct)
 					if rest < n {
@@ -1859,6 +1875,18 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = c2
 						break
 					}
+				}
+				if l == gitconfigLang {
+					vEnd := end
+					for uint(vEnd) < uint(n) && src[vEnd] != '#' && src[vEnd] != ';' && src[vEnd] != '\r' {
+						vEnd++
+					}
+					for vEnd > end && (src[vEnd-1] == ' ' || src[vEnd-1] == '\t') {
+						vEnd--
+					}
+					end = vEnd
+					cls = String
+					break
 				}
 				i = end
 				continue
@@ -2102,12 +2130,30 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 		return dst, 0
 	}
 	if src[first] == '#' {
-		if len(dst) < cap(dst) {
-			out := dst[:len(dst)+1]
-			out[len(dst)] = Span{int32(first), int32(n), Keyword}
-			return out, 0
+		mEnd := first
+		for uint(mEnd) < uint(n) && src[mEnd] == '#' {
+			mEnd++
 		}
-		return append(dst, Span{int32(first), int32(n), Keyword}), 0
+		tStart := mEnd
+		for uint(tStart) < uint(n) && (src[tStart] == ' ' || src[tStart] == '\t') {
+			tStart++
+		}
+		if len(dst)+2 <= cap(dst) {
+			pos := len(dst)
+			out := dst[:cap(dst)]
+			out[pos] = Span{int32(first), int32(mEnd), Punct}
+			pos++
+			if tStart < n {
+				out[pos] = Span{int32(tStart), int32(n), Heading}
+				pos++
+			}
+			return out[:pos], 0
+		}
+		dst = append(dst, Span{int32(first), int32(mEnd), Punct})
+		if tStart < n {
+			dst = append(dst, Span{int32(tStart), int32(n), Heading})
+		}
+		return dst, 0
 	}
 	out := dst[:cap(dst)]
 	pos := len(dst)
@@ -2174,4 +2220,19 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 		i = end
 	}
 	return out[:pos], 0
+}
+
+// isGoFieldTypeStart reports whether the lowercase identifier at src[k:] starts
+// a Go type expression in a struct field declaration (e.g. `Name string`,
+// `Value int32`, `Items map[string]int`, `Ctx context.Context`).
+func isGoFieldTypeStart(src string, k int) bool {
+	n := len(src)
+	end := k + 1
+	for uint(end) < uint(n) && identContTable[src[end]] {
+		end++
+	}
+	if uint(end) < uint(n) && src[end] == '.' && end+1 < n && src[end+1] >= 'A' && src[end+1] <= 'Z' {
+		return true
+	}
+	return wordInList(" any bool byte chan comparable complex64 complex128 error float32 float64 func int int8 int16 int32 int64 interface map rune string struct uint uint8 uint16 uint32 uint64 uintptr ", src[k:end])
 }

@@ -389,7 +389,7 @@ func (s *Scanner) scanOuter(dst []Span, src string, st scanState, stack *embedSt
 		f0 := &stack.frames[0]
 		if fenceCloses(src, f0.fc, int(f0.fn)) {
 			stack.popTo(0)
-			dst = s.emitTrimmedSpan(dst, src, String)
+			dst = s.emitTrimmedSpan(dst, src, Punct)
 			return dst, st &^ stateOpenMask
 		}
 		if f0.lang == nil {
@@ -577,10 +577,10 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 				return s.scanFrameLine(dst, in, src), st
 			}
 			// A fence closer is never an opener. Emit the closing fence run as
-			// a String without running markdown's triple-backtick rule so 6+
+			// Punct without running markdown's triple-backtick rule so 6+
 			// backtick closers cannot leave host stateTriple stuck open.
 			stack.popTo(level)
-			dst = s.emitTrimmedSpan(dst, src, String)
+			dst = s.emitTrimmedSpan(dst, src, Punct)
 			return dst, st &^ stateOpenMask
 		}
 		// Embedded heredoc closing on the same line as an inline close marker
@@ -808,7 +808,18 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			if seenHost != nil {
 				*seenHost = true
 			}
-			dst = s.emitTrimmedSpan(dst, src, String)
+			if !s.noEmit {
+				first, end := trimBlankBounds(src)
+				delimEnd := min(first+bestFN, end)
+				dst = emitCold(dst, first, delimEnd, Punct, slab.TokenMax)
+				tagStart := delimEnd
+				for tagStart < end && blank(src[tagStart]) {
+					tagStart++
+				}
+				if tagStart < end {
+					dst = emitCold(dst, tagStart, end, String, slab.TokenMax)
+				}
+			}
 			if bestFN > 0xffff {
 				stack.overflow = true
 			}

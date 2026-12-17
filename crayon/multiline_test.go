@@ -3,7 +3,7 @@ package crayon
 import "testing"
 
 // TestPreprocessor covers the C family's '#' directives: the '#' and the
-// directive name are keywords and #include/#import carries a string operand.
+// directive name are directives and #include/#import carries a string operand.
 func TestPreprocessor(t *testing.T) {
 	cases := []struct {
 		name string
@@ -12,19 +12,19 @@ func TestPreprocessor(t *testing.T) {
 		want []tok
 	}{
 		{"c include", cLang, "#include <stdio.h>", []tok{
-			{Keyword, "#"}, {Keyword, "include"}, {String, "<stdio.h>"},
+			{Directive, "#"}, {Directive, "include"}, {String, "<stdio.h>"},
 		}},
 		{"c quoted include", cLang, `#include "a.h"`, []tok{
-			{Keyword, "#"}, {Keyword, "include"}, {String, `"a.h"`},
+			{Directive, "#"}, {Directive, "include"}, {String, `"a.h"`},
 		}},
 		{"c conditional", cLang, "#ifdef DEBUG", []tok{
-			{Keyword, "#"}, {Keyword, "ifdef"}, {Constant, "DEBUG"},
+			{Directive, "#"}, {Directive, "ifdef"}, {Constant, "DEBUG"},
 		}},
 		{"cpp pragma", cppLang, "#pragma once", []tok{
-			{Keyword, "#"}, {Keyword, "pragma"},
+			{Directive, "#"}, {Directive, "pragma"},
 		}},
 		{"objc import", objcLang, "#import <Foundation/Foundation.h>", []tok{
-			{Keyword, "#"}, {Keyword, "import"}, {String, "<Foundation/Foundation.h>"},
+			{Directive, "#"}, {Directive, "import"}, {String, "<Foundation/Foundation.h>"},
 		}},
 		// '#' is a comment in all of these, so the flag stays off.
 		{"python", pythonLang, "#include <x>", []tok{{Comment, "#include <x>"}}},
@@ -51,7 +51,7 @@ func TestPreprocessorContinuation(t *testing.T) {
 		t.Fatalf("opener state = %d, want the preprocessor bit", st)
 	}
 	if words := tokens("#define M(x) \\", got); !equalTokens(words, []tok{
-		{Keyword, "#"}, {Keyword, "define"}, {Function, "M"}, {Punct, "("}, {Punct, ")"},
+		{Directive, "#"}, {Directive, "define"}, {Function, "M"}, {Punct, "("}, {Punct, ")"},
 	}) {
 		t.Fatalf("opener tokens = %v", words)
 	}

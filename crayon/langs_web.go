@@ -20,9 +20,9 @@ var javascriptLang = &Language{
 	name:     "javascript",
 	extFiles: ".js .jsx .mjs .cjs",
 	words: "await break case catch class const continue debugger default delete do else export " +
-		"extends finally for from function if import in instanceof let new return super " +
-		"switch this throw try typeof var void while with yield||null undefined NaN Infinity|" +
-		"true false",
+		"extends finally for from function if import in instanceof let new return " +
+		"switch throw try typeof var void while with yield||null undefined NaN Infinity|" +
+		"true false||this super",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet26,
@@ -37,11 +37,11 @@ var typescriptLang = &Language{
 	name:     "typescript",
 	extFiles: ".ts .mts .cts",
 	words: "await break case catch class const continue debugger default delete do else export " +
-		"extends finally for from function if import in instanceof let new return super " +
-		"switch this throw try typeof var while with yield abstract assert declare enum " +
+		"extends finally for from function if import in instanceof let new return " +
+		"switch throw try typeof var while with yield abstract assert declare enum " +
 		"implements infer interface is keyof namespace out override private protected public " +
 		"readonly satisfies type using|any bigint boolean never number object string symbol " +
-		"unknown void Array Promise Record Partial|null undefined NaN Infinity|true false",
+		"unknown void Array Promise Record Partial|null undefined NaN Infinity|true false||this super",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet26,

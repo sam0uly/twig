@@ -45,9 +45,7 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 			src:  `import java.util.List; var x = new com.example.Foo(); int var = 1; list.forEach(obj::method);`,
 			want: []tok{
 				{Keyword, "import"},
-				{Type, "java"},
 				{Punct, "."},
-				{Type, "util"},
 				{Punct, "."},
 				{Type, "List"},
 				{Punct, ";"},

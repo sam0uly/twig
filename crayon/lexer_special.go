@@ -327,10 +327,10 @@ func (l *Language) scanAtPrefix(p *prepared, dst []Span, src string, i int, st s
 				for end+1 < n && src[end] == '.' && (isIdentStart(src[end+1]) || (l == llvmLang && isDigit(src[end+1]))) {
 					end = scanIdent(src, end+1, false, 0)
 				}
-				return emitCold(dst, i, end, Tag, maxEmit), end, 0, true, false
+				return emitCold(dst, i, end, Attribute, maxEmit), end, 0, true, false
 			}
 			if l == odinLang && start == i && i+1 < n && src[i+1] == '(' {
-				return emitCold(dst, i, i+1, Tag, maxEmit), i + 1, 0, true, false
+				return emitCold(dst, i, i+1, Attribute, maxEmit), i + 1, 0, true, false
 			}
 		}
 	}
@@ -486,7 +486,7 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 				}
 			}
 			if lits&litRust != 0 {
-				idStart, cls = i+1, Tag
+				idStart, cls = i+1, Label
 			}
 		} else if lits&litSized != 0 {
 			if end = scanSized(src, i); end > 0 {
@@ -503,7 +503,7 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 			}
 			brack := i + 1 + bang
 			if i <= maxEmit {
-				dst = pushSpan(dst, i, brack, Tag)
+				dst = pushSpan(dst, i, brack, Attribute)
 				dst = pushSpan(dst, brack, brack+1, Punct)
 			}
 			j := brack + 1
@@ -512,7 +512,7 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 			}
 			if j < n && isIdentStart(src[j]) {
 				attrEnd := scanRustAttrPath(src, j)
-				return emitCold(dst, j, attrEnd, Tag, maxEmit), attrEnd, true
+				return emitCold(dst, j, attrEnd, Attribute, maxEmit), attrEnd, true
 			}
 			return dst, brack + 1, true
 		} else if lits&litJS != 0 && i+1 < n && isIdentStart(src[i+1]) {

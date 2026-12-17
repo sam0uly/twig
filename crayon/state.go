@@ -567,7 +567,7 @@ func (l *Language) buildPrepared() {
 	}
 	nestAlt := l.hasFlag(lfNest) || blockAltOpen == "/+"
 	cWideStr := l == cLang || l == cppLang || l == cudaLang
-	isLisp := l == lispLang || l == clojureLang || l == watLang
+	isLisp := l == lispLang || l == clojureLang || l == watLang || l == schemeLang || l == racketLang || l == fennelLang || l == janetLang
 	noSpaceCall := isLisp || l == haskellLang || l == ocamlLang || l == elmLang || l == fsharpLang || l == purescriptLang
 	p.lits = l.literals
 	if l.hasFlag(lfNest) {
@@ -648,7 +648,8 @@ func (l *Language) buildPrepared() {
 	if !l.hasFlag(lfHyphen) && !noCase && l != perlLang && p.lits&(litDocker|litShell|litWordSuffix|litMake|litCSS|litYAML) == 0 {
 		flags |= pfFastIdent
 	}
-	if p.heading != 0 || l.hasFlag(lfLineStrBackslash) || l.hasFlag(lfPreproc) || p.lits&(litYAML|litTOML|litDiff|litAsciiDoc) != 0 || l == rubyLang || l == perlLang {
+	if p.heading != 0 || l.hasFlag(lfLineStrBackslash) || l.hasFlag(lfPreproc) || p.lits&(litYAML|litTOML|litDiff|litAsciiDoc) != 0 ||
+		l == rubyLang || l == perlLang || l == csvLang || l == gitignoreLang || l == propertiesLang || l == httpLang || l == hurlLang {
 		flags |= pfHasLineStart
 	}
 	if p.lits&(litChar|litRust|litJS|litRuby|litCSS|litYAML|litMarkdown|litSized|litDollar) != 0 {
@@ -837,7 +838,7 @@ func equalFoldLower(lowerStr, word string) bool {
 	return true
 }
 
-var wordSectionClass = [5]Class{Keyword, Type, Constant, Boolean, Function}
+var wordSectionClass = [6]Class{Keyword, Type, Constant, Boolean, Function, Builtin}
 
 func slotWord(base string, ctx []ctxRule, slot uint32) string {
 	off := (slot >> wsOffShift) & wsOffMask

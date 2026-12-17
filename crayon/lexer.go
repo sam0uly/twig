@@ -201,8 +201,12 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					i = end
 					continue
 				}
-				if (lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=')) ||
-					(l == juliaLang && end+1 < n && src[end] == '!' && src[end+1] == '(') {
+				if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
+					dst = pushSpan(dst, i, end+1, Macro)
+					i = end + 1
+					continue
+				}
+				if l == juliaLang && end+1 < n && src[end] == '!' && src[end+1] == '(' {
 					dst = pushSpan(dst, i, end+1, Function)
 					i = end + 1
 					continue
@@ -270,8 +274,20 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 			classifyFastSlow:
 				class := l.classify(p, src, i, end, first, braceDepth)
-				if (p.has(pfIsLisp) || l.name == "scheme") && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
+				if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 					class = Function
+				}
+				if lits&litGo != 0 && class == Type && i == first && i > 0 && c >= 'A' && c <= 'Z' && end < n && (src[end] == ' ' || src[end] == '\t') {
+					k := end + 1
+					for k < n && (src[k] == ' ' || src[k] == '\t') {
+						k++
+					}
+					if k < n && src[k] != '(' {
+						kc := src[k]
+						if kc == '*' || kc == '[' || (kc >= 'A' && kc <= 'Z') || (kc >= 'a' && kc <= 'z' && isGoFieldTypeStart(src, k)) {
+							class = Property
+						}
+					}
 				}
 				if lits&litJS != 0 && class == Plain && end < n {
 					nb := src[end]
@@ -282,6 +298,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 						}
 						if j < n && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
 							class = Function
+						} else if i == first && i > 0 && c >= 'a' && c <= 'z' && j < n && src[j] == '=' && (j+1 >= n || (src[j+1] != '=' && src[j+1] != '>')) {
+							class = Property
 						}
 					}
 				}
@@ -433,7 +451,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 						for dirEnd < n && !isSpaceByte(src[dirEnd]) && src[dirEnd] != '\r' {
 							dirEnd++
 						}
-						dst = pushSpan(dst, i, dirEnd, Keyword)
+						dst = pushSpan(dst, i, dirEnd, Directive)
 						if dirEnd < n {
 							dst = pushSpan(dst, dirEnd, n, Doc)
 						}
@@ -637,7 +655,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 		if p.has(pfRegex) && c == '/' && i+1 < n && src[i+1] != '=' && src[i+1] != '/' && (exprOKAt(src, i, st) || (l == awkLang && i == first)) {
 			if end, ok := scanRegex(src, i+1); ok {
-				dst = emitCold(dst, i, end, String, maxEmit)
+				dst = emitCold(dst, i, end, Regex, maxEmit)
 				i = end
 				continue
 			}
@@ -809,12 +827,12 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 		if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
 			end++
-			dst = pushSpan(dst, i, end, Function)
+			dst = pushSpan(dst, i, end, Macro)
 			i = end
 			continue
 		}
 		class := l.classify(p, src, i, end, first, braceDepth)
-		if (p.has(pfIsLisp) || l.name == "scheme") && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
+		if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 			class = Function
 		} else if p.has(pfIsPerl) && class == Plain && ((end < n && src[end] == '(') || perlFollowsSub(src, i)) {
 			class = Function
@@ -921,12 +939,38 @@ func (l *Language) scanLineStart(p *prepared, dst []Span, src string, i, first i
 		dst, st = lineDiff(dst, src, st, maxEmit)
 		return dst, n, st, directive, true
 	}
+	if l == csvLang {
+		return lineCSV(dst, src, maxEmit), n, 0, directive, true
+	}
+	if l == gitignoreLang {
+		return lineGitignore(dst, src, maxEmit), n, 0, directive, true
+	}
+	if l == propertiesLang {
+		return lineProperties(dst, src, maxEmit), n, 0, directive, true
+	}
+	if l == httpLang || l == hurlLang {
+		if dst2, handled := lineHTTPOrHurl(l, dst, src, first, maxEmit); handled {
+			return dst2, n, 0, directive, true
+		}
+	}
 	if i != first || i >= n {
 		return dst, i, 0, directive, false
 	}
 	c := src[i]
 	if p.heading != 0 && c == p.heading {
-		return emitCold(dst, i, n, Keyword, maxEmit), n, 0, directive, true
+		mEnd := i
+		for mEnd < n && src[mEnd] == p.heading {
+			mEnd++
+		}
+		dst = emitCold(dst, i, mEnd, Punct, maxEmit)
+		tStart := mEnd
+		for tStart < n && isSpaceByte(src[tStart]) {
+			tStart++
+		}
+		if tStart < n {
+			dst = emitCold(dst, tStart, n, Heading, maxEmit)
+		}
+		return dst, n, 0, directive, true
 	}
 	if l.hasFlag(lfLineStrBackslash) && c == '\\' && i+1 < n && src[i+1] == '\\' {
 		return emitCold(dst, i, n, String, maxEmit), n, 0, directive, true
@@ -1351,15 +1395,15 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			}
 			if end := strings.Index(clean[openLen:], closeMark); end >= 0 {
 				hdrEnd := openLen + end + len(closeMark)
-				dst = emitCold(dst, 0, hdrEnd, Tag, maxEmit)
+				dst = emitCold(dst, 0, hdrEnd, Attribute, maxEmit)
 				rest := hdrEnd
 				for rest < len(clean) && isSpaceByte(clean[rest]) {
 					rest++
 				}
-				dst = emitCold(dst, rest, n, Comment, maxEmit)
+				dst = emitCold(dst, rest, n, Attribute, maxEmit)
 				return dst, stateExpr
 			}
-			return emitCold(dst, 0, n, Tag, maxEmit), stateExpr
+			return emitCold(dst, 0, n, Attribute, maxEmit), stateExpr
 		}
 	case '+', '-':
 		mark := "+++"
@@ -1374,6 +1418,14 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 		}
 		isHdr := len(clean) >= 3 && clean[:3] == mark && (len(clean) == 3 || clean[3] == ' ' || clean[3] == '\t')
 		if isHdr && (!inHunk || strings.HasPrefix(clean, side) || strings.HasPrefix(clean, altSide) || strings.IndexByte(clean, '\t') >= 0) {
+			if len(clean) > 4 {
+				pStart := 3
+				for pStart < len(clean) && isSpaceByte(clean[pStart]) {
+					pStart++
+				}
+				dst = emitCold(dst, pStart, n, String, maxEmit)
+				return dst, 0
+			}
 			return emitCold(dst, 0, n, Keyword, maxEmit), 0
 		}
 		return emitCold(dst, 0, n, cls, maxEmit), st
@@ -1421,6 +1473,28 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			}
 			return emitCold(dst, 0, n, Keyword, maxEmit), 0
 		}
+	case 'd':
+		if strings.HasPrefix(clean, "diff ") {
+			dst = emitCold(dst, 0, 4, Function, maxEmit)
+			j := 4
+			for j < len(clean) {
+				for j < len(clean) && isSpaceByte(clean[j]) {
+					j++
+				}
+				if j >= len(clean) {
+					break
+				}
+				if clean[j] == '-' {
+					for j < len(clean) && !isSpaceByte(clean[j]) {
+						j++
+					}
+					continue
+				}
+				dst = emitCold(dst, j, n, String, maxEmit)
+				break
+			}
+			return dst, 0
+		}
 	default:
 		for _, pfx := range diffHdrPrefixes {
 			if strings.HasPrefix(clean, pfx) {
@@ -1429,6 +1503,248 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 		}
 	}
 	return dst, st
+}
+
+// lineCSV tokenizes comma-separated values: quoted strings, numeric cells,
+// unquoted string cells, and comma delimiters.
+func lineCSV(dst []Span, src string, maxEmit int) []Span {
+	n := len(src)
+	i := 0
+	for i < n {
+		c := src[i]
+		if c == '\r' {
+			break
+		}
+		if c == ',' {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
+			i++
+			continue
+		}
+		if c == '"' {
+			seg := i
+			j := i + 1
+			for j < n {
+				if src[j] == '"' {
+					if j+1 < n && src[j+1] == '"' {
+						dst = emitCold(dst, seg, j, String, maxEmit)
+						dst = emitCold(dst, j, j+2, Escape, maxEmit)
+						j += 2
+						seg = j
+						continue
+					}
+					j++
+					break
+				}
+				j++
+			}
+			dst = emitCold(dst, seg, j, String, maxEmit)
+			i = j
+			continue
+		}
+		j := i
+		for j < n && src[j] != ',' && src[j] != '\r' {
+			j++
+		}
+		a, b := i, j
+		for a < b && isSpaceByte(src[a]) {
+			a++
+		}
+		for b > a && isSpaceByte(src[b-1]) {
+			b--
+		}
+		if a < b {
+			cls := String
+			k := a
+			if src[k] == '-' || src[k] == '+' {
+				k++
+			}
+			if k < b && isDigit(src[k]) {
+				numEnd := scanFastNum(src, k, 0, false)
+				if numEnd == b {
+					cls = Number
+				}
+			}
+			dst = emitCold(dst, a, b, cls, maxEmit)
+		}
+		i = j
+	}
+	return dst
+}
+
+// lineGitignore tokenizes .gitignore / .dockerignore / .gitattributes lines.
+func lineGitignore(dst []Span, src string, maxEmit int) []Span {
+	n := len(src)
+	end := n
+	if end > 0 && src[end-1] == '\r' {
+		end--
+	}
+	i := 0
+	for i < end && isSpaceByte(src[i]) {
+		i++
+	}
+	if i >= end {
+		return dst
+	}
+	if src[i] == '#' {
+		return emitCold(dst, i, n, Comment, maxEmit)
+	}
+	for i < end {
+		c := src[i]
+		switch c {
+		case '/':
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
+			i++
+		case '!':
+			dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			i++
+		case '*', '?':
+			dst = emitCold(dst, i, i+1, Escape, maxEmit)
+			i++
+		default:
+			j := i + 1
+			for j < end && src[j] != '/' && src[j] != '*' && src[j] != '?' {
+				j++
+			}
+			dst = emitCold(dst, i, j, String, maxEmit)
+			i = j
+		}
+	}
+	return dst
+}
+
+// lineProperties tokenizes Java/INI .properties key = value lines, including
+// dotted keys and unquoted string values.
+func lineProperties(dst []Span, src string, maxEmit int) []Span {
+	n := len(src)
+	end := n
+	if end > 0 && src[end-1] == '\r' {
+		end--
+	}
+	i := 0
+	for i < end && isSpaceByte(src[i]) {
+		i++
+	}
+	if i >= end {
+		return dst
+	}
+	if src[i] == '#' || src[i] == '!' {
+		return emitCold(dst, i, n, Comment, maxEmit)
+	}
+	sep := i
+	for sep < end && src[sep] != '=' && src[sep] != ':' {
+		sep++
+	}
+	if sep >= end {
+		return emitCold(dst, i, end, Key, maxEmit)
+	}
+	kEnd := sep
+	for kEnd > i && isSpaceByte(src[kEnd-1]) {
+		kEnd--
+	}
+	for k := i; k < kEnd; {
+		if src[k] == '.' {
+			dst = emitCold(dst, k, k+1, Punct, maxEmit)
+			k++
+			continue
+		}
+		s0 := k
+		for k < kEnd && src[k] != '.' {
+			k++
+		}
+		dst = emitCold(dst, s0, k, Key, maxEmit)
+	}
+	dst = emitCold(dst, sep, sep+1, Operator, maxEmit)
+	vStart := sep + 1
+	for vStart < end && isSpaceByte(src[vStart]) {
+		vStart++
+	}
+	if vStart < end {
+		dst = emitCold(dst, vStart, end, String, maxEmit)
+	}
+	return dst
+}
+
+// lineHTTPOrHurl handles HTTP request lines (METHOD URL HTTP/ver), HTTP
+// header lines, and Hurl section headers like [Asserts].
+func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]Span, bool) {
+	n := len(src)
+	end := n
+	if end > 0 && src[end-1] == '\r' {
+		end--
+	}
+	if first >= end {
+		return dst, false
+	}
+	if src[first] == '[' && l == hurlLang {
+		if closeAt := strings.IndexByte(src[first+1:end], ']'); closeAt >= 0 {
+			dst = emitCold(dst, first, first+1+closeAt+1, Key, maxEmit)
+			return dst, true
+		}
+	}
+	// Request line: METHOD http(s)://... [HTTP/1.1]
+	if isASCIILetter(src[first]) {
+		mEnd := first
+		for mEnd < end && src[mEnd] >= 'A' && src[mEnd] <= 'Z' {
+			mEnd++
+		}
+		if mEnd > first && mEnd < end && isSpaceByte(src[mEnd]) {
+			w := src[first:mEnd]
+			if wordInList(" GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT ", w) {
+				uStart := mEnd
+				for uStart < end && isSpaceByte(src[uStart]) {
+					uStart++
+				}
+				uEnd := uStart
+				for uEnd < end && !isSpaceByte(src[uEnd]) {
+					uEnd++
+				}
+				mCls := Function
+				if l == hurlLang {
+					mCls = Type
+				}
+				dst = emitCold(dst, first, mEnd, mCls, maxEmit)
+				if uStart < uEnd {
+					dst = emitCold(dst, uStart, uEnd, String, maxEmit)
+				}
+				vStart := uEnd
+				for vStart < end && isSpaceByte(src[vStart]) {
+					vStart++
+				}
+				if vStart < end {
+					dst = emitCold(dst, vStart, end, Constant, maxEmit)
+				}
+				return dst, true
+			}
+			if l == hurlLang && w == "HTTP" {
+				dst = emitCold(dst, first, mEnd, String, maxEmit)
+				vStart := mEnd
+				for vStart < end && isSpaceByte(src[vStart]) {
+					vStart++
+				}
+				if vStart < end && isDigit(src[vStart]) {
+					vEnd := vStart
+					for vEnd < end && isDigit(src[vEnd]) {
+						vEnd++
+					}
+					dst = emitCold(dst, vStart, vEnd, Number, maxEmit)
+				}
+				return dst, true
+			}
+		}
+	}
+	// HTTP header line: Name: Value
+	if l == httpLang && isASCIILetter(src[first]) {
+		cAt := first
+		for cAt < end && (isIdentCont(src[cAt]) || src[cAt] == '-') {
+			cAt++
+		}
+		if cAt < end && src[cAt] == ':' {
+			dst = emitCold(dst, first, cAt, Constant, maxEmit)
+			dst = emitCold(dst, cAt, cAt+1, Punct, maxEmit)
+			return dst, true
+		}
+	}
+	return dst, false
 }
 
 // classify names an identifier.
@@ -2666,7 +2982,7 @@ func pythonStrOpen(src string, i int) (qIdx, body int, triple, isRaw, isF, ok bo
 func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
 	n := len(src)
 	if emit {
-		dst = pushSpan(dst, i, i+1, Keyword)
+		dst = pushSpan(dst, i, i+1, Directive)
 	}
 	j := i + 1
 	for j < n && isSpaceByte(src[j]) {
@@ -2682,7 +2998,7 @@ func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
 	}
 	dir := src[name:j]
 	if emit {
-		dst = pushSpan(dst, name, j, Keyword)
+		dst = pushSpan(dst, name, j, Directive)
 	}
 	if dir == "error" || dir == "warning" {
 		for j < n && isSpaceByte(src[j]) {

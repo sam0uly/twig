@@ -259,7 +259,7 @@ func prevSigIs(src string, start int, mark string) bool {
 	return k >= len(mark) && src[k-len(mark):k] == mark
 }
 
-var javaChainHeads = [...]string{"new", "import", "package", "extends", "implements", "instanceof"}
+var javaChainHeads = [...]string{"new", "extends", "implements", "instanceof"}
 
 // javaTypeChain reports whether the identifier ending at start is the tail of a
 // dotted Java type reference following new, import, package, extends,
@@ -611,6 +611,9 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 		}
 		if start > 0 && src[start-1] == '[' && end < n && src[end] == ']' && word == "void" {
 			return Type
+		}
+		if word[0] >= 'A' && word[0] <= 'Z' && strings.IndexByte(word, '-') > 0 {
+			return Function
 		}
 	case l == rubyLang:
 		if prevWordIs(src, start, "def") {

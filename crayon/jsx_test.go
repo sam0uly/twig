@@ -164,7 +164,7 @@ func TestEmbeddedBlocks(t *testing.T) {
 		t.Fatalf("style body = %v", got)
 	}
 	// The closing tag is host text again, not JavaScript.
-	if got := spansOf(idx.Line(7), lines[6]); !equalTokens(got, []tok{{Tag, "script"}}) {
+	if got := spansOf(idx.Line(7), lines[6]); !equalTokens(got, []tok{{Punct, "</"}, {Tag, "script"}, {Punct, ">"}}) {
 		t.Fatalf("closing script = %v", got)
 	}
 }
@@ -183,7 +183,7 @@ func TestEmbedClosesOnTheHostLine(t *testing.T) {
 		b.Add(l, i+1)
 	}
 	idx := b.Build()
-	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Tag, "p"}, {Tag, "p"}}) {
+	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}) {
 		t.Fatalf("line after the block = %v, want HTML again", got)
 	}
 }

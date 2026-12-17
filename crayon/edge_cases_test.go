@@ -179,11 +179,11 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 			t.Fatalf("luau table interp = %v", tokens("local t = `tbl {{a = 1}}`", spL2))
 		}
 		spO, _ := odinLang.line(nil, `@(private="file")`, 0)
-		if !hasTok(tokens(`@(private="file")`, spO), tok{Tag, "@"}) {
+		if !hasTok(tokens(`@(private="file")`, spO), tok{Attribute, "@"}) {
 			t.Fatalf("odin attr = %v", tokens(`@(private="file")`, spO))
 		}
 		spLL, _ := llvmLang.line(nil, `@.str.1 = private unnamed_addr constant [3 x i8] c"hi\00"`, 0)
-		if !hasTok(tokens(`@.str.1 = private unnamed_addr constant [3 x i8] c"hi\00"`, spLL), tok{Tag, "@.str.1"}) {
+		if !hasTok(tokens(`@.str.1 = private unnamed_addr constant [3 x i8] c"hi\00"`, spLL), tok{Attribute, "@.str.1"}) {
 			t.Fatalf("llvm global = %v", tokens(`@.str.1 = private unnamed_addr constant [3 x i8] c"hi\00"`, spLL))
 		}
 		for _, lang := range []*Language{nushellLang, cueLang, regoLang, jsonnetLang, makefileLang} {
@@ -247,7 +247,7 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 		// CRLF combined diff with deleted dashes inside hunk.
 		diffLines := []string{"diff --git a/q.sql b/q.sql\r", "--- a/q.sql\r", "+++ b/q.sql\r", "@@@ -1,2 -1,2 +1,3 @@@ SELECT 1\r", "--- deleted sql comment\r", "--- a/next.sql\r", "+++ b/next.sql\r"}
 		diffGot, _ := scanLinesIndex(t, diffLang, diffLines)
-		if !equalTokens(diffGot[4], []tok{{Operator, diffLines[4]}}) || !equalTokens(diffGot[5], []tok{{Keyword, diffLines[5]}}) {
+		if !equalTokens(diffGot[4], []tok{{Operator, diffLines[4]}}) || !equalTokens(diffGot[5], []tok{{String, "a/next.sql\r"}}) {
 			t.Fatalf("crlf diff = %v / %v", diffGot[4], diffGot[5])
 		}
 
@@ -286,7 +286,7 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 
 		adocGot, adocB := scanLinesIndex(t, asciidocLang, []string{`////////`, `////`, `still inside eight`, `////////`, `//// banner`, `== After Banner`, `See https://example.com////x`})
 		assertCleanState(t, "asciidoc", adocB)
-		if !equalTokens(adocGot[1], []tok{{Comment, "////"}}) || !equalTokens(adocGot[5], []tok{{Keyword, "== After Banner"}}) {
+		if !equalTokens(adocGot[1], []tok{{Comment, "////"}}) || !equalTokens(adocGot[5], []tok{{Punct, "=="}, {Heading, "After Banner"}}) {
 			t.Fatalf("asciidoc = %v", adocGot)
 		}
 
@@ -375,7 +375,7 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 			{"md html", markdownLang, []string{"```html", `<script>`, `function hi() { return true; }`, `</script>`, "```"}, 2, []tok{{Keyword, "function"}, {Boolean, "true"}}},
 			{"md astro", markdownLang, []string{"```astro", `---`, `interface Props { ok: boolean }`, `---`, "```"}, 2, []tok{{Keyword, "interface"}, {Type, "boolean"}}},
 			{"md erb", markdownLang, []string{"```erb", `<p><%= @user.name %></p>`, "```"}, 1, []tok{{Tag, "p"}, {Constant, "@user"}}},
-			{"md unclosed script reset", markdownLang, []string{"```html", `<script>`, `const leaked = 1;`, "```", `# Heading`}, 4, []tok{{Keyword, "# Heading"}}},
+			{"md unclosed script reset", markdownLang, []string{"```html", `<script>`, `const leaked = 1;`, "```", `# Heading`}, 4, []tok{{Punct, "#"}, {Heading, "Heading"}}},
 			{"erb in script/style", erbLang, []string{`<script>`, `const id = <%= @item.id %>;`, `</script>`, `<style>`, `.box { color: <%= @color %>; }`, `</style>`}, 4, []tok{{Key, "color"}, {Constant, "@color"}}},
 			{"jinja in script/style", jinjaLang, []string{`<script>`, `const ok = {{ flag | default(true) }};`, `</script>`, `<style>`, `{% if dark %}.bg { color: #000; }{% endif %}`, `</style>`}, 4, []tok{{Keyword, "if"}, {Constant, "#000"}}},
 			{"php in script/style", phpPageLang, []string{`<script>`, `const user = <?= $name ?>;`, `</script>`, `<style>`, `.card { width: <?php echo 100; ?>px; }`, `</style>`}, 4, []tok{{Key, "width"}, {Keyword, "echo"}, {Number, "100"}}},

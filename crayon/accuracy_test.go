@@ -130,7 +130,7 @@ func TestJSXNestedAndInExpr(t *testing.T) {
 		}
 		reGot, _ := javascriptLang.line(nil, "return /foo/g;", 0)
 		if words := tokens("return /foo/g;", reGot); !equalTokens(words, []tok{
-			{Keyword, "return"}, {String, "/foo/g"}, {Punct, ";"},
+			{Keyword, "return"}, {Regex, "/foo/g"}, {Punct, ";"},
 		}) {
 			t.Fatalf("regex after return = %v", words)
 		}
@@ -390,7 +390,7 @@ func TestInterpolationsAndRawFormats(t *testing.T) {
 			name: "python decorator",
 			lang: pythonLang,
 			src:  "@dataclass",
-			want: []tok{{Tag, "@dataclass"}},
+			want: []tok{{Attribute, "@dataclass"}},
 		},
 		{
 			name: "ruby interpolation",
@@ -510,11 +510,15 @@ func TestInterpolationsAndRawFormats(t *testing.T) {
 				{Operator, ">"},
 				{Number, "0"},
 				{Punct, "}"},
+				{Punct, "<"},
 				{Tag, "p"},
+				{Punct, ">"},
 				{Punct, "{"},
 				{Keyword, "@html"},
 				{Punct, "}"},
+				{Punct, "</"},
 				{Tag, "p"},
+				{Punct, ">"},
 				{Punct, "{"},
 				{Keyword, "/if"},
 				{Punct, "}"},
@@ -561,13 +565,17 @@ func TestSingleLinePHPEmbed(t *testing.T) {
 	lines := []string{`<p><?php echo $name; ?></p>`}
 	idx := indexLines(t, Detect("page.php", ""), lines)
 	want := []tok{
+		{Punct, "<"},
 		{Tag, "p"},
+		{Punct, ">"},
 		{Tag, "<?php"},
 		{Keyword, "echo"},
 		{Constant, "$name"},
 		{Punct, ";"},
 		{Tag, "?>"},
+		{Punct, "</"},
 		{Tag, "p"},
+		{Punct, ">"},
 	}
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, want) {
 		t.Fatalf("single-line php = %v, want %v", got, want)
@@ -650,26 +658,26 @@ func TestAuditRegressions(t *testing.T) {
 			src  string
 			want []tok
 		}{
-			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Keyword, "<!DOCTYPE"}, {Key, "html"}, {Tag, "p"}, {Operator, "<"}, {Tag, "p"}}},
-			{"html unquoted attr quote", htmlLang, `<img title=foo"/>`, []tok{{Tag, "img"}, {Key, "title"}, {Operator, "="}, {String, `foo"`}}},
-			{"html unquoted onclick", htmlLang, `<div onclick=tap>Hi</div>`, []tok{{Tag, "div"}, {Key, "onclick"}, {Operator, "="}, {String, "tap"}, {Tag, "div"}}},
+			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Keyword, "<!DOCTYPE"}, {Attribute, "html"}, {Punct, ">"}, {Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Operator, "<"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
+			{"html unquoted attr quote", htmlLang, `<img title=foo"/>`, []tok{{Punct, "<"}, {Tag, "img"}, {Attribute, "title"}, {Operator, "="}, {String, `foo"`}, {Punct, "/>"}}},
+			{"html unquoted onclick", htmlLang, `<div onclick=tap>Hi</div>`, []tok{{Punct, "<"}, {Tag, "div"}, {Attribute, "onclick"}, {Operator, "="}, {String, "tap"}, {Punct, ">"}, {Punct, "</"}, {Tag, "div"}, {Punct, ">"}}},
 			{"shell nested cmdsub", shellLang, `echo "$(echo "nested")"`, []tok{{Function, "echo"}, {String, `"`}, {Punct, "$("}, {Function, "echo"}, {String, `"nested"`}, {Punct, ")"}, {String, `"`}}},
 			{"csharp verbatim", csharpLang, `var s = $@"hi {ok ? "yes" : "no"}";`, []tok{{Keyword, "var"}, {Operator, "="}, {String, `$@"hi `}, {Punct, "{"}, {Operator, "?"}, {String, `"yes"`}, {Operator, ":"}, {String, `"no"`}, {Punct, "}"}, {String, `"`}, {Punct, ";"}}},
 			{"csharp multi-dollar", csharpLang, `var j = $$"""{"a": {{x + 1}}}""";`, []tok{{Keyword, "var"}, {Operator, "="}, {String, `$$"""{"a": `}, {Punct, "{{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}}"}, {String, `}"""`}, {Punct, ";"}}},
-			{"svelte expr attr", svelteLang, `<button disabled={loading}>{count + 1}</button>`, []tok{{Tag, "button"}, {Key, "disabled"}, {Operator, "="}, {Punct, "{"}, {Punct, "}"}, {Punct, "{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}"}, {Tag, "button"}}},
-			{"go build directive", goLang, `//go:build linux`, []tok{{Keyword, "//go:build"}, {Doc, " linux"}}},
+			{"svelte expr attr", svelteLang, `<button disabled={loading}>{count + 1}</button>`, []tok{{Punct, "<"}, {Tag, "button"}, {Attribute, "disabled"}, {Operator, "="}, {Punct, "{"}, {Punct, "}"}, {Punct, ">"}, {Punct, "{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}"}, {Punct, "</"}, {Tag, "button"}, {Punct, ">"}}},
+			{"go build directive", goLang, `//go:build linux`, []tok{{Directive, "//go:build"}, {Doc, " linux"}}},
 			{"go dot5 float", goLang, `x := .5`, []tok{{Operator, ":="}, {Number, ".5"}}},
 			{"css media hover var", cssLang, `@media (min-width: 768px) { a:hover { color: #ff00aa; gap: var(--gap); } }`, []tok{{Keyword, "@media"}, {Punct, "("}, {Key, "min-width"}, {Operator, ":"}, {Number, "768px"}, {Punct, ")"}, {Punct, "{"}, {Tag, "a"}, {Operator, ":"}, {Tag, "hover"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Constant, "#ff00aa"}, {Punct, ";"}, {Key, "gap"}, {Operator, ":"}, {Function, "var"}, {Punct, "("}, {Constant, "--gap"}, {Punct, ")"}, {Punct, ";"}, {Punct, "}"}, {Punct, "}"}}},
 			{"cpp digit sep", cppLang, `int n = 1'000'000 + 0xDEAD'BEEF;`, []tok{{Type, "int"}, {Operator, "="}, {Number, "1'000'000"}, {Operator, "+"}, {Number, "0xDEAD'BEEF"}, {Punct, ";"}}},
 			{"cpp LR raw", cppLang, `auto s = LR"d(a)b)d";`, []tok{{Keyword, "auto"}, {Operator, "="}, {String, `LR"d(a)b)d"`}, {Punct, ";"}}},
 			{"kotlin raw triple", kotlinLang, `val s = """C:\"""`, []tok{{Keyword, "val"}, {Operator, "="}, {String, `"""C:\"""`}}},
 			{"ruby ivars", rubyLang, `@x = @@count`, []tok{{Constant, "@x"}, {Operator, "="}, {Constant, "@@count"}}},
-			{"ruby =~ regex", rubyLang, `s =~ /foo/`, []tok{{Operator, "=~"}, {String, "/foo/"}}},
+			{"ruby =~ regex", rubyLang, `s =~ /foo/`, []tok{{Operator, "=~"}, {Regex, "/foo/"}}},
 			{"nix escape", nixLang, "''line1''\\nline2''", []tok{{String, "''line1"}, {Escape, `''\n`}, {String, "line2''"}}},
 			{"powershell escape", powershellLang, "\"`0123`u{1F600}\"", []tok{{String, `"`}, {Escape, "`0"}, {String, "123"}, {Escape, "`u{1F600}"}, {String, `"`}}},
 			{"php curly interp", phpLang, `"hi {$obj->prop}"`, []tok{{String, `"hi `}, {Punct, "{"}, {Constant, "$obj"}, {Operator, "->"}, {Punct, "}"}, {String, `"`}}},
-			{"vue nested mustache", vueLang, `<p>{{ { a: "}}" } }}</p>`, []tok{{Tag, "p"}, {Punct, "{{"}, {Punct, "{"}, {Key, "a"}, {Operator, ":"}, {String, `"}}"`}, {Punct, "}"}, {Punct, "}}"}, {Tag, "p"}}},
-			{"c error msg", cLang, `#error don't compile`, []tok{{Keyword, "#"}, {Keyword, "error"}, {String, "don't compile"}}},
+			{"vue nested mustache", vueLang, `<p>{{ { a: "}}" } }}</p>`, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "{{"}, {Punct, "{"}, {Key, "a"}, {Operator, ":"}, {String, `"}}"`}, {Punct, "}"}, {Punct, "}}"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
+			{"c error msg", cLang, `#error don't compile`, []tok{{Directive, "#"}, {Directive, "error"}, {String, "don't compile"}}},
 			{"d non-nested /* */", dLang, `/* /* */ int x;`, []tok{{Comment, "/* /* */"}, {Type, "int"}, {Punct, ";"}}},
 		} {
 			sp, st := tc.lang.line(nil, tc.src, 0)
@@ -692,21 +700,21 @@ func TestAuditRegressions(t *testing.T) {
 			{"shell brace & flag", shellLang, `echo "${#arr[@]}" --flag=1`, []tok{{Function, "echo"}, {Operator, "#"}, {Constant, "arr"}}, []tok{{Key, "flag"}}},
 			{"ts ternary & private", typescriptLang, `this.#run?.(); const x = ok ? { default: 1 } : { b: 2 };`, []tok{{Function, "#run"}, {Key, "default"}, {Key, "b"}}, nil},
 			{"go dot-types & printf", goLang, `fmt.Sprintf("%+v %% https://a.com/a%2fb", x); _ = r.Width*r.Height`, []tok{{Escape, "%+v"}, {Escape, "%%"}}, []tok{{Escape, "%2f"}, {Type, "Height"}}},
-			{"rust raw ident & format", rustLang, `let r#type = self.collect::<Vec<_>>(); format!("{0:08x} {{esc}}", 1)`, []tok{{Keyword, "self"}, {Function, "collect"}, {Escape, "{0:08x}"}}, []tok{{Keyword, "type"}}},
+			{"rust raw ident & format", rustLang, `let r#type = self.collect::<Vec<_>>(); format!("{0:08x} {{esc}}", 1)`, []tok{{Builtin, "self"}, {Function, "collect"}, {Macro, "format!"}, {Escape, "{0:08x}"}}, []tok{{Keyword, "type"}}},
 			{"rust range & float", rustLang, `for i in 0..10 { let x = pair.0.1; }`, []tok{{Number, "10"}}, []tok{{Number, ".10"}, {Number, ".0"}}},
 			{"tsx generic & jsx", typescriptJSX, `const f = <const T = string>(x: T) => x; router.delete<User>(id)`, nil, []tok{{Tag, "T"}, {Tag, "User"}}},
-			{"js postfix div & regex", javascriptLang, `const v = a++ / 2; const r = /foo/g; cond?!a:b`, []tok{{String, "/foo/g"}}, []tok{{Key, "a"}}},
+			{"js postfix div & regex", javascriptLang, `const v = a++ / 2; const r = /foo/g; cond?!a:b`, []tok{{Regex, "/foo/g"}}, []tok{{Key, "a"}}},
 			{"css url & scss var", cssLang, `$primary-color: #3498db; background: url(https://example.com/a.png);`, []tok{{Constant, "$primary-color"}}, []tok{{Key, "https"}}},
 			{"yaml url & apostrophe", yamlLang, `name: Don't run; url: https://example.com/?a=1&b=2`, nil, []tok{{Tag, "&b"}}},
 			{"sql dollar quote", sqlLang, `CREATE FUNCTION f() RETURNS varchar AS $body$ SELECT NULL; $body$`, []tok{{Type, "varchar"}, {String, "$body$ SELECT NULL; $body$"}}, nil},
 			{"asm awk objc batch vim", asmLang, `MOV RAX, RBX`, []tok{{Keyword, "MOV"}, {Type, "RAX"}}, nil},
-			{"awk regex", awkLang, `/foo"bar/ { print $1 }`, []tok{{String, `/foo"bar/`}}, nil},
+			{"awk regex", awkLang, `/foo"bar/ { print $1 }`, []tok{{Regex, `/foo"bar/`}}, nil},
 			{"objc true", objcLang, `BOOL ok = true;`, []tok{{Boolean, "true"}}, nil},
 			{"batch rem", batchLang, `REM a comment`, []tok{{Comment, "REM a comment"}}, nil},
 			{"vim single quote", vimLang, `let a = 'it''s' | let b = '\'`, []tok{{Escape, `''`}}, nil},
 			{"crystal atom & op", crystalLang, `x*=2; y = :ok; @v = x*(a+b)`, []tok{{Constant, ":ok"}, {Constant, "@v"}}, []tok{{Function, "x*"}}},
 			{"dockerfile onbuild", dockerfileLang, `ONBUILD RUN echo hi`, []tok{{Keyword, "RUN"}}, nil},
-			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Tag, ".button"}, {Tag, "@cls"}, {Tag, "@title"}}, nil},
+			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Tag, ".button"}, {Attribute, "@cls"}, {Attribute, "@title"}}, nil},
 		} {
 			sp, _ := tc.lang.line(nil, tc.src, 0)
 			got := tokens(tc.src, sp)
@@ -732,7 +740,7 @@ func TestAuditRegressions(t *testing.T) {
 			want  []tok
 		}{
 			{"xml cdata", xmlLang, []string{"<![CDATA[hello", "<notATag>]]><p>ok</p>"}, 1, []tok{{Punct, "]]>"}, {Tag, "p"}}},
-			{"js regex after comments", javascriptLang, []string{"const re = // note", "  // full line", "  /foo/g;"}, 2, []tok{{String, "/foo/g"}}},
+			{"js regex after comments", javascriptLang, []string{"const re = // note", "  // full line", "  /foo/g;"}, 2, []tok{{Regex, "/foo/g"}}},
 			{"js multiline interp", javascriptLang, []string{"const s = `hi ${", "  items.map(x => x + 1)", "} end`;"}, 1, []tok{{Function, "map"}, {Number, "1"}}},
 			{"jsx multiline tag comments", typescriptJSX, []string{`const el = <List<() => void>`, `  // note`, `  title="first`, `second"`, `/>;`}, 4, []tok{{Punct, ";"}}},
 			{"html attr > & data-type", htmlLang, []string{`<script data-type="application/json">`, `const x = "</scripting>";`, `</script>`, `<![CDATA[`, `<script>fake`, `]]>`}, 1, []tok{{Keyword, "const"}}},
@@ -1039,7 +1047,7 @@ func TestTypeDeclarationNames(t *testing.T) {
 			lang: javaLang,
 			src:  "@interface result {}",
 			want: []tok{
-				{Tag, "@interface"},
+				{Attribute, "@interface"},
 				{Type, "result"},
 				{Punct, "{"},
 				{Punct, "}"},
