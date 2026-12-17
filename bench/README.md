@@ -14,6 +14,10 @@ Requirements: Go 1.27.3 or newer (matching `go.mod`) and network access only for
 ./run.sh speed      # per-line speed and allocations
 ./run.sh accuracy   # token agreement against tree-sitter highlight queries
 ./run.sh footprint  # stripped binary size and retained heap
+./run.sh chart      # render results/*.json to results/crayon_benchmark.png
+./run.sh all --png  # run all and render the PNG at the end
+./run.sh sync-upstream        # verify the pinned upstream corpus hashes
+./run.sh sync-upstream -sync  # restore missing/changed upstream fixtures from the manifest
 ./run.sh help
 ```
 
@@ -21,9 +25,11 @@ Every subcommand passes extra flags to the runner, for example:
 
 ```sh
 ./run.sh speed -runs 10 -speed-dir ~/src/some-go-project
-./run.sh accuracy -accuracy-set main
-./run.sh accuracy -json results/accuracy.json
+./run.sh speed -speed-set upstream
+./run.sh accuracy -accuracy-set upstream
+./run.sh accuracy -accuracy-set main -json results/accuracy.json
 ./run.sh speed -speed-set all -runs 6 -target 200ms
+./run.sh chart --out my.png --bench results/bench.json --footprint results/footprint.json
 ```
 
 Flags:
@@ -32,9 +38,11 @@ Flags:
 |---|---|---|
 | `-mode` | `all` | `speed`, `accuracy`, `all`, `footprint`, `heap` |
 | `-corpus` | `testdata/corpus` | Corpus root with `main/`, `longtail/`, `new50/` and `new50.json` |
-| `-speed-set` | `main` | `main` (15 files) or `all` (144 files) |
+| `-speed-set` | `main` | `main` (15 files), `longtail`, `new50`, `conformance`, `bench`, `upstream`, or `all` (everything except the upstream highlight-test tree) |
 | `-speed-dir` | empty | Any directory of files for speed runs; overrides `-speed-set` |
-| `-accuracy-set` | `all` | `all`, `main`, `longtail`, or `new50` |
+| `-accuracy-set` | `all` | `all`, `main`, `longtail`, `new50`, `conformance`, `bench`, or `upstream` |
+| `-upstream` | `testdata/upstream` | Pinned upstream corpus root (manifest, licenses, bench, treesitter, nvim_treesitter, sublime) |
+| `-conformance` | `testdata/conformance` | Multi-feature conformance fixtures |
 | `-runs` | `6` | Number of median samples per file for speed |
 | `-target` | `120ms` | Target duration of one median sample |
 | `-json` | empty | Write a JSON report containing all rows and metadata |
@@ -86,6 +94,34 @@ Notes that affect reading the numbers:
 - **Binary size:** builds one tiny `main` program per engine plus an empty program (`go build -trimpath -ldflags="-s -w"`, `CGO_ENABLED=0`) and reports `probe size - empty size` in bytes. Probes are shown in `cmd/crayonbench/main.go` (`probes` map): crayon uses `Detect` + `Tokenize`; glint `Detect` + `Line`; chroma `lexers.Match` + `Tokenise`; tree-sitter `grammars.DetectLanguage` + `NewHighlighter` + `Highlight` (which pulls in the grammar registry).
 - **Retained heap:** runs each engine over the `main` suite in a fresh subprocess (`-mode heap`), then `runtime.GC()`, `debug.FreeOSMemory()`, `runtime.GC()`, and reports `after.HeapAlloc - before.HeapAlloc` in bytes with `runtime.KeepAlive(files)` for the corpus. It measures state the engine retains after warm-up (lazy tables, caches, registries), not peak memory. Tree-sitter is not included because its highlighter allocates parse trees per document and has no persistent line-scanning state comparable to the other three.
 
+## Chart output
+
+`./run.sh chart` renders `results/bench.json` and `results/footprint.json` into `results/crayon_benchmark.png`; `./run.sh all --png` runs the full benchmark and renders the chart at the end. The renderer is `chart.py` and uses the charm-charts style (Charmtone palette and Charmform fonts) when the skill directory is present, or an equivalent built-in palette fallback otherwise.
+
+Chart rendering needs a Python with matplotlib. The script uses `CHART_PYTHON` if set, then `python3`, then `results/.venv/bin/python`; if none has matplotlib it creates `results/.venv` and installs matplotlib on first use (network needed once). On NixOS it also finds `libstdc++.so.6` from the Nix store for numpy. The chart reads whatever suites are present in `bench.json`, so a quick run (`-accuracy-set conformance`) produces a smaller chart.
+
+## Upstream and conformance corpora
+
+Besides `testdata/corpus/` (main, longtail, new50), the module carries the restored upstream fixture families under `testdata/upstream/` with their LICENSE notices and pinned manifest:
+
+| Tree | Files | What it is |
+|---|---:|---|
+| `testdata/upstream/treesitter/` | 58 | Tree-sitter `test/highlight` fixtures |
+| `testdata/upstream/nvim_treesitter/` | 37 | nvim-treesitter highlight tests |
+| `testdata/upstream/sublime/` | 140 | sublimehq/Packages `syntax_test_*` files |
+| `testdata/upstream/bench/` | 11 | Real-world vscode-textmate and syntect benchmark inputs (about 2.4 MB; large.js, jquery, bootstrap, parser.rs, vscode.d.ts, and minified variants) |
+| `testdata/conformance/` | 21 | Multi-feature conformance fixtures (embeds, templates, scss, tsx, prisma, wgsl, etc.) |
+
+That is roughly 226,000 lines and 11 MB on disk. `testdata/upstream/manifest.json` records every upstream repository, exact revision, original path, license attribution, and SHA-256; LICENSE files are kept under `testdata/upstream/licenses/`. The fixtures themselves are checked into this branch, and `tools/synccorpus` plus `./run.sh sync-upstream` verify them offline or restore them (`-sync`) from the pinned revisions. `go test ./tools/synccorpus` fails if any file differs from the manifest.
+
+Suite loading:
+
+- `upstream` suite: all mapped files under the three highlight-test trees (227 files scored; languages without a gotreesitter grammar such as batch, latex, and zsh are skipped). These files contain their native assertion comments; the byte-agreement metric scores the whole file against gotreesitter highlight queries rather than parsing Sublime/Tree-sitter assertion syntax.
+- `bench` suite: the 11 real-world benchmark inputs, mapped by manifest to languages and grammars. This exercises large files and minified lines, including behavior at crayon's per-line span cap.
+- `conformance` suite: the 21 multi-feature conformance fixtures.
+
+`./run.sh all` (the default) runs accuracy over every suite, including upstream, conformance, and bench. Speed still defaults to `main`; use `-speed-set bench` for real-world files, `-speed-set upstream` for the highlight-test tree, or `-speed-set all`.
+
 ## Fairness and transparency rules
 
 - Public APIs only. `internal/harness` references no engine internals and no twig package other than `crayon`.
@@ -96,7 +132,8 @@ Notes that affect reading the numbers:
 
 ## Limits worth knowing
 
-- The built-in corpus is small, hand-written sample files (one per language), good for regression tracking and comparisons across engines on identical input, not a statistical sample of real-world code. For real-code speed, pass `-speed-dir` to a directory of your choosing. For accuracy on a real corpus, extend `testdata/corpus` and keep `new50.json` in sync.
+- The `testdata/corpus` files are small, hand-written samples (one per language) for regression tracking and cross-engine comparison on identical input; `testdata/conformance` and `testdata/upstream/bench` add multi-feature and real-world files, and `testdata/upstream` adds the pinned upstream syntax tests. For your own code, pass `-speed-dir`.
+- The upstream highlight-test files are assertion fixtures, not ordinary programs; the scorer treats them as source text, so comment assertions are part of the input and gotreesitter's query output is the oracle for every byte.
 - A high agreement score is not proof of perfect highlighting: it measures agreement with the gotreesitter highlight queries, and those queries themselves contain gaps.
 - Tree-sitter runs a full parse (plus injections) per file; chroma has no line-level state API, so whole-file tokenization amortizes differently from crayon and glint.
 - Host load directly affects ns/line; run speed measurements on an idle machine and compare medians across runs.
@@ -112,7 +149,13 @@ bench/
   cmd/crayonbench/        CLI, probes, tables, JSON report
   internal/harness/       corpus loader, engine adapters, coarse mapping,
                           accuracy and speed measurement, tests
+  chart.py                charm-styled PNG renderer for results/*.json
+  tools/synccorpus/       verify/sync the pinned upstream fixtures by SHA-256
   testdata/corpus/        checked-in samples: main/, longtail/, new50/,
                           new50.json manifest, README.md
+  testdata/conformance/   multi-feature conformance fixtures
+  testdata/upstream/      pinned upstream corpus: manifest.json, README.md,
+                          licenses/, bench/, treesitter/, nvim_treesitter/,
+                          sublime/
   results/                default output directory (gitignored)
 ```

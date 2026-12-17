@@ -268,3 +268,34 @@ func TestSpeedMeasurement(t *testing.T) {
 		t.Errorf("glint ratio = %v", rep.GeometricMeanRatio[EngineGlint])
 	}
 }
+
+func TestUpstreamSuitesLoad(t *testing.T) {
+	files, err := LoadUpstream(filepath.Join("..", "..", "testdata", "upstream"), filepath.Join("..", "..", "testdata", "conformance"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for i := range files {
+		f := &files[i]
+		counts[f.Suite]++
+		if f.Lang == "" || f.TSLang == "" {
+			t.Errorf("%s/%s: missing language mapping", f.Suite, f.Name)
+			continue
+		}
+		if crayon.Lookup(f.Lang) == nil {
+			t.Errorf("%s/%s: crayon has no language %q", f.Suite, f.Name, f.Lang)
+		}
+		if tsEntryFor(f) == nil {
+			t.Errorf("%s/%s: gotreesitter has no grammar/query %q", f.Suite, f.Name, f.TSLang)
+		}
+	}
+	if counts["bench"] != 11 {
+		t.Errorf("bench suite = %d files, want 11", counts["bench"])
+	}
+	if counts["conformance"] != 21 {
+		t.Errorf("conformance suite = %d files, want 21", counts["conformance"])
+	}
+	if counts["upstream"] < 200 {
+		t.Errorf("upstream suite = %d files, want at least 200", counts["upstream"])
+	}
+}

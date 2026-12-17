@@ -1,0 +1,19 @@
+{#- header comment -#}
+<!-- <- Tag -->
+<!-- ^^^^^^^^^^^^^ Comment -->
+<!--               ^^^ Tag -->
+{%- for item in items -%}
+<!-- <- Tag -->
+<!-- ^^ Keyword -->
+<!--         ^^ Keyword -->
+<!--                  ^^^ Tag -->
+<a href="{{ item.url }}">{{ item.name }}</a>
+<!-- ^ Key -->
+<!--     ^^ Tag -->
+<!--                 ^^ Tag -->
+<!--                     ^^ Tag -->
+<!--                                  ^^ Tag -->
+<!-- {{ ignored }} -->
+<!-- ^^^^^^^^^^^^^^^^^ Comment -->
+{% endfor %}
+<!-- ^^^ Keyword -->

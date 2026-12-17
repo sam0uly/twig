@@ -1,0 +1,29 @@
+<p>Hello!</p><label>Name:</label><span>Sure?</span>
+<!--       ^ tag -->
+<!--                       ^^^^^ tag -->
+<!--                                          ^^^^ tag -->
+<div a=/>
+<!-- ^^^ !string -->
+<input placeholder="<script>">
+<!--   ^^^^^^^^^^^ key -->
+<!--                ^^^^^^^^ string -->
+<script data-re="foo\">const x = 1;</script>
+<!--                   ^^^^^ keyword -->
+<!--                             ^ number -->
+<!--                                 ^^^^^^ tag -->
+<![CDATA[
+<script>not real js
+<!-- ^^^^^^^^^ string -->
+]]>
+<script
+  data-msg="line 1
+  line 2 > still attr"
+  lang="ts"
+>
+const n: number = 1;
+<!-- <- keyword -->
+<!--     ^^^^^^ type -->
+</script>
+<div>Tom &amp; Jerry</div>
+<!--     ^^^^^ escape -->
+<!--                  ^^^ tag -->

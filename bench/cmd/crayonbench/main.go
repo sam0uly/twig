@@ -36,6 +36,7 @@ type meta struct {
 	Time       string            `json:"time"`
 	Deps       map[string]string `json:"deps"`
 	Corpus     map[string]int    `json:"corpus_files"`
+	Languages  map[string]int    `json:"languages"`
 }
 
 type report struct {
@@ -56,7 +57,9 @@ func main() {
 	corpus := flag.String("corpus", "testdata/corpus", "corpus root containing core/, longtail/, new50/")
 	speedSet := flag.String("speed-set", "main", "speed files: main | all")
 	speedDir := flag.String("speed-dir", "", "directory of files for speed runs (overrides -speed-set)")
-	accSet := flag.String("accuracy-set", "all", "accuracy suites: all | main | longtail | new50")
+	accSet := flag.String("accuracy-set", "all", "accuracy suites: all | main | longtail | new50 | conformance | bench | upstream")
+	upstreamDir := flag.String("upstream", "testdata/upstream", "pinned upstream corpus root")
+	conformanceDir := flag.String("conformance", "testdata/conformance", "conformance fixtures root")
 	runs := flag.Int("runs", 6, "median sample count for speed")
 	target := flag.Duration("target", 120*time.Millisecond, "target time per median sample")
 	jsonOut := flag.String("json", "", "write the JSON report to this file")
@@ -78,6 +81,11 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+	extra, err := harness.LoadUpstream(*upstreamDir, *conformanceDir)
+	if err != nil {
+		fatal(err)
+	}
+	files = append(files, extra...)
 
 	rep := report{Meta: buildMeta(files, *runs)}
 
@@ -162,34 +170,55 @@ func buildMeta(files []harness.File, runs int) meta {
 	for i := range files {
 		m.Corpus[files[i].Suite]++
 	}
+	counts := harness.LanguageCounts()
+	m.Languages = map[string]int{}
+	for e, name := range harness.EngineNames {
+		m.Languages[name] = counts[e]
+	}
 	return m
 }
 
 func selectSpeedFiles(corpusRoot string, all []harness.File, set, dir string) ([]harness.File, error) {
+	_ = corpusRoot
 	if dir != "" {
 		return harness.LoadDir("custom", dir)
 	}
 	switch set {
 	case "all":
-		return all, nil
+		out := make([]harness.File, 0, len(all))
+		for i := range all {
+			if all[i].Suite != "upstream" {
+				out = append(out, all[i])
+			}
+		}
+		return out, nil
 	case "main":
-		return harness.LoadDir("main", filepath.Join(corpusRoot, "main"))
+		return filterSuite(all, "main"), nil
 	default:
+		for _, s := range harness.Suites {
+			if set == s {
+				return filterSuite(all, s), nil
+			}
+		}
 		return nil, fmt.Errorf("unknown -speed-set %q", set)
 	}
+}
+
+func filterSuite(all []harness.File, suite string) []harness.File {
+	out := make([]harness.File, 0, len(all))
+	for i := range all {
+		if all[i].Suite == suite {
+			out = append(out, all[i])
+		}
+	}
+	return out
 }
 
 func selectAccuracyFiles(all []harness.File, set string) []harness.File {
 	if set == "all" {
 		return all
 	}
-	out := make([]harness.File, 0, len(all))
-	for i := range all {
-		if all[i].Suite == set {
-			out = append(out, all[i])
-		}
-	}
-	return out
+	return filterSuite(all, set)
 }
 
 func printSpeed(rep harness.SpeedReport, runs int, target time.Duration) {

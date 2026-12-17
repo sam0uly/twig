@@ -1,0 +1,16 @@
+<%=user.name%><%end%>
+<!-- <- tag -->
+<!--            ^^^ keyword -->
+<%# don't
+break %>
+<!-- ^ comment -->
+<%= """
+hello %> world
+<!-- ^^^^^ string -->
+""" %>
+<.button class={@cls}><:header>{@title}</:header></.button>
+<!--^^^^ tag -->
+<!--            ^^^^ tag -->
+<!--                    ^^^^^^ tag -->
+<!--                            ^^^^^^ tag -->
+<!--                                                ^^^^^^ tag -->

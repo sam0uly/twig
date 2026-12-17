@@ -1,0 +1,20 @@
+<%# erb comment %>
+<!-- <- Tag -->
+<!-- ^^^^^^^^^^ Comment -->
+<!--            ^^ Tag -->
+<div class="<%= @cls -%>">
+<!-- ^^^^^ Key -->
+<!--        ^^^ Tag -->
+<!--            ^^^^ Constant -->
+<!--                 ^^^ Tag -->
+  <% if ready %>
+  <!-- <- Tag -->
+<!-- ^^ Keyword -->
+<!--          ^^ Tag -->
+    <%= "hi #{name}" %>
+<!--    ^^^^ String -->
+<!--        ^^ Punct -->
+<!--              ^ Punct -->
+  <% end %>
+<!-- ^^^ Keyword -->
+</div>
