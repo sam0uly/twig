@@ -34,7 +34,7 @@ func skipSpacesLong(src string, i int) int {
 }
 
 // skipMDPlainLong advances past plain Markdown prose (everything except '`',
-// '\', '*', '_', and '\r') 8 bytes at a time using pure-Go SWAR.
+// '\', '*', and '_') 8 bytes at a time using pure-Go SWAR.
 func skipMDPlainLong(src string, i int) int {
 	n := len(src)
 	for i >= 0 && i <= n-8 {
@@ -45,9 +45,8 @@ func skipMDPlainLong(src string, i int) int {
 		x1 := w ^ 0x5c5c5c5c5c5c5c5c
 		x2 := w ^ 0x2a2a2a2a2a2a2a2a
 		x3 := w ^ 0x5f5f5f5f5f5f5f5f
-		x4 := w ^ 0x0d0d0d0d0d0d0d0d
 		m := (((x0 - swarLo) &^ x0) | ((x1 - swarLo) &^ x1) | ((x2 - swarLo) &^ x2) |
-			((x3 - swarLo) &^ x3) | ((x4 - swarLo) &^ x4)) & swarHi
+			((x3 - swarLo) &^ x3)) & swarHi
 		if m == 0 {
 			i += 8
 			continue

@@ -169,6 +169,7 @@ var cssLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
+	fastScan: fsCSS,
 	literals: litCSS,
 	keySep:   ':',
 	flags:    lfDocBlock | lfVars | lfHyphen,

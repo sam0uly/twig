@@ -122,7 +122,12 @@ func wordInList(list, word string) bool {
 }
 
 func isTclBlockCmd(word string) bool {
-	return wordInList(tclBlockCmds, word)
+	switch word {
+	case "if", "elseif", "else", "while", "for", "foreach", "switch", "proc",
+		"namespace", "catch", "return", "expr", "uplevel", "upvar", "eval", "lmap":
+		return true
+	}
+	return false
 }
 
 // latexDefinerRole reports whether prefix ends at the name slot immediately
@@ -298,14 +303,18 @@ func prevSigIs(src string, start int, mark string) bool {
 	return k >= len(mark) && src[k-len(mark):k] == mark
 }
 
-var javaChainHeads = [...]string{"new", "extends", "implements", "instanceof"}
-
 // javaTypeChain reports whether the identifier ending at start is the tail of a
 // dotted Java type reference following new, import, package, extends,
 // implements, or instanceof.
 //
 //go:noinline
 func javaTypeChain(src string, start int) bool {
+	if start == 0 {
+		return false
+	}
+	if c := src[start-1]; c != '.' && c != ' ' && c != '\t' {
+		return false
+	}
 	k := start
 	for k > 0 {
 		for k > 0 && identContTable[src[k-1]] {
@@ -323,11 +332,16 @@ func javaTypeChain(src string, start int) bool {
 	if w == 0 {
 		return false
 	}
-	for _, kw := range javaChainHeads {
-		b := w - len(kw)
-		if b >= 0 && src[b:w] == kw && (b == 0 || !identContTable[src[b-1]]) {
+	switch src[w-1] {
+	case 'w':
+		return w >= 3 && src[w-3:w] == "new" && (w == 3 || !identContTable[src[w-4]])
+	case 's':
+		if w >= 7 && src[w-7:w] == "extends" && (w == 7 || !identContTable[src[w-8]]) {
 			return true
 		}
+		return w >= 10 && src[w-10:w] == "implements" && (w == 10 || !identContTable[src[w-11]])
+	case 'f':
+		return w >= 10 && src[w-10:w] == "instanceof" && (w == 10 || !identContTable[src[w-11]])
 	}
 	return false
 }
@@ -555,7 +569,7 @@ func isDotPropLang(l *Language) bool {
 // when normal keyword/type/call rules left it Plain.
 //
 //go:noinline
-func classifyPostDot(l *Language, src string, start, end int) Class {
+func classifyPostDot(p *prepared, l *Language, src string, start, end int) Class {
 	if start >= 2 && src[start-1] == '>' && src[start-2] == '-' {
 		switch l {
 		case cLang, cppLang, objcLang, cudaLang, phpLang:
@@ -584,7 +598,7 @@ func classifyPostDot(l *Language, src string, start, end int) Class {
 			}
 			return Property
 		}
-		if isDotPropLang(l) {
+		if p.has(pfDotProp) {
 			return Property
 		}
 	}
@@ -738,7 +752,12 @@ func psBracketStartsType(src string, k int) bool {
 	for j > 0 && identContTable[src[j-1]] {
 		j--
 	}
-	return wordInList(" return throw in param if elseif else while for foreach do switch case ", src[j:e])
+	switch src[j:e] {
+	case "return", "throw", "in", "param", "if", "elseif", "else", "while", "for",
+		"foreach", "do", "switch", "case":
+		return true
+	}
+	return false
 }
 
 // inPowerShellTypeLiteral reports whether src[start:] is inside an unmatched
@@ -775,7 +794,7 @@ func classifyPowerShellPre(src string, start, end int) Class {
 		return Function
 	}
 	if start > 0 && src[start-1] == '-' {
-		if wordInList(psOperators, word) {
+		if isPSOperator(word) {
 			return Operator
 		}
 		if start == 1 || isSpaceByte(src[start-2]) || src[start-2] == '(' ||
@@ -825,7 +844,7 @@ func phpPropertyDecl(src string, dollarStart int) bool {
 func mlFuncDef(l *Language, src string, start, end, first int) bool {
 	if l == purescriptLang && start == first {
 		// PureScript top-level binding: name args... =
-	} else if !(prevWordIs(src, start, "let") || prevWordIs(src, start, "rec") || prevWordIs(src, start, "and")) {
+	} else if !prevWordIs(src, start, "let") && !prevWordIs(src, start, "rec") && !prevWordIs(src, start, "and") {
 		return false
 	}
 	n := len(src)
@@ -894,8 +913,8 @@ func mlWhitespaceAppHead(src string, start, end, first int) bool {
 		return false
 	}
 	arg := src[k]
-	if !(isIdentStart(arg) || isDigit(arg) || arg == '(' || arg == '[' || arg == '{' ||
-		arg == '"' || arg == '\'' || arg == '~' || arg == '?') {
+	if !isIdentStart(arg) && !isDigit(arg) && arg != '(' && arg != '[' && arg != '{' &&
+		arg != '"' && arg != '\'' && arg != '~' && arg != '?' {
 		return false
 	}
 	// The identifier must be in expression-head position.
@@ -912,7 +931,12 @@ func mlWhitespaceAppHead(src string, start, end, first int) bool {
 		for p > 0 && identContTable[src[p-1]] {
 			p--
 		}
-		return wordInList(" then else in do begin of with if match and or when try ", src[p:wEnd])
+		switch src[p:wEnd] {
+		case "then", "else", "in", "do", "begin", "of", "with", "if", "match", "and", "or", "when", "try":
+			return true
+		default:
+			return false
+		}
 	}
 	switch c {
 	case ')', ']', '}', '"', '\'', '.', '`':
@@ -926,7 +950,7 @@ func mlWhitespaceAppHead(src string, start, end, first int) bool {
 
 // protoPackagePath reports whether src[start:] is part of a proto package
 // declaration such as `package twig.v1;`.
-func protoPackagePath(src string, start int) bool {
+func protoPackagePath(src string) bool {
 	i := 0
 	for i < len(src) && isSpaceByte(src[i]) {
 		i++
@@ -953,6 +977,9 @@ func cFieldDeclName(src string, start, end int) bool {
 	switch src[j] {
 	case ';', '[', '=', ':', ',', '{':
 	default:
+		return false
+	}
+	if strings.IndexByte(src[:start], '{') < 0 {
 		return false
 	}
 	depth := 0
@@ -1035,30 +1062,44 @@ found:
 // JS/TS `new Foo()`, and Java constructor declarations).
 //
 //go:noinline
-func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
+func classifyLangPreCall(p *prepared, l *Language, src string, start, end, first int) Class {
 	word := src[start:end]
-	if l == graphqlLang {
+	switch p.preHook {
+	case preGraphQL:
 		if cls := classifyGraphQLPre(src, start, end, first); cls != Plain {
 			return cls
 		}
-	}
-	if l == hlslLang && len(word) > 3 && word[0] == 'S' && word[1] == 'V' && word[2] == '_' {
-		return Builtin
-	}
-	if l == protoLang && prevWordIs(src, start, "rpc") {
-		return Function
-	}
-	if l == nushellLang && (prevWordIs(src, start, "def") || prevWordIs(src, start, "extern")) {
-		return Function
-	}
-	if (l == cLang || l == cppLang || l == objcLang || l == cudaLang || l == hlslLang) && cFieldDeclName(src, start, end) {
-		return Property
-	}
-	if l == ocamlLang || l == purescriptLang {
+	case preHLSLField:
+		if len(word) > 3 && word[0] == 'S' && word[1] == 'V' && word[2] == '_' {
+			return Builtin
+		}
+		if cFieldDeclName(src, start, end) {
+			return Property
+		}
+	case preProto:
+		if prevWordIs(src, start, "rpc") {
+			return Function
+		}
+	case preNushell:
+		if prevWordIs(src, start, "def") || prevWordIs(src, start, "extern") {
+			return Function
+		}
+	case preCField:
+		if cFieldDeclName(src, start, end) {
+			return Property
+		}
+	case preOCaml:
 		if mlFuncDef(l, src, start, end, first) {
 			return Function
 		}
-		if l == purescriptLang && start == first {
+		if prevWordIs(src, start, "val") {
+			return Function
+		}
+	case prePureScript:
+		if mlFuncDef(l, src, start, end, first) {
+			return Function
+		}
+		if start == first {
 			j := end
 			for j < len(src) && isSpaceByte(src[j]) {
 				j++
@@ -1067,36 +1108,59 @@ func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
 				return Function
 			}
 		}
-		if l == ocamlLang && prevWordIs(src, start, "val") {
+	case preErlangAttr:
+		if start == first+1 && src[first] == '-' && isErlangAttr(word) {
+			return Keyword
+		}
+	case preGN:
+		if end < len(src) && src[end] == '(' && gnCallable(word) {
 			return Function
 		}
-	}
-	if l == erlangLang && start == first+1 && src[first] == '-' && wordInList(erlangAttrs, word) {
-		return Keyword
-	}
-	if l == gnLang && end < len(src) && src[end] == '(' && gnCallable(word) {
-		return Function
-	}
-	if l == powershellLang && isASCIILetter(word[0]) && hasHyphenByte(word) {
-		return Function
-	}
-	if l == tclLang && (word == "expr" || word == "puts") && tclCommandPosAllowBrace(src, start, first) {
-		return Function
-	}
-	if l == puppetLang && (prevSigIs(src, start, "::") || prevWordIs(src, start, "class") ||
-		prevWordIs(src, start, "define") || prevWordIs(src, start, "node")) {
-		return Type
+	case prePowerShell:
+		if isASCIILetter(word[0]) && hasHyphenByte(word) {
+			return Function
+		}
+	case preTcl:
+		if (word == "expr" || word == "puts") && tclCommandPosAllowBrace(src, start, first) {
+			return Function
+		}
+	case prePuppet:
+		if prevSigIs(src, start, "::") || prevWordIs(src, start, "class") ||
+			prevWordIs(src, start, "define") || prevWordIs(src, start, "node") {
+			return Type
+		}
 	}
 	if word[0] >= 'A' && word[0] <= 'Z' {
 		if prevWordIs(src, start, "new") {
 			return Type
 		}
-		if l.literals&litJava != 0 && end < len(src) && src[end] == '(' &&
+		if p.lits&litJava != 0 && end < len(src) && src[end] == '(' &&
 			(prevWordIs(src, start, "public") || prevWordIs(src, start, "private") || prevWordIs(src, start, "protected")) {
 			return Type
 		}
 	}
 	return Plain
+}
+
+func isPSOperator(word string) bool {
+	switch word {
+	case "eq", "ne", "gt", "ge", "lt", "le", "ieq", "ine", "igt", "ige", "ilt", "ile",
+		"ceq", "cne", "cgt", "cge", "clt", "cle", "like", "notlike", "match", "notmatch",
+		"contains", "notcontains", "in", "notin", "replace", "split", "join", "and", "or",
+		"xor", "not", "band", "bor", "bxor", "bnot", "is", "isnot", "as", "shl", "shr", "f":
+		return true
+	}
+	return false
+}
+
+func isErlangAttr(word string) bool {
+	switch word {
+	case "module", "behaviour", "behavior", "export", "export_type", "import", "define",
+		"record", "spec", "type", "opaque", "callback", "include", "include_lib", "compile",
+		"vsn", "ifdef", "ifndef", "else", "endif", "undef":
+		return true
+	}
+	return false
 }
 
 // classifyLangFallback handles language-specific positional rules for otherwise
@@ -1105,11 +1169,11 @@ func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
 // Rust struct fields, GraphQL fields, and member property access).
 //
 //go:noinline
-func classifyLangFallback(l *Language, src string, start, end, first int) Class {
+func classifyLangFallback(p *prepared, l *Language, src string, start, end, first int) Class {
 	word := src[start:end]
 	n := len(src)
-	switch {
-	case l == erlangLang:
+	switch p.fbHook {
+	case fbErlang:
 		if end+1 < n && src[end] == '/' && isDigit(src[end+1]) {
 			return Function
 		}
@@ -1119,7 +1183,7 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 				return Type
 			}
 		}
-	case l == perlLang:
+	case fbPerl:
 		if prevWordIs(src, start, "use") || prevWordIs(src, start, "require") {
 			return Type
 		}
@@ -1133,8 +1197,8 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 		if j < n && src[j] == '}' && prevSigIs(src, start, "{") {
 			return String
 		}
-	case l == powershellLang:
-		if start > 0 && src[start-1] == '-' && wordInList(psOperators, word) {
+	case fbPowerShell:
+		if start > 0 && src[start-1] == '-' && isPSOperator(word) {
 			return Operator
 		}
 		if start > 0 && src[start-1] == '[' && end < n && src[end] == ']' && word == "void" {
@@ -1143,58 +1207,62 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 		if isASCIILetter(word[0]) && hasHyphenByte(word) {
 			return Function
 		}
-	case l == capnpLang:
+	case fbCapnp:
 		if capnpFieldName(src, end) {
 			return Property
 		}
-	case l == puppetLang:
+	case fbPuppet:
 		return classifyPuppet(src, start, end)
-	case l == tclLang:
+	case fbTcl:
 		if tclCommandPos(src, start, first) {
 			return Function
 		}
-	case l == rubyLang:
+	case fbRuby:
 		if prevWordIs(src, start, "def") {
 			return Function
 		}
 		if prevSigIs(src, start, "::") && word[0] >= 'a' && word[0] <= 'z' {
 			return Function
 		}
-	case l == scalaLang:
+	case fbScala:
 		if prevWordIs(src, start, "def") {
 			return Function
 		}
-	case l == luaLang:
+	case fbLua:
 		if word == "self" {
 			return Builtin
 		}
-	case l == cueLang:
+	case fbCue:
 		if prevWordIs(src, start, "package") {
 			return Type
 		}
-	case l == graphqlLang:
+	case fbGraphQL:
 		if keyFollows(src, end, ':') {
 			return Property
 		}
-	case l == protoLang:
-		if protoPackagePath(src, start) {
+	case fbProto:
+		if protoPackagePath(src) {
 			return Type
 		}
-	case l == ocamlLang || l == purescriptLang:
+	case fbOCaml, fbPureScript:
 		if mlWhitespaceAppHead(src, start, end, first) {
 			return Function
 		}
-	case l == typstLang:
+	case fbTypst:
 		if keyFollows(src, end, ':') && inParenScope(src, start) {
 			return Property
 		}
-	case l.literals&litRust != 0:
+	case fbRust:
 		if keyFollows(src, end, ':') && !inParenScope(src, start) &&
 			(start == first || prevSigIs(src, start, "{") || prevSigIs(src, start, ",")) {
 			return Property
 		}
+	case fbNone:
+		if start == 0 || (src[start-1] != '.' && (start < 2 || src[start-1] != '>' || src[start-2] != '-')) {
+			return Plain
+		}
 	}
-	return classifyPostDot(l, src, start, end)
+	return classifyPostDot(p, l, src, start, end)
 }
 
 // isASCIIPunct reports whether c is an ASCII punctuation character for Markdown

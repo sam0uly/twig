@@ -205,7 +205,7 @@ func (h *heredocSet) line(dst []Span, lang *Language, src string, st scanState, 
 				if lang.heredoc == hdHCL {
 					rule = &heredocHCLRule
 				}
-				dst = appendString(dst, lang, src, 0, 0, len(src), len(src), rule, ik, true, 0)
+				dst = appendString(dst, lang, src, 0, 0, len(src), len(src), rule, ik, true)
 				return dst, st
 			}
 		}

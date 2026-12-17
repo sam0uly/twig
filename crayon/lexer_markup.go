@@ -10,8 +10,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 	n := len(src)
 	i := 0
 
-	bp := p.l.blockPair()
-	blockOpen, blockClose, hasBlock := bp[0], bp[1], p.has(pfHasBlock)
+	blockOpen, blockClose, hasBlock := p.blockOpen, p.blockClose, p.has(pfHasBlock)
 	rules := p.l.stringRules()
 	hyphen := p.has(pfHyphen)
 	mustache, vue := p.has(pfMustache), p.has(pfVue)
@@ -53,9 +52,14 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
+			for i < n && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r') {
+				i++
+			}
 			continue
 		}
-		if hasBlock && c == blockOpen[0] && strings.HasPrefix(src[i:], blockOpen) {
+		if hasBlock && c == blockOpen[0] &&
+			(len(blockOpen) == 1 || (i+1 < n && src[i+1] == blockOpen[1])) &&
+			strings.HasPrefix(src[i:], blockOpen) {
 			var closed bool
 			dst, i, closed = scanBlockComment(dst, src, i, i+len(blockOpen), blockClose, Comment, maxEmit)
 			if !closed {
@@ -133,13 +137,25 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			i++
 			for i < n {
 				b := src[i]
-				if b == '<' || b == '&' || b == ' ' || b == '\t' || b == '\r' ||
-					((mustache || braceExpr) && b == '{') ||
-					(hasBlock && b == blockOpen[0]) {
-					break
+				switch b {
+				case '<', '&':
+					goto proseStop
+				case '{':
+					if mustache || braceExpr {
+						goto proseStop
+					}
+				case ' ', '\t', '\r':
+					// Prose whitespace emits nothing; keep scanning the run.
+					goto nextProse
+				default:
+					if hasBlock && b == blockOpen[0] && blockOpen[0] != '<' {
+						goto proseStop
+					}
 				}
+			nextProse:
 				i++
 			}
+		proseStop:
 			continue
 		}
 		cls := Plain
@@ -242,7 +258,7 @@ func emitScannedString(dst []Span, l *Language, src string, start, bodyStart, en
 		if closed {
 			bodyEnd = stringBodyEnd(src, bodyStart, end, rule, triple)
 		}
-		dst = appendString(dst, l, src, start, bodyStart, bodyEnd, end, rule, rule.Interp, raw, 0)
+		dst = appendString(dst, l, src, start, bodyStart, bodyEnd, end, rule, rule.Interp, raw)
 	}
 	return dst
 }
@@ -288,13 +304,15 @@ func scanTagName(src string, j int, hyphen, allowDot bool) int {
 //go:noinline
 func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []Span, next int, enteredTag, rawOpen bool) {
 	n := len(src)
-	// CDATA block: <![CDATA[ ... ]]>
-	if strings.HasPrefix(src[i:], "<![CDATA[") {
-		openEnd := i + len("<![CDATA[")
-		dst = emitCold(dst, i, openEnd, Keyword, maxEmit)
-		var closed bool
-		dst, next, closed = scanCDATA(dst, src, openEnd, maxEmit)
-		return dst, next, false, !closed
+	// CDATA block: <![CDATA[ ... ]]>; DOCTYPE/PI start with <!/<? too.
+	if i+1 < n && src[i+1] == '!' {
+		if strings.HasPrefix(src[i:], "<![CDATA[") {
+			openEnd := i + len("<![CDATA[")
+			dst = emitCold(dst, i, openEnd, Keyword, maxEmit)
+			var closed bool
+			dst, next, closed = scanCDATA(dst, src, openEnd, maxEmit)
+			return dst, next, false, !closed
+		}
 	}
 	hyphen := p.has(pfHyphen)
 	start, end, cls := i, i+1, Operator

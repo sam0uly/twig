@@ -325,8 +325,9 @@ var thriftLang = &Language{
 	words: "async const cpp_include enum exception extends include namespace oneway optional " +
 		"required senum service struct throws typedef union|binary bool byte double i8 i16 " +
 		"i32 i64 list map set slist string uuid void||true false",
-	lineCmt: cmtSlashHash,
-	block:   blkC,
-	strRule: strSet3,
-	flags:   lfDocBlock | lfHints,
+	lineCmt:  cmtSlashHash,
+	block:    blkC,
+	strRule:  strSet3,
+	flags:    lfDocBlock | lfHints,
+	fastScan: fsCode,
 }

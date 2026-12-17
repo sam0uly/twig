@@ -454,7 +454,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 			var nextSt scanState
 			var done bool
-			dst, nextSt, done = l.emitScannedString(dst, src, i, i+open, end, scanRule, triple, rule.Interp, noEsc, 1, depth, maxEmit, closed, special, stringState(int(r)-1, triple)|(st&stateJSXMask), fb)
+			dst, nextSt, done = l.emitScannedString(dst, src, i, i+open, end, scanRule, triple, rule.Interp, noEsc, depth, maxEmit, closed, special, stringState(int(r)-1, triple)|(st&stateJSXMask), fb)
 			if done {
 				return dst, nextSt
 			}
@@ -1179,7 +1179,7 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 		end, closed, special := scanString(src, i+2, rule, false, interpNuParen, lits, false, false)
 		var nextSt scanState
 		var done bool
-		dst, nextSt, done = l.emitScannedString(dst, src, i, i+2, end, rule, false, interpNuParen, false, 1, depth, maxEmit, closed, special, 0, 0)
+		dst, nextSt, done = l.emitScannedString(dst, src, i, i+2, end, rule, false, interpNuParen, false, depth, maxEmit, closed, special, 0, 0)
 		if done {
 			return dst, end, nextSt, true, true
 		}
@@ -1189,7 +1189,7 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 		end, closed, special := scanString(src, i+2, &shellAnsiCRule, false, interpNone, lits, false, false)
 		var nextSt scanState
 		var done bool
-		dst, nextSt, done = l.emitScannedString(dst, src, i, i+2, end, &shellAnsiCRule, false, interpNone, false, 1, depth, maxEmit, closed, special, rawStringState(rawShellAnsiC, 0, 0), rawStringState(rawShellAnsiC, 0, 0))
+		dst, nextSt, done = l.emitScannedString(dst, src, i, i+2, end, &shellAnsiCRule, false, interpNone, false, depth, maxEmit, closed, special, rawStringState(rawShellAnsiC, 0, 0), rawStringState(rawShellAnsiC, 0, 0))
 		if done {
 			return dst, n, nextSt, true, true
 		}
@@ -1705,7 +1705,7 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 		}
 		if mEnd > first && mEnd < end && isSpaceByte(src[mEnd]) {
 			w := src[first:mEnd]
-			if wordInList(" GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT ", w) {
+			if isHTTPMethod(w) {
 				uStart := mEnd
 				for uStart < end && isSpaceByte(src[uStart]) {
 					uStart++
@@ -1768,22 +1768,24 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 //go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8) Class {
 	word := src[start:end]
-	if l == powershellLang {
+	switch p.lookupPre {
+	case prePsLookup:
 		if cls := classifyPowerShellPre(src, start, end); cls != Plain {
 			return cls
 		}
-	}
-	if l == gnLang && gnCallable(word) {
-		j := end
-		for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
-			j++
-		}
-		if j < len(src) && src[j] == '(' {
-			return Function
+	case preGNLookup:
+		if gnCallable(word) {
+			j := end
+			for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+				j++
+			}
+			if j < len(src) && src[j] == '(' {
+				return Function
+			}
 		}
 	}
 	if p.has(pfPlainHooks) {
-		if p.l.ctxRule != ctxNone {
+		if p.has(pfCtxRule) {
 			if class, ok := p.lookupWordCtx(word); ok {
 				if class == ctxSentinel {
 					if cls, matched := ctxClass(p, src, start, end, first); matched {
@@ -1800,10 +1802,11 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 			if javaTypeChain(src, start) {
 				return Type
 			}
-			if prevWordIs(src, start, "new") {
+			if start > 0 && isSpaceByte(src[start-1]) && prevWordIs(src, start, "new") {
 				return Type
 			}
-			if prevSigIs(src, start, "::") {
+			if start >= 2 && ((src[start-1] == ':' && src[start-2] == ':') ||
+				(isSpaceByte(src[start-1]) && prevSigIs(src, start, "::"))) {
 				return Function
 			}
 		}
@@ -1813,25 +1816,44 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 	} else if class, ok := p.lookupWord(word); ok {
 		return class
 	}
-	if l == forthLang {
+	switch p.lookupPost {
+	case postForth:
 		return classifyForth(word)
-	}
-	if l == erlangLang {
+	case postErlang:
 		return classifyErlang(src, start, end, first)
-	}
-	if l == promqlLang {
+	case postPromQL:
 		return classifyPromQL(src, start, end)
 	}
-	if !l.hasFlag(lfHints) {
-		return classifyLangFallback(l, src, start, end, first)
+	if !p.has(pfHints) {
+		if p.fbHook == fbNone && (start == 0 || (src[start-1] != '.' && (start < 2 || src[start-1] != '>' || src[start-2] != '-'))) {
+			return Plain
+		}
+		return classifyLangFallback(p, l, src, start, end, first)
 	}
 	// Declaration keywords, unlike capitalization, identify a type name even
 	// when it is lowercase, a single letter, or followed by constructor parens.
-	if precededByTypeDecl(l, p, src, start) {
+	if start > 0 && isSpaceByte(src[start-1]) && precededByTypeDecl(l, p, src, start) {
 		return Type
 	}
-	if cls := classifyLangPreCall(l, src, start, end, first); cls != Plain {
-		return cls
+	switch p.preHook {
+	case preHookNone:
+		if word[0] >= 'A' && word[0] <= 'Z' {
+			if cls := classifyLangPreCall(p, l, src, start, end, first); cls != Plain {
+				return cls
+			}
+		}
+	case preCField:
+		if word[0] >= 'A' && word[0] <= 'Z' {
+			if cls := classifyLangPreCall(p, l, src, start, end, first); cls != Plain {
+				return cls
+			}
+		} else if cFieldDeclName(src, start, end) {
+			return Property
+		}
+	default:
+		if cls := classifyLangPreCall(p, l, src, start, end, first); cls != Plain {
+			return cls
+		}
 	}
 	// In Lisp / Clojure S-expressions, parenthesized arguments like
 	// `(add x (mul y z))` are never C-style calls on `x`.
@@ -1900,13 +1922,16 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 	}
 	// Lowercase identifiers cannot be shouted constants or capitalized types.
 	if end-start < 2 || (word[0] >= 'a' && word[0] <= 'z') {
-		return classifyLangFallback(l, src, start, end, first)
+		if p.fbHook == fbNone && (start == 0 || (src[start-1] != '.' && (start < 2 || src[start-1] != '>' || src[start-2] != '-'))) {
+			return Plain
+		}
+		return classifyLangFallback(p, l, src, start, end, first)
 	}
 	// Fast path for PascalCase types (e.g. ResponseWriter, Request): an ASCII
 	// capital followed by an ASCII lowercase letter cannot be a shouted constant.
 	if word[0] >= 'A' && word[0] <= 'Z' && word[1] >= 'a' && word[1] <= 'z' {
 		if start > 0 && src[start-1] == '.' && p.lits&litJava == 0 && !isDotType(l, p, src, start, end, first, braceDepth) {
-			return classifyPostDot(l, src, start, end)
+			return classifyPostDot(p, l, src, start, end)
 		}
 		return Type
 	}
@@ -1932,11 +1957,14 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 	// chains ending in a capitalized class name (java.util.List) are types.
 	if word[0] >= 'A' && word[0] <= 'Z' {
 		if start > 0 && src[start-1] == '.' && p.lits&litJava == 0 && !isDotType(l, p, src, start, end, first, braceDepth) {
-			return classifyPostDot(l, src, start, end)
+			return classifyPostDot(p, l, src, start, end)
 		}
 		return Type
 	}
-	return classifyLangFallback(l, src, start, end, first)
+	if p.fbHook == fbNone && (start == 0 || (src[start-1] != '.' && (start < 2 || src[start-1] != '>' || src[start-2] != '-'))) {
+		return Plain
+	}
+	return classifyLangFallback(p, l, src, start, end, first)
 }
 
 // precededByTypeDecl reports whether the token immediately preceding start is a
@@ -1962,6 +1990,17 @@ func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 		return false
 	}
 	decl := src[k:wEnd]
+	var buf [9]byte
+	key := decl
+	if p.has(pfNoCase) {
+		for i := range wLen {
+			buf[i] = lowerASCII(decl[i])
+		}
+		key = string(buf[:wLen])
+	}
+	if !isDeclKeyword(key) && (l != haskellLang || decl != "default") {
+		return false
+	}
 	objcDirective := k > 0 && src[k-1] == '@' && l == objcLang
 	// A member name or escaped/raw identifier can end in a keyword's spelling,
 	// but is not a standalone declaration keyword. Objective-C @class and
@@ -1985,17 +2024,6 @@ func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 			}
 		}
 	}
-	var buf [9]byte
-	key := decl
-	if p.has(pfNoCase) {
-		for i := range wLen {
-			buf[i] = lowerASCII(decl[i])
-		}
-		key = string(buf[:wLen])
-	}
-	if !wordInList(declKeywords, key) && (l != haskellLang || decl != "default") {
-		return false
-	}
 	// Python's `type` is a soft declaration keyword listed as a built-in
 	// type. Every other prefix must actually be a keyword in this language,
 	// not an ordinary command name such as Ruby's `type result`.
@@ -2008,6 +2036,40 @@ func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 		return false
 	}
 	return true
+}
+
+func isDotTypeKeyword(word string) bool {
+	switch word {
+	case "type", "extends", "implements", "new", "as", "is", "chan", "interface", "of":
+		return true
+	}
+	return false
+}
+
+func isSwitchDefaultStmt(word string) bool {
+	switch word {
+	case "break", "return", "throw", "continue", "const", "let", "var", "if",
+		"for", "while", "switch", "try", "case":
+		return true
+	}
+	return false
+}
+
+func isHTTPMethod(word string) bool {
+	switch word {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT":
+		return true
+	}
+	return false
+}
+
+func isDeclKeyword(word string) bool {
+	switch word {
+	case "class", "data", "newtype", "namespace", "struct", "record", "enum",
+		"trait", "type", "interface", "union":
+		return true
+	}
+	return false
 }
 
 // matchesDeclKeyword compares a declaration keyword using the language's case
@@ -2236,7 +2298,7 @@ func isDotType(l *Language, p *prepared, src string, start, end, first int, brac
 		prevWord := src[prevStart:prevEnd]
 		if len(prevWord) <= 31 && p.wordLenMask[prevWord[0]&63]&wordLenBit(len(prevWord)) != 0 {
 			if cls, ok := p.lookupWord(prevWord); ok && cls == Keyword {
-				return wordInList(dotTypeKeywords, prevWord)
+				return isDotTypeKeyword(prevWord)
 			}
 		}
 		// A non-keyword identifier followed by whitespace before pkg.Type
@@ -2538,7 +2600,7 @@ func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 	}
 	if isIdentStart(src[k]) {
 		wEnd := scanIdent(src, k, false, 0)
-		if wordInList(switchDefaultStmts, src[k:wEnd]) {
+		if isSwitchDefaultStmt(src[k:wEnd]) {
 			return true
 		}
 		// Standalone `default: foo();` or `default: x = 1;` at line start.

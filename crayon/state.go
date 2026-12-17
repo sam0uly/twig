@@ -329,6 +329,61 @@ const (
 	pfPlainHooks
 	pfIsPerl
 	pfCsGenerics
+	pfCtxRule
+	pfDotProp
+	pfSglSimple
+)
+
+// Precomputed per-language classification hooks. Each language has at most one
+// positional pre-call rule and one fallback rule, so the classifier avoids
+// walking a long chain of language pointer comparisons on every identifier.
+const (
+	preHookNone uint8 = iota
+	preGraphQL
+	preHLSLField
+	preProto
+	preNushell
+	preCField
+	preOCaml
+	prePureScript
+	preErlangAttr
+	preGN
+	prePowerShell
+	preTcl
+	prePuppet
+)
+
+const (
+	lookupPreNone uint8 = iota
+	prePsLookup
+	preGNLookup
+)
+
+const (
+	postNone uint8 = iota
+	postForth
+	postErlang
+	postPromQL
+)
+
+const (
+	fbNone uint8 = iota
+	fbErlang
+	fbPerl
+	fbPowerShell
+	fbCapnp
+	fbPuppet
+	fbTcl
+	fbRuby
+	fbScala
+	fbLua
+	fbCue
+	fbGraphQL
+	fbProto
+	fbOCaml
+	fbPureScript
+	fbTypst
+	fbRust
 )
 
 // Bit layout for each 32-bit slot in prepared.wordTab (0 marks an empty slot):
@@ -390,28 +445,36 @@ func packWord7(s string) uint64 {
 // prepared holds precomputed lookup tables for a [Language], built lazily on
 // first use so unused languages allocate no memory at startup.
 type prepared struct {
-	dispatch    [256]uint8
-	wordLenMask [64]uint16
-	fastTab     []uint64
-	fastMask    uint64
-	wordTab     []uint32
-	wordBase    string
-	flags       uint64
-	l           *Language
-	lcFirst     asciiSet
-	docFirst    asciiSet
-	rawFirst    asciiSet
-	lits        literalFlags
-	wordMask    uint32
-	rawMask     uint16
-	hd          heredocKind
-	atPrefix    atKind
-	docTag      Class
-	keySep      byte
-	heading     byte
-	quoteDbl    int8
-	quoteSgl    int8
-	quoteTick   int8
+	dispatch     [256]uint8
+	wordLenMask  [64]uint16
+	fastTab      []uint64
+	fastMask     uint64
+	wordTab      []uint32
+	wordBase     string
+	flags        uint64
+	l            *Language
+	lcFirst      asciiSet
+	docFirst     asciiSet
+	rawFirst     asciiSet
+	lits         literalFlags
+	wordMask     uint32
+	rawMask      uint16
+	hd           heredocKind
+	atPrefix     atKind
+	docTag       Class
+	keySep       byte
+	heading      byte
+	quoteDbl     int8
+	quoteSgl     int8
+	quoteTick    int8
+	preHook      uint8
+	lookupPre    uint8
+	lookupPost   uint8
+	fbHook       uint8
+	lc           [2]string
+	blockOpen    string
+	blockClose   string
+	blockAltOpen string
 }
 
 func (p *prepared) has(f uint64) bool { return p.flags&f != 0 }
@@ -451,6 +514,7 @@ func (l *Language) buildPrepared() *prepared {
 	noCase := flags&pfNoCase != 0
 	p.fastTab, p.fastMask, p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
 	lineCmts := l.lineCmts()
+	p.lc = lineCmts
 	for _, m := range lineCmts {
 		if m != "" {
 			p.lcFirst.set(m[0])
@@ -479,6 +543,9 @@ func (l *Language) buildPrepared() *prepared {
 	luaBlock := blockOpen == "--[["
 	bap := l.blockAltPair()
 	blockAltOpen, blockAltCls := bap[0], bap[1]
+	p.blockOpen = blockOpen
+	p.blockClose = blockClose
+	p.blockAltOpen = blockAltOpen
 	hasBlockAlt := blockAltOpen != "" && blockAltCls != ""
 	if hasBlock {
 		flags |= pfHasBlock
@@ -511,6 +578,12 @@ func (l *Language) buildPrepared() *prepared {
 			if p.quoteTick == 0 {
 				p.quoteTick = v
 			}
+		}
+	}
+	if p.quoteSgl != 0 {
+		r := strRules[p.quoteSgl-1]
+		if r.Escape == '\\' && !r.MultiLine && !r.Repeat && !r.Pair && !r.DoubleEscape && r.Interp == interpNone {
+			flags |= pfSglSimple
 		}
 	}
 	p.keySep = l.keySep
@@ -603,6 +676,86 @@ func (l *Language) buildPrepared() *prepared {
 	}
 	if l.ctxRule != ctxNone || p.lits&litJava != 0 || cWideStr {
 		flags |= pfPlainHooks
+	}
+	if l.ctxRule != ctxNone {
+		flags |= pfCtxRule
+	}
+	if isDotPropLang(l) {
+		flags |= pfDotProp
+	}
+	switch l {
+	case graphqlLang:
+		p.preHook = preGraphQL
+	case hlslLang:
+		p.preHook = preHLSLField
+	case protoLang:
+		p.preHook = preProto
+	case nushellLang:
+		p.preHook = preNushell
+	case cLang, cppLang, objcLang, cudaLang:
+		p.preHook = preCField
+	case ocamlLang:
+		p.preHook = preOCaml
+	case purescriptLang:
+		p.preHook = prePureScript
+	case erlangLang:
+		p.preHook = preErlangAttr
+	case gnLang:
+		p.preHook = preGN
+	case powershellLang:
+		p.preHook = prePowerShell
+	case tclLang:
+		p.preHook = preTcl
+	case puppetLang:
+		p.preHook = prePuppet
+	}
+	switch l {
+	case powershellLang:
+		p.lookupPre = prePsLookup
+	case gnLang:
+		p.lookupPre = preGNLookup
+	}
+	switch l {
+	case forthLang:
+		p.lookupPost = postForth
+	case erlangLang:
+		p.lookupPost = postErlang
+	case promqlLang:
+		p.lookupPost = postPromQL
+	}
+	switch {
+	case l == erlangLang:
+		p.fbHook = fbErlang
+	case l == perlLang:
+		p.fbHook = fbPerl
+	case l == powershellLang:
+		p.fbHook = fbPowerShell
+	case l == capnpLang:
+		p.fbHook = fbCapnp
+	case l == puppetLang:
+		p.fbHook = fbPuppet
+	case l == tclLang:
+		p.fbHook = fbTcl
+	case l == rubyLang:
+		p.fbHook = fbRuby
+	case l == scalaLang:
+		p.fbHook = fbScala
+	case l == luaLang:
+		p.fbHook = fbLua
+	case l == cueLang:
+		p.fbHook = fbCue
+	case l == graphqlLang:
+		p.fbHook = fbGraphQL
+	case l == protoLang:
+		p.fbHook = fbProto
+	case l == ocamlLang:
+		p.fbHook = fbOCaml
+	case l == purescriptLang:
+		p.fbHook = fbPureScript
+	case l == typstLang:
+		p.fbHook = fbTypst
+	case p.lits&litRust != 0:
+		p.fbHook = fbRust
 	}
 	if !l.hasFlag(lfHyphen) && !noCase && l != perlLang && p.lits&(litDocker|litShell|litWordSuffix|litMake|litCSS|litYAML) == 0 {
 		flags |= pfFastIdent
@@ -1018,7 +1171,12 @@ func isTypeDeclWord(w string) bool {
 	if len(w) < 4 || len(w) > 9 {
 		return false
 	}
-	return wordInList(" class data default enum impl interface namespace newtype protocol record struct trait type union ", w)
+	switch w {
+	case "class", "data", "default", "enum", "impl", "interface", "namespace",
+		"newtype", "protocol", "record", "struct", "trait", "type", "union":
+		return true
+	}
+	return false
 }
 
 // lookupFastProbe continues linear probing fastTab from (slot+1)&fastMask
@@ -1130,10 +1288,20 @@ func (p *prepared) lookupWordCtx(word string) (Class, bool) {
 }
 
 func (p *prepared) lookupWordNoCase(word string) (Class, bool) {
+	cls, _, hit := p.lookupWordNoCaseProbe(word)
+	if !hit || cls == ctxSentinel {
+		return Plain, false
+	}
+	return cls, true
+}
+
+// lookupWordNoCaseProbe is lookupWordNoCase optionally reporting the
+// type-declaration flag and surfacing contextual entries as ctxSentinel.
+func (p *prepared) lookupWordNoCaseProbe(word string) (Class, bool, bool) {
 	n := len(word)
 	tab := p.wordTab
-	if n > 31 || len(tab) == 0 {
-		return Plain, false
+	if n == 0 || n > 31 || len(tab) == 0 {
+		return Plain, false, false
 	}
 	h := wordHashFold(word)
 	mask := uint32(len(tab) - 1)
@@ -1142,19 +1310,19 @@ func (p *prepared) lookupWordNoCase(word string) (Class, bool) {
 	for slot := h & mask; ; slot = (slot + 1) & mask {
 		e := tab[slot]
 		if e == 0 {
-			return Plain, false
+			return Plain, false, false
 		}
 		if e&wsTagLenM == tagLen {
 			cls := Class(e & 0x1f)
 			off := (e >> wsOffShift) & wsOffMask
 			if cls == ctxSentinel {
 				if equalFoldLower(p.l.ctxRules()[off].word, word) {
-					return Plain, false
+					return ctxSentinel, false, true
 				}
 				continue
 			}
 			if equalFoldLower(base[off:off+uint32(n)], word) {
-				return cls, true
+				return cls, e&wsTypeDecl != 0, true
 			}
 		}
 	}

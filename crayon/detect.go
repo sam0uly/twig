@@ -37,7 +37,12 @@ func fenceTag(tag string) *Language {
 	if tag == "" {
 		return nil
 	}
-	return lookupSortedDetect(fenceTagBlob, fenceTagTab[:], tag)
+	for i := 0; i < len(tag); i++ {
+		if c := tag[i]; (c >= 'A' && c <= 'Z') || c < 0x20 || c >= 0x7f {
+			return lookupSortedDetect(fenceTagBlob, fenceTagTab[:], tag)
+		}
+	}
+	return fenceTagLower(tag)
 }
 
 // Lookup returns the [Language] for a canonical name, alias (such as "ts",

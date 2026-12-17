@@ -162,6 +162,26 @@ func lineOpensUnclosedPHP(line string) bool {
 	return false
 }
 
+// lineMayOpenHtmlEmbed reports whether src contains a <script or <style
+// opener (ASCII case-insensitive) that an embHtml host could enter. It is a
+// conservative prefilter: true only when a literal opener prefix appears.
+func lineMayOpenHtmlEmbed(src string) bool {
+	for i := 0; i < len(src); {
+		k := strings.IndexByte(src[i:], '<')
+		if k < 0 {
+			return false
+		}
+		i += k
+		if j := i + 1; j < len(src) && (src[j] == 's' || src[j] == 'S') {
+			if foldAt(src, j, "script") || foldAt(src, j, "style") {
+				return true
+			}
+		}
+		i++
+	}
+	return false
+}
+
 func (s *Scanner) maxEmit() int {
 	if s.noEmit {
 		return -1

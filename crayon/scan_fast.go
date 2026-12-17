@@ -18,6 +18,7 @@ const (
 	fsTOML
 	fsShell
 	fsMarkdown
+	fsCSS
 )
 
 // Stop-byte bitmask flags for single-pass quoted string scanning.
@@ -41,11 +42,11 @@ var strStop = [256]uint8{
 }
 
 // mdPlain marks bytes that never start a Markdown inline construct (everything
-// except `, \, *, _, and \r) so prose runs skip in one tight loop without an
+// except `, \, *, and _) so prose runs skip in one tight loop without an
 // ASCII range check.
 var mdPlain = [256]bool{
 	0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true,
-	8: true, '\t': true, 10: true, 11: true, 12: true, 14: true, 15: true,
+	8: true, '\t': true, 10: true, 11: true, 12: true, 13: true, 14: true, 15: true,
 	16: true, 17: true, 18: true, 19: true, 20: true, 21: true, 22: true, 23: true,
 	24: true, 25: true, 26: true, 27: true, 28: true, 29: true, 30: true, 31: true,
 	' ': true, '!': true, '"': true, '#': true, '$': true, '%': true, '&': true, '\'': true,
@@ -271,21 +272,23 @@ func scanFastNum(src string, i int, lits literalFlags, numSuffix bool) int {
 func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	n := len(src)
 	i := 0
+	origBase := dst[:]
+	origSt := st
 	if st != 0 {
 		if st.inBlock() && p.has(pfHasCBlock) {
 			if p.has(pfNest) && strings.Contains(src, "/*") {
-				return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 			}
 			cls := Comment
 			if st.doc() {
 				if p.docTag != Plain && strings.IndexByte(src, '@') >= 0 {
-					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				cls = Doc
 			}
 			if k := strings.Index(src, "*/"); k >= 0 {
 				if p.has(pfNest) && st.cDepth() > 1 {
-					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				dst = pushSpan(dst, 0, k+2, cls)
 				i = k + 2
@@ -296,7 +299,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				}
 				return dst, st
 			}
-		} else if st.inString() && !st.raw() && !st.isInterp() {
+		} else if st.inString() && !st.raw() && !st.isInterp() && !st.doc() {
 			rules := l.stringRules()
 			if idx := st.rule() - 1; idx >= 0 && idx < len(rules) {
 				rule := &rules[idx]
@@ -323,13 +326,13 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						return dst, st
 					}
 				} else {
-					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 			} else {
-				return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 			}
 		} else {
-			return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 		}
 	}
 
@@ -344,14 +347,26 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			}
 		}
 	}
+	preprocLine := false
 	if i == 0 {
 		if uint(first) >= uint(n) || src[first] == '\r' {
 			return dst, 0
 		}
 		if p.has(pfPreproc) && src[first] == '#' {
-			return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
+			if origSt != 0 {
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			}
+			dst, i = preprocDirective(dst, src, first, true)
+			preprocLine = true
+			if uint(i) >= uint(n) {
+				if lineContinues(src) {
+					return dst, statePreproc
+				}
+				return dst, 0
+			}
+		} else {
+			i = first
 		}
-		i = first
 	}
 
 	out := dst[:cap(dst)]
@@ -365,6 +380,14 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 	numSuffix := p.has(pfNumSuffix)
 	hasRaw := p.has(pfHasRaw)
 	plainHooks := p.has(pfPlainHooks)
+	noCase := p.has(pfNoCase)
+	sglSimple := p.has(pfSglSimple)
+	promQL := p.lookupPost == postPromQL
+	localClass := (!plainHooks && p.has(pfHints) && !promQL &&
+		(p.fbHook == fbNone || p.fbHook == fbRust)) || p.has(pfCWideStr)
+	cWide := p.has(pfCWideStr)
+	cField := p.preHook == preCField
+	cHooks := cWide || cField
 	strMask := smDbl | smBackslash
 	if lits&litPrintf != 0 {
 		strMask |= smPercent
@@ -390,6 +413,11 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			for uint(end) < uint(n) && identContTable[src[end]] {
 				end++
 			}
+			if promQL {
+				for uint(end)+1 < uint(n) && src[end] == ':' && isIdentStart(src[end+1]) {
+					end = scanIdent(src, end+1, false, 0)
+				}
+			}
 			ln := end - i
 			if ln <= 3 && uint(end) < uint(n) {
 				nb := src[end]
@@ -405,7 +433,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							continue
 						}
 					}
-					return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 			}
 			prevDecl := maybeTypeDecl
@@ -439,6 +467,8 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							cls, isDecl, hit = p.lookupFastProbe(key, slot)
 						}
 					}
+				} else if noCase {
+					cls, isDecl, hit = p.lookupWordNoCaseProbe(src[i:end])
 				} else if len(p.wordTab) > 0 {
 					w := src[i:end]
 					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
@@ -449,7 +479,28 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				}
 			}
 
-			if !prevDecl && !plainHooks {
+			if !prevDecl && localClass {
+				if cHooks {
+					if cWide && ln > 2 && src[end-2] == '_' && src[end-1] == 't' {
+						cls = Type
+						goto emit
+					}
+					if cField {
+						j := end
+						for uint(j) < uint(n) && isSpaceByte(src[j]) {
+							j++
+						}
+						if uint(j) < uint(n) && strings.IndexByte(src[:i], '{') >= 0 {
+							switch src[j] {
+							case ';', '[', '=', ':', ',', '{':
+								if cFieldDeclName(src, i, end) {
+									cls = Property
+									goto emit
+								}
+							}
+						}
+					}
+				}
 				if uint(end) < uint(n) && src[end] == '(' {
 					if c >= 'A' && c <= 'Z' && prevWordIs(src, i, "new") {
 						cls = Type
@@ -469,7 +520,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							cls = Property
 							goto emit
 						}
-					} else {
+					} else if i == 0 || (src[i-1] != '.' && (i <= 1 || src[i-1] != '>' || src[i-2] != '-')) {
 						if uint(end) >= uint(n) {
 							i = end
 							continue
@@ -568,17 +619,26 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = Doc
 					}
 				} else if lits&litGo != 0 && i == first && uint(i+2) < uint(n) && (src[i+2] == 'g' || src[i+2] == '+') {
-					return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				if uint(pos) < uint(len(out)) {
 					out[pos] = Span{int32(i), int32(n), cls}
+					if preprocLine && lineContinues(src) {
+						return out[:pos+1], statePreproc
+					}
 					return out[:pos+1], 0
+				}
+				if preprocLine && lineContinues(src) {
+					return appendSpanGrow(out, i, n, cls), statePreproc
 				}
 				return appendSpanGrow(out, i, n, cls), 0
 			}
 			if i >= 0 && i <= n-2 && src[i+1] == '*' {
+				if !p.has(pfHasCBlock) {
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+				}
 				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Contains(src[i+2:], "/*")) {
-					return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
 					maybeTypeDecl = false
@@ -602,7 +662,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 		case dispHash:
 			if p.docFirst.has('#') && uint(i+1) < uint(n) && src[i+1] == '#' {
-				return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 			}
 			if uint(pos) < uint(len(out)) {
 				out[pos] = Span{int32(i), int32(n), Comment}
@@ -621,7 +681,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					}
 					return pushSpan(out[:pos], i, n, String), stringState(int(p.quoteDbl)-1, true)
 				}
-				return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 			}
 			j := i + 1
 			if strMask == smDbl|smBackslash && j >= 0 && j <= n-16 {
@@ -646,7 +706,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					continue
 				}
 			}
-			return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 
 		case dispOther:
 			maybeTypeDecl = false
@@ -655,7 +715,30 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 		default:
 			maybeTypeDecl = false
-			if c == '@' && p.atPrefix == atDecorator && uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
+			if p.has(pfHasBlock | pfHasBlockAlt | pfLuaBlock) {
+				if op := p.blockOpen; op != "" && c == op[0] && strings.HasPrefix(src[i:], op) {
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+				}
+				if op := p.blockAltOpen; op != "" && c == op[0] && strings.HasPrefix(src[i:], op) {
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+				}
+			}
+			if p.docFirst.has(c) && docMarkerAt(src, i, p.l.docCmts()) {
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			}
+			if p.lcFirst.has(c) && (!p.has(pfCmtFirst) || i == first) {
+				attr := p.has(pfAttrs) && c == '#' && uint(i+1) < uint(n) && src[i+1] == '['
+				cssURL := lits&litCSS != 0 && c == '/' && i > 0 && src[i-1] == ':'
+				if !attr && !cssURL && lineCommentAt(p.lc, src, i, p.has(pfHashSpace), p.has(pfVars)) {
+					if uint(pos) < uint(len(out)) {
+						out[pos] = Span{int32(i), int32(n), Comment}
+						return out[:pos+1], 0
+					}
+					return appendSpanGrow(out, i, n, Comment), 0
+				}
+			}
+			if c == '@' && p.atPrefix == atDecorator && uint(i+1) < uint(n) && isIdentStart(src[i+1]) &&
+				(i == 0 || (!identContTable[src[i-1]] && src[i-1] != ')' && src[i-1] != ']' && src[i-1] != '@')) {
 				end = i + 2
 				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '.') {
 					end++
@@ -690,7 +773,10 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = String
 						goto emit
 					}
-					return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+				}
+				if !sglSimple {
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				if p.quoteSgl != 0 && (i < 0 || i > n-3 || src[i+1] != '\'' || src[i+2] != '\'') {
 					sglMask := smSgl | smBackslash
@@ -717,7 +803,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					}
 				}
 			}
-			return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 		}
 	emit:
 		if uint(pos) < uint(len(out)) {
@@ -729,6 +815,9 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			pos = len(dst)
 		}
 		i = end
+	}
+	if preprocLine && lineContinues(src) {
+		return out[:pos], statePreproc
 	}
 	return out[:pos], 0
 }
@@ -2206,5 +2295,12 @@ func isGoFieldTypeStart(src string, k int) bool {
 	if uint(end) < uint(n) && src[end] == '.' && end+1 < n && src[end+1] >= 'A' && src[end+1] <= 'Z' {
 		return true
 	}
-	return wordInList(" any bool byte chan comparable complex64 complex128 error float32 float64 func int int8 int16 int32 int64 interface map rune string struct uint uint8 uint16 uint32 uint64 uintptr ", src[k:end])
+	switch src[k:end] {
+	case "any", "bool", "byte", "chan", "comparable", "complex64", "complex128",
+		"error", "float32", "float64", "func", "int", "int8", "int16", "int32",
+		"int64", "interface", "map", "rune", "string", "struct", "uint", "uint8",
+		"uint16", "uint32", "uint64", "uintptr":
+		return true
+	}
+	return false
 }

@@ -20,7 +20,6 @@ var (
 	vSlash32 = archsimd.BroadcastUint8x32('\\')
 	vStar32  = archsimd.BroadcastUint8x32('*')
 	vUnder32 = archsimd.BroadcastUint8x32('_')
-	vCR32    = archsimd.BroadcastUint8x32('\r')
 )
 
 // skipSpacesLong advances past ASCII spaces and tabs starting at src[i],
@@ -61,7 +60,7 @@ func skipSpacesLong(src string, i int) int {
 }
 
 // skipMDPlainLong advances past plain Markdown prose (everything except '`',
-// '\', '*', '_', and '\r'), using 32-byte AVX2 vectors when available and
+// '\', '*', and '_'), using 32-byte AVX2 vectors when available and
 // 8-byte SWAR for shorter runs.
 func skipMDPlainLong(src string, i int) int {
 	n := len(src)
@@ -73,8 +72,7 @@ func skipMDPlainLong(src string, i int) int {
 			m := v.Equal(vTick32).
 				Or(v.Equal(vSlash32)).
 				Or(v.Equal(vStar32)).
-				Or(v.Equal(vUnder32)).
-				Or(v.Equal(vCR32)).ToBits()
+				Or(v.Equal(vUnder32)).ToBits()
 			if m == 0 {
 				i += 32
 				continue
@@ -90,9 +88,8 @@ func skipMDPlainLong(src string, i int) int {
 		x1 := w ^ 0x5c5c5c5c5c5c5c5c
 		x2 := w ^ 0x2a2a2a2a2a2a2a2a
 		x3 := w ^ 0x5f5f5f5f5f5f5f5f
-		x4 := w ^ 0x0d0d0d0d0d0d0d0d
 		m := (((x0 - swarLo) &^ x0) | ((x1 - swarLo) &^ x1) | ((x2 - swarLo) &^ x2) |
-			((x3 - swarLo) &^ x3) | ((x4 - swarLo) &^ x4)) & swarHi
+			((x3 - swarLo) &^ x3)) & swarHi
 		if m == 0 {
 			i += 8
 			continue

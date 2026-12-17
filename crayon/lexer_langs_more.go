@@ -40,7 +40,11 @@ func typstWithCode(base scanState, depth int, active bool) scanState {
 }
 
 func typstUnit(unit string) bool {
-	return wordInList(" pt mm cm in em ex fr deg rad turn ", unit)
+	switch unit {
+	case "pt", "mm", "cm", "in", "em", "ex", "fr", "deg", "rad", "turn":
+		return true
+	}
+	return false
 }
 
 func scanTypstNumber(src string, i int) int {
@@ -120,11 +124,11 @@ func typstScanCode(l *Language, p *prepared, dst []Span, src string, start, dept
 				rule := &rules[0]
 				end, closed, _ := scanString(src, i+1, rule, false, rule.Interp, p.lits, p.has(pfLcSlash), p.has(pfHasCBlock))
 				if closed {
-					dst = appendString(dst, l, src, i, i+1, end-1, end, rule, rule.Interp, false, 0)
+					dst = appendString(dst, l, src, i, i+1, end-1, end, rule, rule.Interp, false)
 					i = end
 					continue
 				}
-				dst = appendString(dst, l, src, i, i+1, end, end, rule, rule.Interp, false, 0)
+				dst = appendString(dst, l, src, i, i+1, end, end, rule, rule.Interp, false)
 				nst := typstWithCode(st&typstPreserveMask(), depth, true)
 				nst |= stringState(0, false)
 				return dst, n, depth, nst, true
@@ -227,7 +231,7 @@ func lineTypstSpecial(l *Language, dst []Span, src string, st scanState, maxEmit
 			openSt := stringState(idx, triple) | custom
 			var nextSt scanState
 			var done bool
-			dst, nextSt, done = l.emitScannedString(dst, src, start, start, end, rule, triple, rule.Interp, false, 1, 0, maxEmit, closed, special, openSt, openSt)
+			dst, nextSt, done = l.emitScannedString(dst, src, start, start, end, rule, triple, rule.Interp, false, 0, maxEmit, closed, special, openSt, openSt)
 			if done {
 				return dst, nextSt, true
 			}

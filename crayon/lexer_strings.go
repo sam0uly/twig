@@ -42,8 +42,8 @@ func rawBodyEnd(end int, kind rawKind, count int) int {
 // appendString adds a string run [from, to), splitting escape sequences and
 // embedded interpolations inside [bodyStart, bodyEnd). Prefix and closing
 // delimiters merge seamlessly with adjacent String spans when uninterrupted.
-func appendString(dst []Span, l *Language, src string, from, bodyStart, bodyEnd, to int, rule *stringRule, interp interpKind, noEscapes bool, depth int) []Span {
-	dst, _, _ = appendStringState(dst, l, src, from, bodyStart, bodyEnd, to, rule, interp, noEscapes, 1, depth, false)
+func appendString(dst []Span, l *Language, src string, from, bodyStart, bodyEnd, to int, rule *stringRule, interp interpKind, noEscapes bool) []Span {
+	dst, _, _ = appendStringState(dst, l, src, from, bodyStart, bodyEnd, to, rule, interp, noEscapes, 1, 0, false)
 	return dst
 }
 
@@ -1127,7 +1127,6 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 			}
 		case interpNuParen:
 			if c == '(' {
-				special = true
 				cFrom, cOpen, cClose = j+1, '(', ')'
 				cSlash, cBlock, cRetMulti = false, false, false
 				goto scanClose

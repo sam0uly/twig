@@ -198,6 +198,7 @@ var elixirLang = &Language{
 	keySep:   ':',
 	atPrefix: atDecorator,
 	flags:    lfAtoms | lfHints,
+	fastScan: fsCode,
 }
 
 // eexLang is Elixir EEx / Phoenix HEEx templates: HTML that embeds Elixir
@@ -238,6 +239,7 @@ var haskellLang = &Language{
 	strRule:  strSet7,
 	literals: litChar,
 	flags:    lfDocBlock | lfHints | lfNest,
+	fastScan: fsCode,
 }
 
 // elmLang is Elm. Its comments nest like Haskell's.
@@ -252,6 +254,7 @@ var elmLang = &Language{
 	strRule:  strSet18,
 	literals: litChar,
 	flags:    lfDocBlock | lfHints | lfNest,
+	fastScan: fsCode,
 }
 
 var ocamlLang = &Language{
@@ -286,9 +289,10 @@ var rLang = &Language{
 	words: "break else for function if in next repeat require library return switch while|" +
 		"character complex double integer list logical matrix numeric vector factor|NULL Inf " +
 		"NaN NA NA_integer_ NA_real_ NA_character_|TRUE FALSE T F",
-	lineCmt: cmtHash,
-	strRule: strSet3,
-	flags:   lfHints | lfNumSuffix,
+	lineCmt:  cmtHash,
+	strRule:  strSet3,
+	flags:    lfHints | lfNumSuffix,
+	fastScan: fsCode,
 }
 
 // juliaLang is Julia. Single quotes are character literals ('a'), not
@@ -440,6 +444,7 @@ var fsharpLang = &Language{
 	rawMask:  1 << rawCSharpVerbatim,
 	literals: litChar | litRawTriple,
 	flags:    lfHints | lfNest,
+	fastScan: fsCode,
 }
 
 // purescriptLang is PureScript, whose block comments nest like Haskell's.
@@ -454,6 +459,7 @@ var purescriptLang = &Language{
 	strRule:  strSet18,
 	literals: litChar,
 	flags:    lfHints | lfNest,
+	fastScan: fsCode,
 }
 
 var rakuLang = &Language{
@@ -497,6 +503,7 @@ var gdscriptLang = &Language{
 	strRule:  strSet8,
 	atPrefix: atDecorator,
 	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var nushellLang = &Language{

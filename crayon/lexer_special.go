@@ -8,7 +8,7 @@ import (
 //go:noinline
 func (l *Language) emitScannedString(
 	dst []Span, src string, tokStart, bodyStart, end int, rule *stringRule,
-	triple bool, ik interpKind, noEsc bool, braceCount, depth, maxEmit int,
+	triple bool, ik interpKind, noEsc bool, depth, maxEmit int,
 	closed, special bool, openState, unclosedState scanState,
 ) ([]Span, scanState, bool) {
 	allowOpen := !closed && ik != interpNone && (rule.MultiLine || triple || rule.Repeat || rule.Escape == 0)
@@ -24,11 +24,11 @@ func (l *Language) emitScannedString(
 			if closed {
 				bodyEnd = stringBodyEnd(src, bodyStart, end, rule, triple)
 			}
-			dst, openInterp, openDepth = appendStringState(dst, l, src, tokStart, bodyStart, bodyEnd, end, rule, ik, noEsc, braceCount, depth, allowOpen)
+			dst, openInterp, openDepth = appendStringState(dst, l, src, tokStart, bodyStart, bodyEnd, end, rule, ik, noEsc, 1, depth, allowOpen)
 		}
 	} else if allowOpen {
 		prev := len(dst)
-		dst, openInterp, openDepth = appendStringState(dst, l, src, tokStart, bodyStart, end, end, rule, ik, noEsc, braceCount, depth, true)
+		dst, openInterp, openDepth = appendStringState(dst, l, src, tokStart, bodyStart, end, end, rule, ik, noEsc, 1, depth, true)
 		dst = dst[:prev]
 	}
 	if openInterp {
@@ -49,7 +49,7 @@ func (l *Language) scanAndEmitString(
 	end, closed, special := scanString(src, bodyStart, rule, triple, ik, p.lits, p.has(pfLcSlash), p.has(pfHasCBlock))
 	var nextSt scanState
 	var done bool
-	dst, nextSt, done = l.emitScannedString(dst, src, tokStart, bodyStart, end, rule, triple, ik, noEsc, 1, depth, maxEmit, closed, special, openState, unclosedState)
+	dst, nextSt, done = l.emitScannedString(dst, src, tokStart, bodyStart, end, rule, triple, ik, noEsc, depth, maxEmit, closed, special, openState, unclosedState)
 	return dst, end, nextSt, done
 }
 

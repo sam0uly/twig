@@ -9,9 +9,10 @@ var matlabLang = &Language{
 		"global if methods otherwise parfor persistent properties return spmd switch try while|" +
 		"cell char double int8 int16 int32 int64 logical single string struct table uint8 " +
 		"uint16 uint32 uint64|Inf NaN eps pi|true false",
-	lineCmt: cmtPercent,
-	strRule: strSet6,
-	flags:   lfHints,
+	lineCmt:  cmtPercent,
+	strRule:  strSet6,
+	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var puppetLang = &Language{
@@ -226,9 +227,10 @@ var jqLang = &Language{
 		"scalars scan select setpath sort sort_by split startswith strings sub test to_entries " +
 		"tojson tonumber tostring transpose type unique unique_by until utf8bytelength values " +
 		"walk while",
-	lineCmt: cmtHash,
-	strRule: strSet14,
-	flags:   lfHints,
+	lineCmt:  cmtHash,
+	strRule:  strSet14,
+	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var promqlLang = &Language{
@@ -242,9 +244,10 @@ var promqlLang = &Language{
 		"log2 log10 max_over_time min_over_time predict_linear quantile_over_time rate resets " +
 		"round scalar sort sort_desc sqrt stddev_over_time stdvar_over_time sum_over_time time " +
 		"timestamp vector",
-	lineCmt: cmtHash,
-	strRule: strSet1,
-	flags:   lfHints,
+	lineCmt:  cmtHash,
+	strRule:  strSet1,
+	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var sparqlLang = &Language{
@@ -431,6 +434,7 @@ var adaLang = &Language{
 	strRule:  strSet9,
 	literals: litChar,
 	flags:    lfNoCase | lfHints,
+	fastScan: fsCode,
 }
 
 var cobolLang = &Language{
@@ -470,10 +474,11 @@ var prologLang = &Language{
 		"ensure_loaded fail findall forall format halt include initialization is " +
 		"meta_predicate mod module multifile nl not once op public read rem repeat retract " +
 		"retractall setof throw use_module write writeln xor|||true false",
-	lineCmt: cmtPercent,
-	block:   blkC,
-	strRule: strSet3,
-	flags:   lfHints,
+	lineCmt:  cmtPercent,
+	block:    blkC,
+	strRule:  strSet3,
+	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var schemeLang = &Language{

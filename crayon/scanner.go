@@ -102,11 +102,24 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 		// Fast path inside a Markdown/Typst fenced code block.
 		if s.in.depth == 1 && s.in.frames[0].fc != 0 {
 			f0 := &s.in.frames[0]
-			if !fenceCloses(line, f0.fc, int(f0.fn)) && f0.lang != nil && f0.lang.fastScan != fsNone && f0.lang.embed == embNone && (f0.hd == nil || f0.hd.n == 0) {
+			if fenceCloses(line, f0.fc, int(f0.fn)) {
+				s.in.popTo(0)
+				if !s.noEmit {
+					first, end := trimBlankBounds(line)
+					if first < end {
+						dst = append(dst, Span{int32(first), int32(end), Punct})
+					}
+				}
+				s.st &^= stateOpenMask
+				return dst
+			}
+			if f0.lang != nil && f0.lang.fastScan != fsNone && f0.lang.embed == embNone && (f0.hd == nil || f0.hd.n == 0) {
 				if f0.lang.fastScan == fsCode {
 					dst, f0.state = lineCodeFast(f0.lang, f0.lang.prepared(), dst, line, f0.state, &s.dels)
 					return dst
 				}
+			} else if f0.lang == nil {
+				return dst
 			}
 		}
 		if s.in.depth == 0 && (s.hd == nil || s.hd.n == 0) {
@@ -123,6 +136,39 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 					dst = lineMarkdownFast(dst, line)
 					return dst
 				}
+				// Markdown fence opener: bypass the generic embed host scanner.
+				if s.st == 0 {
+					if ch, run, tag, ok := fenceOpen(line, false); ok {
+						s.seenHost = true
+						if !s.noEmit {
+							bFirst, bEnd := trimBlankBounds(line)
+							delimEnd := min(first+run, bEnd)
+							if bFirst < delimEnd {
+								dst = append(dst, Span{int32(bFirst), int32(delimEnd), Punct})
+							}
+							tagStart := delimEnd
+							for tagStart < bEnd && blank(line[tagStart]) {
+								tagStart++
+							}
+							if tagStart < bEnd {
+								dst = append(dst, Span{int32(tagStart), int32(bEnd), String})
+							}
+						}
+						if run > 0xffff {
+							s.in.overflow = true
+						}
+						s.in.push(0, embedFrame{lang: fenceTag(tag), fc: ch, fn: uint16(min(run, 0xffff))})
+						s.st &^= stateOpenMask
+						return dst
+					}
+				}
+			} else if s.lang.hasFlag(lfMarkup) && (s.lang.embed == embNone || (s.lang.embed == embHtml && !lineMayOpenHtmlEmbed(line))) {
+				if !s.seenHost && !isBlankLine(line) {
+					s.seenHost = true
+				}
+				dst, s.st = s.lang.lineMarkup(dst, line, s.st, s.maxEmit())
+				s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+				return dst
 			} else if s.lang.embed == embNone {
 				if !s.seenHost && !isBlankLine(line) {
 					s.seenHost = true
@@ -130,6 +176,12 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 				switch fs {
 				case fsCode:
 					dst, s.st = lineCodeFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				case fsCSS:
+					dst, s.st = lineCSSFast(s.lang, s.p, dst, line, s.st, &s.dels)
 					if s.st&^stateExpr != 0 {
 						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
 					}

@@ -153,6 +153,7 @@ var dLang = &Language{
 	strRule:  strSet1,
 	rawMask:  1 << rawRust,
 	flags:    lfDocBlock | lfHints | lfNumSuffix,
+	fastScan: fsCode,
 }
 
 // nimLang is Nim. # ends a line and #[ ]# are its block comments, which nest;
@@ -174,6 +175,7 @@ var nimLang = &Language{
 	rawMask:  1 << rawNim,
 	literals: litRawTriple,
 	flags:    lfHints | lfNest,
+	fastScan: fsCode,
 }
 
 // crystalLang is Crystal. A %w(...) word list is not expressed: it scans as a
@@ -270,6 +272,7 @@ var verilogLang = &Language{
 	strRule:  strSet7,
 	literals: litSized,
 	flags:    lfHints,
+	fastScan: fsCode,
 }
 
 var gleamLang = &Language{
@@ -439,6 +442,7 @@ var llvmLang = &Language{
 	lineCmt:  cmtSemi,
 	strRule:  strSet7,
 	atPrefix: atDecorator,
+	fastScan: fsCode,
 }
 
 var pascalLang = &Language{
