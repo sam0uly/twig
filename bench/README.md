@@ -94,7 +94,7 @@ Notes that affect reading the numbers:
 
 ## Chart output
 
-`./run.sh chart` renders `results/bench.json` and `results/footprint.json` into `results/crayon_benchmark.png`; `./run.sh all --png` runs the full benchmark and renders the chart at the end. The renderer is `chart.py` and uses the charm-charts style (Charmtone palette and Charmform fonts) when the skill directory is present, or an equivalent built-in palette fallback otherwise.
+`./run.sh chart` renders `results/bench.json` and `results/footprint.json` into `results/crayon_benchmark.png`; `./run.sh all --png` runs the full benchmark and renders the chart at the end. The renderer is `chart.py` and uses the charm-charts style (Charmtone palette and Charmform fonts) when the skill directory is present, or an equivalent built-in palette fallback otherwise. The dashboard is a multi-panel summary: KPI cards, speed by language with glint/crayon ratios, geomean speedup, mean allocations per line, accuracy by suite, a full suite scorecard, lowest corpus accuracy against query coverage, stripped binary deltas, and retained heap.
 
 Chart rendering needs a Python with matplotlib. The script uses `CHART_PYTHON` if set, then `python3`, then `results/.venv/bin/python`; if none has matplotlib it creates `results/.venv` and installs matplotlib on first use (network needed once). On NixOS it also finds `libstdc++.so.6` from the Nix store for numpy. The chart reads whatever suites are present in `bench.json`, so a quick run (`-accuracy-set conformance`) produces a smaller chart.
 
