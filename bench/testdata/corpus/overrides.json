@@ -1,0 +1,12 @@
+[
+  {
+    "file": "sample.fs",
+    "lang": "fsharp",
+    "ts": "fsharp"
+  },
+  {
+    "file": "sample.m",
+    "lang": "objc",
+    "ts": "objc"
+  }
+]

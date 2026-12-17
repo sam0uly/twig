@@ -1,0 +1,6 @@
+/// App configuration
+module app.Config
+
+name: String = "twig"
+port: Int = 8080
+enabled: Boolean = true

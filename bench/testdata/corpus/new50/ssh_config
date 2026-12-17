@@ -1,0 +1,6 @@
+# SSH host config
+Host prod
+  HostName 10.0.0.1
+  User deploy
+  Port 2222
+  ForwardAgent no

@@ -1,0 +1,10 @@
+<%# EJS template comment %>
+<ul class="list">
+  <%_ for (const item of items) { _%>
+    <li data-href="<%= item.url %>">
+      <%- item.html -%>
+      <% // inline JS comment with apostrophe: don't break %>
+    </li>
+  <% } %>
+</ul>
+<style>.list { margin: 8px; }</style>

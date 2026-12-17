@@ -1,0 +1,11 @@
+diff --git a/main.go b/main.go
+index 1234567..89abcdef 100644
+--- a/main.go
++++ b/main.go
+@@ -10,4 +10,5 @@ func main() {
+ 	fmt.Println("hello")
+-	oldCall()
++	newCall()
++	extraLine()
+ }
+\ No newline at end of file

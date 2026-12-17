@@ -1,0 +1,8 @@
+# Build rules
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "crayon",
+    srcs = ["lexer.go"],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,6 @@
+// Scene config
+(
+  title: "twig",
+  width: 1920,
+  vsync: true,
+)

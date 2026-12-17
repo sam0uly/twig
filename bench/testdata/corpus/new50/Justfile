@@ -1,0 +1,6 @@
+# Build tasks
+version := "1.0.0"
+
+build target="release":
+  echo "building {{target}}"
+  cargo build --release

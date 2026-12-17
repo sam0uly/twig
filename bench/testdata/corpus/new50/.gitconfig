@@ -1,0 +1,7 @@
+# Git config
+[user]
+	name = Jane Doe
+	email = jane@example.com
+[core]
+	editor = nvim
+	autocrlf = false

@@ -1,0 +1,15 @@
+{#- Jinja2 / Nunjucks / Twig template -#}
+{% extends "base.html" %}
+{% block content %}
+  <!-- HTML comment: {{ ignored }} -->
+  <ul class="items">
+    {%- for item in items if item.active is true -%}
+      <li data-id="{{ item.id }}">
+        <a href="{{ item.url }}">{{ item.name | upper }}</a>
+      </li>
+    {%- else -%}
+      <li>Nothing here ({{ none }})</li>
+    {%- endfor -%}
+  </ul>
+  <script>const ok = true;</script>
+{% endblock %}

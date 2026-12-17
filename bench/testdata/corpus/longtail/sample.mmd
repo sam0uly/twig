@@ -1,0 +1,9 @@
+%% Architecture flowchart
+flowchart LR
+  subgraph Core
+    A["Scanner"] --> B["Index"]
+  end
+  sequenceDiagram
+  participant User
+  User->>Core: diff
+  Note over User,Core: fast path
