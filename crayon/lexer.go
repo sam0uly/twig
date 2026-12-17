@@ -163,11 +163,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 	ternTop := 0
 	var braceDepth uint8
 	afterCase := false
-	maybeTypeDecl := false
 	dockerFrom := false
 	dockerChain := uint8(0) // 1: ONBUILD next instruction; 2: HEALTHCHECK CMD/NONE
-	hints := l.hasFlag(lfHints)
-	plainHooks := p.has(pfPlainHooks)
 	hasRaw := p.has(pfHasRaw)
 
 	for i < n {
@@ -180,195 +177,22 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 			continue
 		case dispIdent:
-			if fastIdent {
+			if fastIdent && ((hasRaw && p.rawFirst.has(c)) || (lits&litRust != 0 && c == 'r')) {
 				end := i + 1
-				for end < n && identContTable[src[end]] {
+				for end < n && end-i <= 3 && identContTable[src[end]] {
 					end++
 				}
-				// Prefix/raw strings (r"...", f"...", b"...", r#"..."#, L"...", u8R"(...)")
-				// and Rust raw identifiers (r#type) keep letter bytes on dispIdent and
-				// only jump to dispSpecial when a 1..3-byte prefix precedes ", ', or #.
-				if end-i <= 3 && end < n {
-					nb := src[end]
-					if (nb == '"' || nb == '\'' || nb == '#') &&
-						((hasRaw && p.rawFirst.has(c)) || (lits&litRust != 0 && c == 'r' && nb == '#')) {
-						goto dispSpecialEntry
-					}
+				if end-i <= 3 && end < n && (src[end] == '"' || src[end] == '\'' || src[end] == '#') {
+					goto dispSpecialEntry
 				}
-				prevDecl := maybeTypeDecl
-				maybeTypeDecl = false
-				if i > maxEmit {
-					i = end
-					continue
-				}
-				if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
-					dst = pushSpan(dst, i, end+1, Macro)
-					i = end + 1
-					continue
-				}
-				if l == juliaLang && end+1 < n && src[end] == '!' && src[end+1] == '(' {
-					dst = pushSpan(dst, i, end+1, Function)
-					i = end + 1
-					continue
-				}
-				if l == rubyLang && end < n && (src[end] == '?' || src[end] == '!') &&
-					(end+1 >= n || (!identContTable[src[end+1]] && src[end+1] != '=')) {
-					end++
-				}
-				ln := end - i
-				if ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
-					if cls, isDecl, ok := p.lookupWordFast(src[i:end]); ok {
-						if cls == ctxSentinel {
-							goto classifyFastSlow
-						}
-						if keySep == ':' {
-							if cls == Keyword && src[i:end] == "case" {
-								afterCase = true
-							} else if lits&litJS != 0 && cls == Keyword && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) &&
-								end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') {
-								if (src[i:end] != "default" || !isSwitchDefault(src, i, end, first, braceDepth)) && keyFollowsSep(src, end, keySep, lits) {
-									cls = Key
-								}
-							}
-						}
-						maybeTypeDecl = isDecl
-						dst = pushSpan(dst, i, end, cls)
-						i = end
-						continue
-					}
-				}
-				if !prevDecl && !plainHooks && l != erlangLang && l != luaLang && l != cueLang && l != graphqlLang && l != rubyLang && l != scalaLang && l != typstLang &&
-					(i == 0 || (src[i-1] != '.' && src[i-1] != '>' && src[i-1] != '-' && src[i-1] != '(' && src[i-1] != ':')) {
-					if c >= 'a' && c <= 'z' {
-						if end == n {
-							i = end
-							continue
-						}
-						nb := src[end]
-						if nb == '(' && hints && !p.has(pfIsLisp) && l.name != "scheme" {
-							dst = pushSpan(dst, i, end, Function)
-							i = end
-							continue
-						}
-						if nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
-							i = end
-							continue
-						}
-						if (nb == ' ' || nb == '\t') && keySep == 0 && lits&litJS == 0 && (end+1 < n && src[end+1] != '(' && src[end+1] != ' ' && src[end+1] != '\t') {
-							i = end
-							continue
-						}
-					} else if hints && c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' {
-						if end == n {
-							dst = pushSpan(dst, i, end, Type)
-							i = end
-							continue
-						}
-						nb := src[end]
-						if nb != '(' && nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' && nb != ' ' && nb != '\t' {
-							dst = pushSpan(dst, i, end, Type)
-							i = end
-							continue
-						}
-					}
-				}
-			classifyFastSlow:
-				class := l.classify(p, src, i, end, first, braceDepth)
-				if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
-					class = Function
-				}
-				if lits&litGo != 0 && class == Type && i == first && i > 0 && c >= 'A' && c <= 'Z' && end < n && (src[end] == ' ' || src[end] == '\t') {
-					k := end + 1
-					for k < n && (src[k] == ' ' || src[k] == '\t') {
-						k++
-					}
-					if k < n && src[k] != '(' {
-						kc := src[k]
-						if kc == '*' || kc == '[' || (kc >= 'A' && kc <= 'Z') || (kc >= 'a' && kc <= 'z' && isGoFieldTypeStart(src, k)) {
-							class = Property
-						}
-					}
-				}
-				if lits&litJS != 0 && class == Plain && end < n {
-					nb := src[end]
-					if nb == '=' || nb == '`' || nb == ' ' || nb == '\t' {
-						j := end
-						for j < n && (src[j] == ' ' || src[j] == '\t') {
-							j++
-						}
-						if j < n && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
-							class = Function
-						} else if i == first && i > 0 && c >= 'a' && c <= 'z' && j < n && src[j] == '=' && (j+1 >= n || (src[j+1] != '=' && src[j+1] != '>')) {
-							class = Property
-						}
-					}
-				}
-				if keySep != 0 && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) {
-					if lits&litJS != 0 && (class == Plain || class == Type) {
-						if keyFollowsSep(src, end, keySep, lits) {
-							class = Key
-						}
-					} else if class == Plain || class == Type {
-						if keyFollows(src, end, keySep) {
-							class = Key
-						}
-					}
-				}
-				if class != Plain {
-					dst = pushSpan(dst, i, end, class)
-				}
-				i = end
-				continue
 			}
 			goto scanIdentFull
-		case dispSlash:
-			if i+1 < n && src[i+1] == '/' {
-				if (!p.docFirst.has('/') || i+2 >= n || src[i+2] != '/') &&
-					(lits&litGo == 0 || i != first || i+2 >= n || (src[i+2] != 'g' && src[i+2] != '+')) {
-					dst = emitCold(dst, i, n, Comment, maxEmit)
-					ret := st & stateJSXMask
-					if directive && lineContinues(src) {
-						ret |= statePreproc
-					}
-					return dst, ret
-				}
-				goto dispSpecialEntry
-			}
-			if i+1 < n && src[i+1] == '*' {
-				goto dispSpecialEntry
-			}
-			goto handleOp
-		case dispHash:
-			if !p.docFirst.has('#') || i+1 >= n || src[i+1] != '#' {
-				dst = emitCold(dst, i, n, Comment, maxEmit)
-				return dst, st & stateJSXMask
-			}
-			goto dispSpecialEntry
-		case dispQuote:
-			if !(i+2 < n && src[i+1] == '"' && src[i+2] == '"') {
-				if k := strings.IndexByte(src[i+1:], '"'); k >= 0 {
-					body := src[i+1 : i+1+k]
-					if strings.IndexByte(body, '\\') < 0 &&
-						(lits&litPrintf == 0 || strings.IndexByte(body, '%') < 0) &&
-						(lits&litBraceFmt == 0 || (strings.IndexByte(body, '{') < 0 && strings.IndexByte(body, '}') < 0)) {
-						end := i + k + 2
-						cls := String
-						if keySep != 0 && !afterCase && (ternTop == 0 || ternDepths[ternTop-1] != braceDepth) && keyFollowsSep(src, end, keySep, lits) {
-							cls = Key
-						}
-						dst = emitCold(dst, i, end, cls, maxEmit)
-						maybeTypeDecl = false
-						i = end
-						continue
-					}
-				}
-			}
+		case dispSlash, dispHash, dispQuote:
 			goto dispSpecialEntry
 		case dispPunct:
 			if lits&litYAML != 0 && c == '.' && i+1 < n && (src[i+1] == '/' || src[i+1] == '.') {
 				end := scanYAMLScalarTail(src, i+1)
 				dst = emitCold(dst, i, end, String, maxEmit)
-				maybeTypeDecl = false
 				i = end
 				continue
 			}
@@ -379,23 +203,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		case dispOp:
 			goto handleOp
 		case dispDigit:
-			{
-				end := i + 1
-				for end < n && isDigit(src[end]) {
-					end++
-				}
-				if end == n || (!identContTable[src[end]] && src[end] != '.' && src[end] != '\'' && src[end] != '#') {
-					if l != markdownLang && l != rstLang && l != asciidocLang {
-						dst = emitCold(dst, i, end, Number, maxEmit)
-					}
-					maybeTypeDecl = false
-					i = end
-					continue
-				}
-			}
 			goto handleDigit
 		case dispOther:
-			maybeTypeDecl = false
 			if c == '#' {
 				if l == luaLang || l == typstLang {
 					dst = emitCold(dst, i, i+1, Operator, maxEmit)
@@ -418,8 +227,6 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 
 	dispSpecialEntry:
-		maybeTypeDecl = false
-
 		// dispSpecial: handle language-specific comments, strings, raw literals,
 		// sigils, JSX, regexes, and heredocs.
 		if p.has(pfHasBlock|pfHasBlockAlt|pfLuaBlock) || l == lispLang {
@@ -488,7 +295,6 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				return dst, next
 			}
 			if handled {
-				maybeTypeDecl = true
 				continue
 			}
 		}
@@ -686,7 +492,6 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		continue
 
 	handlePunct:
-		maybeTypeDecl = false
 		if l == iniLang && c == '[' && i == first {
 			if closeAt := strings.IndexByte(src[i+1:], ']'); closeAt > 0 {
 				closePos := i + 1 + closeAt
@@ -742,7 +547,6 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		continue
 
 	handleOp:
-		maybeTypeDecl = false
 		if l == markdownLang || l == rstLang || l == asciidocLang {
 			if l == rstLang && i == first && (c == '=' || c == '-' || c == '~' || c == '^' || c == '+') && isRSTAdornment(src, i) {
 				end := n
@@ -809,7 +613,6 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 
 	handleDigit:
-		maybeTypeDecl = false
 		{
 			end := scanNumber(src, i, lits, p.has(pfNumSuffix))
 			if l != markdownLang && l != rstLang && l != asciidocLang {
@@ -831,11 +634,32 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			i = end
 			continue
 		}
+		if l == juliaLang && end+1 < n && src[end] == '!' && src[end+1] == '(' {
+			dst = pushSpan(dst, i, end+1, Function)
+			i = end + 1
+			continue
+		}
+		if l == rubyLang && end < n && (src[end] == '?' || src[end] == '!') &&
+			(end+1 >= n || (!identContTable[src[end+1]] && src[end+1] != '=')) {
+			end++
+		}
 		class := l.classify(p, src, i, end, first, braceDepth)
 		if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 			class = Function
 		} else if p.has(pfIsPerl) && class == Plain && ((end < n && src[end] == '(') || perlFollowsSub(src, i)) {
 			class = Function
+		}
+		if lits&litGo != 0 && class == Type && i == first && i > 0 && c >= 'A' && c <= 'Z' && end < n && (src[end] == ' ' || src[end] == '\t') {
+			k := end + 1
+			for k < n && (src[k] == ' ' || src[k] == '\t') {
+				k++
+			}
+			if k < n && src[k] != '(' {
+				kc := src[k]
+				if kc == '*' || kc == '[' || (kc >= 'A' && kc <= 'Z') || (kc >= 'a' && kc <= 'z' && isGoFieldTypeStart(src, k)) {
+					class = Property
+				}
+			}
 		}
 		if lits&litCSS != 0 && (class == Plain || class == Type) {
 			var nextI int
@@ -855,6 +679,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 				if j < n && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
 					class = Function
+				} else if i == first && i > 0 && c >= 'a' && c <= 'z' && j < n && src[j] == '=' && (j+1 >= n || (src[j+1] != '=' && src[j+1] != '>')) {
+					class = Property
 				}
 			}
 		}
@@ -885,7 +711,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				if keyFollowsSep(src, end, keySep, lits) {
 					class = Key
 				}
-			case class == Plain || class == Type:
+			case class == Plain || (class == Type && keySep == ':'):
 				if keyFollows(src, end, keySep) {
 					class = Key
 				}

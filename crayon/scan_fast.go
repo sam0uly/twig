@@ -112,7 +112,7 @@ func scanFastQuoted(dst []Span, src string, seg, j int, q byte, lits literalFlag
 		if b == q {
 			end := j + 1
 			if seg < end {
-				dst = append(dst, Span{int32(seg), int32(end), String})
+				dst = appendSpanGrow(dst, seg, end, String)
 			}
 			return dst, end, true
 		}
@@ -130,9 +130,9 @@ func scanFastQuoted(dst []Span, src string, seg, j int, q byte, lits literalFlag
 		}
 		if el > 0 {
 			if seg < j {
-				dst = append(dst, Span{int32(seg), int32(j), String})
+				dst = appendSpanGrow(dst, seg, j, String)
 			}
-			dst = append(dst, Span{int32(j), int32(j + el), Escape})
+			dst = appendSpanGrow(dst, j, j+el, Escape)
 			j += el
 			seg = j
 			continue
@@ -593,7 +593,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					out[pos] = Span{int32(i), int32(n), cls}
 					return out[:pos+1], 0
 				}
-				return append(out[:pos], Span{int32(i), int32(n), cls}), 0
+				return appendSpanGrow(out[:pos], i, n, cls), 0
 			}
 			if uint(i+1) < uint(n) && src[i+1] == '*' {
 				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Index(src[i+2:], "/*") >= 0) {
@@ -627,7 +627,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				out[pos] = Span{int32(i), int32(n), Comment}
 				return out[:pos+1], 0
 			}
-			return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+			return appendSpanGrow(out[:pos], i, n, Comment), 0
 
 		case dispQuote:
 			maybeTypeDecl = false
@@ -743,7 +743,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1156,7 +1156,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 						out[pos] = Span{int32(i), int32(n), Comment}
 						dst = out[:pos+1]
 					} else {
-						dst = append(out[:pos], Span{int32(i), int32(n), Comment})
+						dst = appendSpanGrow(out[:pos], i, n, Comment)
 					}
 					if !hasToken {
 						return dst, st & stateExpr
@@ -1288,7 +1288,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1405,7 +1405,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					out[pos] = Span{int32(i), int32(n), Comment}
 					return out[:pos+1], 0
 				}
-				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+				return appendSpanGrow(out[:pos], i, n, Comment), 0
 			}
 			if uint(i+1) < uint(n) && src[i+1] == '*' {
 				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
@@ -1442,7 +1442,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1510,7 +1510,7 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[pos] = Span{int32(i), int32(i + 3), Punct}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(i + 3), Punct})
+			dst = appendSpanGrow(out[:pos], i, i+3, Punct)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1531,7 +1531,7 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					out[pos] = Span{int32(i), int32(n), Comment}
 					return out[:pos+1], 0
 				}
-				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+				return appendSpanGrow(out[:pos], i, n, Comment), 0
 			}
 			i++
 			continue
@@ -1675,7 +1675,7 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1705,7 +1705,7 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[len(dst)] = Span{int32(i), int32(n), Comment}
 			return out, 0
 		}
-		return append(dst, Span{int32(i), int32(n), Comment}), 0
+		return appendSpanGrow(dst, i, n, Comment), 0
 	}
 	out := dst[:cap(dst)]
 	pos := len(dst)
@@ -1741,24 +1741,18 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					rest++
 				}
 				if rest == n || src[rest] == '#' || (semiCmt && src[rest] == ';') {
-					pushOut := func(a, b int, cl Class) {
-						if uint(pos) < uint(len(out)) {
-							out[pos] = Span{int32(a), int32(b), cl}
-							pos++
-						} else {
-							dst = append(out[:pos], Span{int32(a), int32(b), cl})
-							out = dst[:cap(dst)]
-							pos = len(dst)
-						}
+					dst2 := emitSpan(out[:pos], i, openEnd, Punct)
+					secCls := Key
+					if l == gitconfigLang {
+						secCls = Tag
 					}
-					pushOut(i, openEnd, Punct)
 					for k := openEnd; k < closeAt; {
 						if src[k] == ' ' || src[k] == '\t' {
 							k++
 							continue
 						}
 						if src[k] == '.' {
-							pushOut(k, k+1, Punct)
+							dst2 = emitSpan(dst2, k, k+1, Punct)
 							k++
 							continue
 						}
@@ -1766,17 +1760,13 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						for k < closeAt && src[k] != '.' && src[k] != ' ' && src[k] != '\t' {
 							k++
 						}
-						secCls := Key
-						if l == gitconfigLang {
-							secCls = Tag
-						}
-						pushOut(s0, k, secCls)
+						dst2 = emitSpan(dst2, s0, k, secCls)
 					}
-					pushOut(closeAt, closeEnd, Punct)
+					dst2 = emitSpan(dst2, closeAt, closeEnd, Punct)
 					if rest < n {
-						pushOut(rest, n, Comment)
+						dst2 = emitSpan(dst2, rest, n, Comment)
 					}
-					return out[:pos], 0
+					return dst2, 0
 				}
 			}
 		}
@@ -1801,14 +1791,14 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				out[pos] = Span{int32(i), int32(n), Comment}
 				return out[:pos+1], 0
 			}
-			return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+			return appendSpanGrow(out[:pos], i, n, Comment), 0
 		case ';':
 			if semiCmt {
 				if uint(pos) < uint(len(out)) {
 					out[pos] = Span{int32(i), int32(n), Comment}
 					return out[:pos+1], 0
 				}
-				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+				return appendSpanGrow(out[:pos], i, n, Comment), 0
 			}
 			end = i + 1
 			cls = Punct
@@ -1908,7 +1898,7 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -1937,7 +1927,7 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 			out[len(dst)] = Span{int32(first), int32(n), Comment}
 			return out, 0
 		}
-		return append(dst, Span{int32(first), int32(n), Comment}), 0
+		return appendSpanGrow(dst, first, n, Comment), 0
 	}
 	out := dst[:cap(dst)]
 	pos := len(dst)
@@ -1961,7 +1951,7 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 					out[pos] = Span{int32(i), int32(n), Comment}
 					return out[:pos+1], retSt
 				}
-				return append(out[:pos], Span{int32(i), int32(n), Comment}), retSt
+				return appendSpanGrow(out[:pos], i, n, Comment), retSt
 			}
 			i++
 			continue
@@ -2108,7 +2098,7 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -2149,9 +2139,9 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 			}
 			return out[:pos], 0
 		}
-		dst = append(dst, Span{int32(first), int32(mEnd), Punct})
+		dst = appendSpanGrow(dst, first, mEnd, Punct)
 		if tStart < n {
-			dst = append(dst, Span{int32(tStart), int32(n), Heading})
+			dst = appendSpanGrow(dst, tStart, n, Heading)
 		}
 		return dst, 0
 	}
@@ -2163,7 +2153,7 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 			out[pos] = Span{int32(i), int32(i + 1), Operator}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(i + 1), Operator})
+			dst = appendSpanGrow(out[:pos], i, i+1, Operator)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}
@@ -2213,7 +2203,7 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 			out[pos] = Span{int32(i), int32(end), cls}
 			pos++
 		} else {
-			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			dst = appendSpanGrow(out[:pos], i, end, cls)
 			out = dst[:cap(dst)]
 			pos = len(dst)
 		}

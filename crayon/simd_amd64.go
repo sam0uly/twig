@@ -25,6 +25,7 @@ var (
 
 // skipSpacesLong advances past ASCII spaces and tabs starting at src[i],
 // using 32-byte AVX2 vectors when available and 8-byte SWAR for shorter runs.
+//go:noinline
 func skipSpacesLong(src string, i int) int {
 	n := len(src)
 	if hasAVX2 && i+32 <= n {
@@ -105,6 +106,7 @@ func skipMDPlainLong(src string, i int) int {
 
 // scanQuoteBackslashLong returns the first index >= i where src[j] is q or
 // '\\', or len(src) if neither occurs.
+//go:noinline
 func scanQuoteBackslashLong(src string, i int, q byte) int {
 	n := len(src)
 	if hasAVX2 && i+32 <= n {

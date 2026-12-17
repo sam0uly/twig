@@ -279,10 +279,36 @@ const (
 	dispSpecial
 )
 
-// Packed boolean flags in prepared.flags.
+// Packed boolean flags in prepared.flags. Bits 0..22 mirror langFlags 1:1 so
+// buildPrepared copies all language flags in one assignment.
 const (
-	pfNoCase uint64 = 1 << iota
-	pfFastIdent
+	pfDocBlock         = uint64(lfDocBlock)
+	pfMarkup           = uint64(lfMarkup)
+	pfAtoms            = uint64(lfAtoms)
+	pfJSX              = uint64(lfJSX)
+	pfVars             = uint64(lfVars)
+	pfHyphen           = uint64(lfHyphen)
+	pfAttrs            = uint64(lfAttrs)
+	pfHashSpace        = uint64(lfHashSpace)
+	pfBraceStr         = uint64(lfBraceStr)
+	pfCmtFirst         = uint64(lfCommentFirst)
+	pfHints            = uint64(lfHints)
+	pfNest             = uint64(lfNest)
+	pfNoCase           = uint64(lfNoCase)
+	pfRegex            = uint64(lfRegex)
+	pfPreproc          = uint64(lfPreproc)
+	pfMustache         = uint64(lfMustache)
+	pfVue              = uint64(lfVue)
+	pfSvelte           = uint64(lfSvelte)
+	pfInterp           = uint64(lfInterp)
+	pfBlockScalar      = uint64(lfBlockScalar)
+	pfBackslashCmd     = uint64(lfBackslashCmd)
+	pfNumSuffix        = uint64(lfNumSuffix)
+	pfLineStrBackslash = uint64(lfLineStrBackslash)
+)
+
+const (
+	pfFastIdent uint64 = 1 << (24 + iota)
 	pfHasLineStart
 	pfHasLitCheck
 	pfHasRaw
@@ -290,34 +316,16 @@ const (
 	pfHasBlockAlt
 	pfNestAlt
 	pfLuaBlock
-	pfDocBlock
 	pfLcSlash
 	pfLcHash
 	pfHasCBlock
-	pfVars
-	pfHyphen
-	pfAttrs
-	pfHashSpace
-	pfCmtFirst
-	pfAtoms
 	pfRawPython
-	pfNest
-	pfRegex
-	pfPreproc
-	pfMustache
-	pfVue
-	pfSvelte
 	pfHeex
 	pfAstro
 	pfCWideStr
 	pfIsLisp
 	pfNoSpaceCall
-	pfInterp
-	pfBlockScalar
-	pfBackslashCmd
-	pfNumSuffix
 	pfHasInlineEmbed
-	pfBraceStr
 	pfPlainHooks
 	pfIsPerl
 	pfCsGenerics
@@ -433,11 +441,8 @@ func (l *Language) prepared() *prepared {
 func (l *Language) buildPrepared() {
 	p := new(prepared)
 	p.l = l
-	noCase := l.hasFlag(lfNoCase)
-	var flags uint64
-	if noCase {
-		flags |= pfNoCase
-	}
+	flags := uint64(l.flags)
+	noCase := flags&pfNoCase != 0
 	p.fastTab, p.fastMask, p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
 	lineCmts := l.lineCmts()
 	for _, m := range lineCmts {
@@ -481,9 +486,6 @@ func (l *Language) buildPrepared() {
 	if hasBlockAlt {
 		flags |= pfHasBlockAlt
 	}
-	if l.hasFlag(lfDocBlock) {
-		flags |= pfDocBlock
-	}
 	strRules := l.stringRules()
 	for i, r := range strRules {
 		if i >= int(stateRule)-1 {
@@ -507,27 +509,6 @@ func (l *Language) buildPrepared() {
 	}
 	p.keySep = l.keySep
 	p.heading = l.heading
-	if l.hasFlag(lfVars) {
-		flags |= pfVars
-	}
-	if l.hasFlag(lfHyphen) {
-		flags |= pfHyphen
-	}
-	if l.hasFlag(lfAttrs) {
-		flags |= pfAttrs
-	}
-	if l.hasFlag(lfHashSpace) {
-		flags |= pfHashSpace
-	}
-	if l.hasFlag(lfBraceStr) {
-		flags |= pfBraceStr
-	}
-	if l.hasFlag(lfCommentFirst) {
-		flags |= pfCmtFirst
-	}
-	if l.hasFlag(lfAtoms) {
-		flags |= pfAtoms
-	}
 	p.rawMask = l.rawMask
 	if p.rawMask != 0 {
 		for k := rawRust; k <= rawSingleVerbatim; k++ {
@@ -565,33 +546,15 @@ func (l *Language) buildPrepared() {
 			}
 		}
 	}
-	nestAlt := l.hasFlag(lfNest) || blockAltOpen == "/+"
+	nestAlt := flags&pfNest != 0 || blockAltOpen == "/+"
 	cWideStr := l == cLang || l == cppLang || l == cudaLang
 	isLisp := l == lispLang || l == clojureLang || l == watLang || l == schemeLang || l == racketLang || l == fennelLang || l == janetLang
 	noSpaceCall := isLisp || l == haskellLang || l == ocamlLang || l == elmLang || l == fsharpLang || l == purescriptLang
 	p.lits = l.literals
-	if l.hasFlag(lfNest) {
-		flags |= pfNest
-	}
 	if nestAlt {
 		flags |= pfNestAlt
 	}
-	if l.hasFlag(lfRegex) {
-		flags |= pfRegex
-	}
 	p.hd = l.heredoc
-	if l.hasFlag(lfPreproc) {
-		flags |= pfPreproc
-	}
-	if l.hasFlag(lfMustache) {
-		flags |= pfMustache
-	}
-	if l.hasFlag(lfVue) {
-		flags |= pfVue
-	}
-	if l.hasFlag(lfSvelte) {
-		flags |= pfSvelte
-	}
 	if l == eexLang {
 		flags |= pfHeex
 	}
@@ -610,26 +573,16 @@ func (l *Language) buildPrepared() {
 	if noSpaceCall {
 		flags |= pfNoSpaceCall
 	}
-	if l.hasFlag(lfInterp) {
-		flags |= pfInterp
+	if flags&pfInterp != 0 {
 		// An interpolated string opens on the raw rule's gate, so one
 		// byte test per character covers both.
 		p.rawFirst.set('$')
 	}
-	hasRaw := p.rawMask != 0 || l.hasFlag(lfInterp) || cWideStr
+	hasRaw := p.rawMask != 0 || flags&pfInterp != 0 || cWideStr
 	if hasRaw {
 		flags |= pfHasRaw
 	}
-	if l.hasFlag(lfBlockScalar) {
-		flags |= pfBlockScalar
-	}
-	if l.hasFlag(lfBackslashCmd) {
-		flags |= pfBackslashCmd
-	}
 	p.atPrefix = l.atPrefix
-	if l.hasFlag(lfNumSuffix) {
-		flags |= pfNumSuffix
-	}
 	if l == perlLang {
 		flags |= pfIsPerl
 	}

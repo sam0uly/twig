@@ -11,6 +11,7 @@ const (
 
 // skipSpacesLong advances past ASCII spaces and tabs starting at src[i] using
 // 8-byte SWAR on runs of 8 or more spaces.
+//go:noinline
 func skipSpacesLong(src string, i int) int {
 	n := len(src)
 	for i+8 <= n {
@@ -60,6 +61,7 @@ func skipMDPlainLong(src string, i int) int {
 
 // scanQuoteBackslashLong returns the first index >= i where src[j] is q or
 // '\\', or len(src) if neither occurs, scanning 8 bytes at a time via SWAR.
+//go:noinline
 func scanQuoteBackslashLong(src string, i int, q byte) int {
 	n := len(src)
 	qb := uint64(q) * swarLo
