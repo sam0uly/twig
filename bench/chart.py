@@ -73,13 +73,12 @@ if not HAS_CHARM:
 
 COLOR = {"crayon": JULEP, "glint": MALIBU, "chroma": ASH, "tree-sitter": SUNNY}
 SUITE_LABELS = {
-    "main": "Main\\n(15 files)",
-    "longtail": "Long tail\\n(72 files)",
-    "overall": "Overall\\n(87 files)",
-    "new50": "50 new\\n(49 files)",
-    "conformance": "Conformance\\n(21 files)",
-    "bench": "Real bench\\n(11 files)",
-    "upstream": "Upstream tests\\n(227 files)",
+    "main": "Main",
+    "longtail": "Long tail",
+    "overall": "Overall",
+    "conformance": "Conformance",
+    "bench": "Real bench",
+    "upstream": "Upstream tests",
 }
 
 
@@ -168,7 +167,7 @@ def main():
             if name == "overall":
                 continue
             groups.append(s)
-        labels = [SUITE_LABELS.get(s["suite"], s["suite"]) for s in groups]
+        labels = [SUITE_LABELS.get(s["suite"], s["suite"]) + "\n(" + str(s.get("files", "")) + " files)" for s in groups]
         x = np.arange(len(groups))
         w = .26
         for k, (name, idx) in enumerate([("crayon", 0), ("glint", 1), ("chroma", 2)]):
