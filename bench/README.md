@@ -96,9 +96,11 @@ Notes that affect reading the numbers:
 
 `./run.sh chart` renders three PNGs from `results/bench.json` and `results/footprint.json`; `./run.sh all --png` runs the full benchmark and renders them at the end. The renderer is `chart.py` and uses the charm-charts style (Charmtone palette and Charmform fonts) when the skill directory is present, or an equivalent built-in palette fallback otherwise:
 
-- `results/crayon_benchmark.png`: summary overview with KPI cards, accuracy by suite, suite scorecard (accuracy and known/scored coverage), geomean speedup, binary deltas, and retained heap.
-- `results/crayon_benchmark_speed.png`: per-language speed for all four engines with glint/crayon ratios, geomean speedup, and the allocations-per-line table.
-- `results/crayon_benchmark_accuracy.png`: accuracy by suite, per-engine coverage (known/scored files including tree-sitter), query coverage vs crayon accuracy scatter, and the lowest corpus accuracy rows table with non-whitespace bytes, query coverage, and each engine's percentage.
+- `results/crayon_benchmark.png`: summary with KPI cards, direct accuracy by suite for crayon/glint/chroma, suite scorecard with per-engine known/scored coverage, absolute geometric-mean ns/line for all four engines, stripped binary delta, and retained heap.
+- `results/crayon_benchmark_speed.png`: direct per-language ns/line bars for crayon/glint/chroma/tree-sitter, exact ns/line table with the fastest engine per file, geometric-mean ns/line for all four engines, and the allocations-per-line table.
+- `results/crayon_benchmark_accuracy.png`: accurate comparison by suite, coverage scorecard for all four engines (including tree-sitter), per-file crayon vs glint accuracy scatter with win/loss counts, and the lowest corpus accuracy rows table with non-whitespace bytes, query coverage, and each engine's percentage.
+
+Charts use the charm-charts skill helpers directly (`new_fig`, `header`, `new_axes`, `style_ticks`, `legend`, `footer`, Charmtone palette, Charmform fonts) and label every panel with its better direction. No chart uses a ratio-to-crayon-only view; each shows absolute engine measurements side by side so the fastest or most accurate engine is visible directly.
 
 "Query coverage" is the percentage of non-whitespace bytes in a file that the gotreesitter highlight query actually assigns a non-Plain capture. A high-crayon score on a low-coverage file mostly reflects agreement on Plain text, so the chart flags those rows explicitly. Engine coverage counts files where each engine recognizes the language, scored against the files with a tree-sitter query. Each chart labels its direction: accuracy, coverage, and speedup ratios are higher-is-better; ns/line, allocations, binary size, and heap are lower-is-better. Query coverage measures the quality of the reference oracle, not a required target for the engine itself.
 
