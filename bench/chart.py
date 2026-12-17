@@ -215,7 +215,7 @@ def render_summary(bench, footprint, out):
         ft(fig, x0, .845, small, kind="body", size=8.3, color=SUB, va="baseline")
 
     # Accuracy by suite.
-    panel_title(fig, .07, .80, "Accuracy by suite")
+    panel_title(fig, .07, .80, "Accuracy by suite (higher is better)")
     if suites:
         ax = panel_axes(fig, (.07, .465, .52, .30))
         x = np.arange(len(suites))
@@ -233,8 +233,8 @@ def render_summary(bench, footprint, out):
             f"{SUITE_NAMES.get(s['suite'], s['suite'])}\n{s['scored']}/{s['files']} files"
             for s in suites
         ], fontproperties=fp("body", 7.2), color=TXT)
-        ax.set_ylabel("per-byte agreement with tree-sitter (%)",
-                      fontproperties=fp("body", 8.2), color=SUB, labelpad=5)
+        ax.set_ylabel("per-byte agreement with tree-sitter (%) \u00b7 higher is better",
+                      fontproperties=fp("body", 8.0), color=SUB, labelpad=5)
         style_ax_ticks(ax, "y", 7.2)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.00), ncol=3, size=8.5)
     else:
@@ -243,7 +243,7 @@ def render_summary(bench, footprint, out):
                 transform=ax.transAxes, fontproperties=fp("body", 11))
 
     # Suite scorecard with coverage.
-    panel_title(fig, .625, .80, "Suite scorecard (accuracy \u00b7 known/scored)")
+    panel_title(fig, .625, .80, "Suite scorecard (higher is better \u00b7 known/scored)")
     axt = fig.add_axes((.625, .465, .34, .30))
     axt.set_facecolor(BG)
     axt.axis("off")
@@ -262,14 +262,14 @@ def render_summary(bench, footprint, out):
         draw_grid_table(axt, cols, headers, table_rows, aligns, header_size=7.0,
                         body_size=7.2, row_gap=.118, top=.97)
         axt.text(0, .02, "tree-sitter is the 100% reference where a query exists.\n"
-                         "known/scored counts the files each engine understands.",
+                         "engine %: higher is better; known/scored: coverage, higher = more languages supported.",
                  color=SUB, fontproperties=fp("body", 6.2), va="bottom", linespacing=1.3)
     else:
         axt.text(.5, .5, "no summary", color=SUB, ha="center", va="center",
                  transform=axt.transAxes, fontproperties=fp("body", 10))
 
     # Bottom row: geomean, binary delta, heap.
-    panel_title(fig, .07, .398, "Crayon speedup factor", size=11.5)
+    panel_title(fig, .07, .398, "Crayon speedup factor (higher = crayon faster)", size=11.5)
     axg = panel_axes(fig, (.11, .135, .19, .20), grid_axis="x")
     gm = speed.get("geomean_crayon_over_engine") or []
     overlap = speed.get("overlap_files") or []
@@ -291,13 +291,13 @@ def render_summary(bench, footprint, out):
         axg.set_xticklabels(["1x", "10x", "100x", "1000x"])
         axg.xaxis.set_minor_formatter(NullFormatter())
         style_ax_ticks(axg, "x", 6.8)
-        axg.set_xlabel(f"engine ns / crayon ns over {gm_engines[0][2]} files",
-                       fontproperties=fp("body", 7), color=SUB, labelpad=3)
+        axg.set_xlabel(f"engine ns / crayon ns over {gm_engines[0][2]} files \u00b7 >1x means crayon is faster",
+                       fontproperties=fp("body", 6.8), color=SUB, labelpad=3)
     else:
         axg.text(.5, .5, "no overlap data", color=SUB, ha="center", va="center",
                  transform=axg.transAxes, fontproperties=fp("body", 9))
 
-    panel_title(fig, .355, .398, "Stripped binary delta", size=11.5)
+    panel_title(fig, .355, .398, "Stripped binary delta (lower is better)", size=11.5)
     axb = panel_axes(fig, (.395, .135, .205, .20), grid_axis="x")
     if deltas:
         order = [n for n in NAMES if n in deltas and deltas[n] > 0]
@@ -313,13 +313,14 @@ def render_summary(bench, footprint, out):
         axb.set_yticklabels(order, fontproperties=fp("body", 7.8), color=TXT)
         axb.set_xticks([100, 1000, 10000, 100000])
         axb.set_xticklabels(["100 KB", "1 MB", "10 MB", "100 MB"])
+        axb.set_xlabel("smaller is better", fontproperties=fp("body", 6.8), color=SUB, labelpad=3)
         axb.xaxis.set_minor_formatter(NullFormatter())
         style_ax_ticks(axb, "x", 6.5)
     else:
         axb.text(.5, .5, "no footprint", color=SUB, ha="center", va="center",
                  transform=axb.transAxes, fontproperties=fp("body", 9))
 
-    panel_title(fig, .65, .398, "Retained heap, main suite", size=11.5)
+    panel_title(fig, .65, .398, "Retained heap, main suite (lower is better)", size=11.5)
     ft(fig, .65, .382, "tree-sitter: n/a (per-document parse)", kind="body", size=7.2, color=SUB)
     axh = panel_axes(fig, (.695, .135, .265, .20), grid_axis="x")
     if heaps:
@@ -338,6 +339,7 @@ def render_summary(bench, footprint, out):
         axh.set_xticklabels(["10 KB", "100 KB", "1 MB"])
         axh.xaxis.set_minor_formatter(NullFormatter())
         style_ax_ticks(axh, "x", 6.5)
+        axh.set_xlabel("smaller is better", fontproperties=fp("body", 6.8), color=SUB, labelpad=3)
     else:
         axh.text(.5, .5, "no heap data", color=SUB, ha="center", va="center",
                  transform=axh.transAxes, fontproperties=fp("body", 9))
@@ -373,7 +375,7 @@ def render_speed(bench, out):
        f"median of {runs} samples \u00b7 log scale, lower is better \u00b7 allocations measured separately",
        kind="body", size=11, color=SUB, va="top")
 
-    panel_title(fig, .07, .875, "Speed by language")
+    panel_title(fig, .07, .875, "Speed by language (lower is better)")
     if rows:
         ax = panel_axes(fig, (.135, .375, .80, .45), grid_axis="x")
         labels = [r["file"] for r in rows]
@@ -385,8 +387,8 @@ def render_speed(bench, out):
             ax.barh(y + offsets[name], np.maximum(vals, .1), height=h, color=COLORS[name],
                     label=name, zorder=3)
         ratio_x = 4.8e5
-        ax.text(ratio_x, y[0] + .85, "glint / crayon", color=SUB, ha="right", va="bottom",
-                fontproperties=fp("body", 7.5))
+        ax.text(ratio_x, y[0] + .85, "glint / crayon (>1x = crayon faster)", color=SUB, ha="right", va="bottom",
+                fontproperties=fp("body", 7.0))
         for yi, r in zip(y, rows):
             c, g = r["ns_per_line"][0], r["ns_per_line"][1]
             if r["known"][0] and r["known"][1] and c > 0 and g > 0:
@@ -400,7 +402,7 @@ def render_speed(bench, out):
         ax.set_yticks(y)
         ax.set_yticklabels(labels, fontproperties=fp("body", 8.6), color=TXT)
         style_ax_ticks(ax, "x", 8)
-        ax.set_xlabel("nanoseconds per line (log scale); fewer is better",
+        ax.set_xlabel("nanoseconds per line, log scale (lower is better)",
                       fontproperties=fp("body", 8.2), color=SUB, labelpad=5)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=4, size=9.2)
     else:
@@ -409,7 +411,7 @@ def render_speed(bench, out):
                 transform=ax.transAxes, fontproperties=fp("body", 11))
 
     # Geomean speedup.
-    panel_title(fig, .07, .31, "Geomean speedup vs crayon", size=11.5)
+    panel_title(fig, .07, .31, "Geomean speedup vs crayon (higher = crayon faster)", size=11.5)
     axg = panel_axes(fig, (.135, .12, .30, .15), grid_axis="x")
     gm = speed.get("geomean_crayon_over_engine") or []
     overlap = speed.get("overlap_files") or []
@@ -436,7 +438,7 @@ def render_speed(bench, out):
                  transform=axg.transAxes, fontproperties=fp("body", 9))
 
     # Allocations table.
-    panel_title(fig, .50, .31, "Allocations per line (main corpus)", size=11.5)
+    panel_title(fig, .50, .31, "Allocations per line (lower is better, 0 = none)", size=11.5)
     axt = fig.add_axes((.50, .12, .45, .15))
     axt.set_facecolor(BG)
     axt.axis("off")
@@ -453,7 +455,7 @@ def render_speed(bench, out):
         draw_grid_table(
             axt,
             [0.0, .48, .72, .99],
-            ["engine", "mean", "max", "zero-alloc files"],
+            ["engine", "mean (lower)", "max (lower)", "zero-alloc (more)"],
             alloc_rows,
             ["left", "right", "right", "right"],
             header_size=7.4,
@@ -462,7 +464,7 @@ def render_speed(bench, out):
             top=.98,
         )
         axt.text(0, .005,
-                 "crayon and glint reuse per-line buffers; chroma and tree-sitter tokenize whole files.",
+                 "Lower mean/max is better; more zero-alloc files is better. crayon and glint reuse per-line buffers; chroma and tree-sitter tokenize whole files.",
                  color=SUB, fontproperties=fp("body", 6.5), va="bottom")
 
     footer(
@@ -496,7 +498,7 @@ def render_accuracy(bench, out):
        kind="body", size=10.5, color=SUB, va="top", linespacing=1.45)
 
     # Accuracy by suite.
-    panel_title(fig, .07, .865, "Accuracy by suite")
+    panel_title(fig, .07, .865, "Accuracy by suite (higher is better)")
     if suites:
         ax = panel_axes(fig, (.07, .53, .52, .285))
         x = np.arange(len(suites))
@@ -514,8 +516,8 @@ def render_accuracy(bench, out):
             f"{SUITE_NAMES.get(s['suite'], s['suite'])}\n{s['scored']}/{s['files']} files"
             for s in suites
         ], fontproperties=fp("body", 7.2), color=TXT)
-        ax.set_ylabel("per-byte agreement (%)",
-                      fontproperties=fp("body", 8.2), color=SUB, labelpad=5)
+        ax.set_ylabel("per-byte agreement (%) \u00b7 higher is better",
+                      fontproperties=fp("body", 8.0), color=SUB, labelpad=5)
         style_ax_ticks(ax, "y", 7.2)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.00), ncol=3, size=8.5)
     else:
@@ -524,7 +526,7 @@ def render_accuracy(bench, out):
                 transform=ax.transAxes, fontproperties=fp("body", 11))
 
     # Coverage scorecard: known/scored per engine, including tree-sitter.
-    panel_title(fig, .625, .865, "Coverage: known / scored files")
+    panel_title(fig, .625, .865, "Coverage: known / scored (higher is better)", size=11.5)
     axt = fig.add_axes((.625, .53, .34, .285))
     axt.set_facecolor(BG)
     axt.axis("off")
@@ -536,7 +538,7 @@ def render_accuracy(bench, out):
         for s in suites:
             cells = [SUITE_NAMES.get(s["suite"], s["suite"])]
             for k in range(4):
-                pct = s["known_pct"][k]
+                pct = 100.0 * s["known"][k] / s["scored"] if s["scored"] else 0.0
                 cells.append((f"{pct:.0f}%", f"{s['known'][k]}/{s['scored']}"))
             table_rows.append(cells)
         draw_grid_table(axt, cols, headers, table_rows, aligns, header_size=7.0,
@@ -549,7 +551,7 @@ def render_accuracy(bench, out):
                  transform=axt.transAxes, fontproperties=fp("body", 10))
 
     # Scatter: query coverage vs crayon accuracy for corpus rows.
-    panel_title(fig, .07, .485, "Query coverage vs crayon accuracy (corpus)", size=12)
+    panel_title(fig, .07, .485, "Query coverage vs crayon accuracy (up and right better)", size=11.5)
     corpus_rows = [r for r in rows if r.get("suite") in ("main", "longtail")]
     if corpus_rows:
         axs = panel_axes(fig, (.075, .118, .345, .33), grid_axis="both")
@@ -563,11 +565,11 @@ def render_accuracy(bench, out):
                             edgecolors="none", zorder=3)
         axs.set_xlim(0, 105)
         axs.set_ylim(0, 105)
-        axs.set_xlabel("query coverage: reference bytes colored (%)\n"
+        axs.set_xlabel("query coverage: reference bytes colored (%) \u00b7 right = more complete oracle\n"
                        "purple: main suite (15 files) \u00b7 zest: long tail (121 files)",
-                       fontproperties=fp("body", 7.4), color=SUB, labelpad=4)
-        axs.set_ylabel("crayon accuracy (%)",
-                       fontproperties=fp("body", 7.8), color=SUB, labelpad=4)
+                       fontproperties=fp("body", 7.2), color=SUB, labelpad=4)
+        axs.set_ylabel("crayon accuracy (%) \u00b7 up = better",
+                       fontproperties=fp("body", 7.6), color=SUB, labelpad=4)
         style_ax_ticks(axs, "x", 7)
         style_ax_ticks(axs, "y", 7)
     else:
@@ -576,7 +578,7 @@ def render_accuracy(bench, out):
                  transform=axs.transAxes, fontproperties=fp("body", 10))
 
     # Lowest corpus accuracy table.
-    panel_title(fig, .46, .485, "Lowest corpus accuracy rows", size=12)
+    panel_title(fig, .46, .485, "Lowest corpus accuracy rows (higher % better)", size=11.5)
     axt2 = fig.add_axes((.46, .118, .52, .33))
     axt2.set_facecolor(BG)
     axt2.axis("off")
@@ -603,7 +605,7 @@ def render_accuracy(bench, out):
         draw_grid_table(axt2, cols, headers, table_rows, aligns, header_size=7.1,
                         body_size=7.1, row_gap=.064, top=.95)
         axt2.text(0, .005,
-                  "Rows sorted by crayon agreement; query cov is the reference query's colored byte share.",
+                  "Sorted by crayon agreement (higher engine % is better). Query cov: higher means a more complete reference query.",
                   color=SUB, fontproperties=fp("body", 6.2), va="bottom")
 
     footer(
@@ -612,8 +614,10 @@ def render_accuracy(bench, out):
         "Accuracy is per-byte agreement between each engine and gotreesitter v0.59.0 highlight queries "
         "over non-whitespace bytes, scored only for files with a tree-sitter grammar and highlight query. "
         "Query coverage is the percentage of non-whitespace bytes that the reference query assigns a "
-        "non-Plain class; low coverage means a sparse query leaving most tokens Plain, so high or low "
-        "agreement there reflects the query more than the lexer. Unsupported engines are shown as n/a "
+        "non-Plain class. Higher query coverage makes the reference oracle more trustworthy; low coverage "
+        "means a sparse query leaving most tokens Plain, so agreement there reflects the query more than "
+        "the lexer. Query coverage is a property of the reference, not a target the engine must match. "
+        "Unsupported engines are shown as n/a "
         "in the table and count as 0 in suite averages. "
         f"Queried {meta.get('time', 'unknown')}.",
         width=190,
