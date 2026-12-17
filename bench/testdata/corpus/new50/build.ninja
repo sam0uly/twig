@@ -1,0 +1,6 @@
+# Ninja rules
+cc = gcc
+cflags = -O2
+rule compile
+  command = $cc $cflags -c $in -o $out
+build main.o: compile main.c

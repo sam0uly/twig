@@ -1,0 +1,6 @@
+# Earthly build
+VERSION 0.8
+FROM golang:1.26-alpine
+WORKDIR /app
+COPY . .
+RUN go test ./...

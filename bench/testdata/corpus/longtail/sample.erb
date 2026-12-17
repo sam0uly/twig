@@ -1,0 +1,11 @@
+<%# Rails ERB template comment %>
+<div class="profile" data-user="<%= @user.id %>">
+  <% if @user.admin? -%>
+    <h1><%== raw_title %></h1>
+  <% else %>
+    <p><%= "Hello #{user.name}" %></p>
+  <% end %>
+  <%# multiline
+      ERB comment %>
+</div>
+<script>const ready = true;</script>

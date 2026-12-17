@@ -1,0 +1,4 @@
+# Runtime deps
+requests>=2.31.0
+pytest==8.2.0
+numpy~=1.26

@@ -1,0 +1,4 @@
+results/
+.footprint-*/
+*.test
+*.out

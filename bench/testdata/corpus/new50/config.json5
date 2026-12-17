@@ -1,0 +1,8 @@
+// JSON5 config
+{
+  name: 'twig',
+  maxLines: 2048,
+  enabled: true,
+  extra: null,
+  tags: ['fast', 'go'],
+}

@@ -1,0 +1,8 @@
+// KDL config
+/* nested /* inner */ comment */
+server host="127.0.0.1" max-conns=128 tls=true fallback=null {
+    raw-path r#"C:\twig\config"#
+    banner """
+        welcome to twig
+    """
+}

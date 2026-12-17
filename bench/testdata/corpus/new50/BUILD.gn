@@ -1,0 +1,6 @@
+# GN target
+if (is_linux) {
+  executable("twig") {
+    sources = [ "main.cc" ]
+  }
+}

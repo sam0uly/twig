@@ -1,0 +1,4 @@
+# Config proto
+name: "twig"
+max_lines: 2048
+enabled: true
