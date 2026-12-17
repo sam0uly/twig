@@ -11,7 +11,7 @@ import (
 // including case-folded tags and unknown input.
 func TestFenceTagFastMatchesTable(t *testing.T) {
 	for _, e := range fenceTagTab {
-		tag := fenceTagBlob[e.off : e.off+uint16(e.n)]
+		tag := fenceTagBlob[e.off() : e.off()+uint16(e.n())]
 		want := lookupSortedDetect(fenceTagBlob, fenceTagTab[:], tag)
 		if got := fenceTag(tag); got != want {
 			t.Fatalf("fenceTag(%q) = %v, want %v", tag, name(got), name(want))

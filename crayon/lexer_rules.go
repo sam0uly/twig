@@ -1,7 +1,5 @@
 package crayon
 
-import "strings"
-
 // scanTclBrace returns the offset just past the closing '}' of a Tcl braced
 // word starting at src[i], tracking nested braces and backslash-escaped chars.
 func scanTclBrace(src string, i int) int {
@@ -104,11 +102,11 @@ const (
 //
 //go:noinline
 func wordInList(list, word string) bool {
-	if len(word) == 0 || strings.IndexByte(word, ' ') >= 0 {
+	if len(word) == 0 || strIndexByte(word, ' ') >= 0 {
 		return false
 	}
 	for off := 1; off < len(list); {
-		k := strings.Index(list[off:], word)
+		k := strIndex(list[off:], word)
 		if k < 0 {
 			return false
 		}
@@ -979,7 +977,7 @@ func cFieldDeclName(src string, start, end int) bool {
 	default:
 		return false
 	}
-	if strings.IndexByte(src[:start], '{') < 0 {
+	if strIndexByte(src[:start], '{') < 0 {
 		return false
 	}
 	depth := 0
@@ -1294,7 +1292,7 @@ func appendDocLine(dst []Span, src string, from, to int, class, tag Class, maxEm
 				lim = to
 			}
 		}
-		if strings.IndexByte(src[from:lim], '@') >= 0 {
+		if strIndexByte(src[from:lim], '@') >= 0 {
 			return appendDocTags(dst, src, from, to, Doc, tag, maxEmit)
 		}
 	}
@@ -1306,7 +1304,7 @@ func appendDocTags(dst []Span, src string, from, to int, docClass, tagClass Clas
 	emitFrom := from
 	scan := from
 	for scan < to {
-		rel := strings.IndexByte(src[scan:to], '@')
+		rel := strIndexByte(src[scan:to], '@')
 		if rel < 0 {
 			break
 		}

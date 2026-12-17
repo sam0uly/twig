@@ -2,7 +2,6 @@ package crayon
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"samouly.fun/twig/crayon/internal/slab"
 )
@@ -123,7 +122,7 @@ func lineOpensUnclosedPHP(line string) bool {
 	inCmt := false
 	for i := 0; i < len(line); {
 		if inCmt {
-			rel := strings.Index(line[i:], "-->")
+			rel := strIndex(line[i:], "-->")
 			if rel < 0 {
 				return false
 			}
@@ -131,12 +130,12 @@ func lineOpensUnclosedPHP(line string) bool {
 			inCmt = false
 			continue
 		}
-		rel := strings.IndexByte(line[i:], '<')
+		rel := strIndexByte(line[i:], '<')
 		if rel < 0 {
 			return false
 		}
 		i += rel
-		if strings.HasPrefix(line[i:], "<!--") {
+		if strHasPrefix(line[i:], "<!--") {
 			inCmt = true
 			i += 4
 			continue
@@ -146,7 +145,7 @@ func lineOpensUnclosedPHP(line string) bool {
 			if end := i + 5; end == len(line) || !nameByte(line[end]) {
 				openEnd = end
 			}
-		} else if strings.HasPrefix(line[i:], "<?=") {
+		} else if strHasPrefix(line[i:], "<?=") {
 			openEnd = i + 3
 		}
 		if openEnd >= 0 {
@@ -167,7 +166,7 @@ func lineOpensUnclosedPHP(line string) bool {
 // conservative prefilter: true only when a literal opener prefix appears.
 func lineMayOpenHtmlEmbed(src string) bool {
 	for i := 0; i < len(src); {
-		k := strings.IndexByte(src[i:], '<')
+		k := strIndexByte(src[i:], '<')
 		if k < 0 {
 			return false
 		}
@@ -782,7 +781,7 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 				closeDelim = host.blockPair()[1]
 			}
 			if closeDelim != "" {
-				if k := strings.Index(src[base:], closeDelim); k >= 0 {
+				if k := strIndex(src[base:], closeDelim); k >= 0 {
 					end := base + k + len(closeDelim)
 					dst, st = s.scanShifted(dst, host, src, base, end, st, hds)
 					base = end
@@ -949,16 +948,32 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 // pickEmbedAttrLang inspects attributes on tagSlice and returns an override
 // language when lang="..." or <script type="..."> selects one, or nil.
 func pickEmbedAttrLang(e *embedRule, tagSlice string) *Language {
-	if e.Attr != "" && len(e.ByAttr) > 0 {
-		if v, ok := attrValue(tagSlice, e.Attr); ok {
-			for _, a := range e.ByAttr {
-				if strings.EqualFold(a.attr, v) {
-					return a.lang
+	script := foldAt(e.Open, 0, "<script")
+	style := !script && foldAt(e.Open, 0, "<style")
+	if script || style {
+		if v, ok := attrValue(tagSlice, "lang"); ok {
+			if script {
+				switch {
+				case strings.EqualFold(v, "ts"), strings.EqualFold(v, "mts"), strings.EqualFold(v, "cts"):
+					return typescriptLang
+				case strings.EqualFold(v, "tsx"):
+					return typescriptJSX
+				case strings.EqualFold(v, "jsx"), strings.EqualFold(v, "js"):
+					return javascriptLang
+				}
+			} else {
+				switch {
+				case strings.EqualFold(v, "scss"):
+					return scssLang
+				case strings.EqualFold(v, "sass"), strings.EqualFold(v, "styl"):
+					return cssLang
+				case strings.EqualFold(v, "less"):
+					return lessLang
 				}
 			}
 		}
 	}
-	if foldAt(e.Open, 0, "<script") {
+	if script {
 		if v, ok := attrValue(tagSlice, "type"); ok {
 			switch {
 			case strings.EqualFold(v, "application/json"),
@@ -1086,14 +1101,14 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 		return false
 	}
 	if !h.checkAttr && h.activeClose == "" && h.attrQuote == 0 &&
-		(!h.hasBlock || !strings.Contains(src[h.pos:target], h.open)) &&
-		!strings.Contains(src[h.pos:target], "<![CDATA[") {
+		(!h.hasBlock || !strContains(src[h.pos:target], h.open)) &&
+		!strContains(src[h.pos:target], "<![CDATA[") {
 		h.pos = target
 		return false
 	}
 	for h.pos < target {
 		if h.activeClose != "" {
-			rel := strings.Index(src[h.pos:target], h.activeClose)
+			rel := strIndex(src[h.pos:target], h.activeClose)
 			if rel < 0 {
 				if next := target - (len(h.activeClose) - 1); next > h.pos {
 					h.pos = next
@@ -1105,7 +1120,7 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 			continue
 		}
 		if h.attrQuote != 0 {
-			rel := strings.IndexByte(src[h.pos:target], h.attrQuote)
+			rel := strIndexByte(src[h.pos:target], h.attrQuote)
 			if rel < 0 {
 				h.pos = target
 				return h.checkAttr
@@ -1117,13 +1132,13 @@ func (h *hostHiddenScanner) advanceTo(src string, target int) bool {
 		k := h.pos
 		c := src[k]
 		if !h.inTag {
-			if h.hasBlock && c == h.open[0] && k+len(h.open) <= target && strings.HasPrefix(src[k:], h.open) {
+			if h.hasBlock && c == h.open[0] && k+len(h.open) <= target && strHasPrefix(src[k:], h.open) {
 				h.activeClose = h.closeMark
 				h.pos = k + len(h.open)
 				continue
 			}
 			if c == '<' {
-				if k+len("<![CDATA[") <= target && strings.HasPrefix(src[k:], "<![CDATA[") {
+				if k+len("<![CDATA[") <= target && strHasPrefix(src[k:], "<![CDATA[") {
 					h.activeClose = "]]>"
 					h.pos = k + len("<![CDATA[")
 					continue
@@ -1195,7 +1210,7 @@ func findTagEnd(src string, from int, inlineCapable bool) int {
 				}
 			}
 			if closeMark != "" {
-				if end := strings.Index(src[k+openLen:], closeMark); end >= 0 {
+				if end := strIndex(src[k+openLen:], closeMark); end >= 0 {
 					k = k + openLen + end + len(closeMark) - 1
 					continue
 				}
@@ -1227,7 +1242,7 @@ func scanEmbedString(src string, from int, rule *stringRule, triple bool, ik int
 }
 
 func indexAfter(src string, from int, sub string) int {
-	if rel := strings.Index(src[from:], sub); rel >= 0 {
+	if rel := strIndex(src[from:], sub); rel >= 0 {
 		return from + rel
 	}
 	return -1
@@ -1250,7 +1265,7 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 	if innerLang == nil {
 		// Comment embed (e.g. `<%# don't break %>`, `{# ... #}`, `{{!-- ... --}}`):
 		// no code strings or inner comments.
-		return strings.Index(src, closeMark)
+		return strIndex(src, closeMark)
 	}
 	if st.inHeredoc() {
 		return -1
@@ -1270,7 +1285,7 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 			}
 			k = end
 		} else {
-			end := strings.Index(src, bp[1])
+			end := strIndex(src, bp[1])
 			if end < 0 {
 				return -1
 			}
@@ -1313,7 +1328,7 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 				k += 1 + escapeLen(src, k+1, n, '\\')
 				continue
 			}
-			_, w := utf8.DecodeRuneInString(src[k+1:])
+			w := decodeRuneWidth(src[k+1:])
 			end := k + 1 + w
 			if end == n || !isIdentCont(src[end]) {
 				k = end
@@ -1346,7 +1361,7 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 		}
 		if c == '/' && k+1 < n {
 			if p.has(pfHasCBlock) && src[k+1] == '*' {
-				end := strings.Index(src[k+2:], "*/")
+				end := strIndex(src[k+2:], "*/")
 				if end < 0 {
 					return -1
 				}
@@ -1375,7 +1390,7 @@ func findEmbedClose(src string, st scanState, closeMark string, innerLang *Langu
 				return indexAfter(src, k+1, closeMark)
 			}
 		}
-		if c == closeMark[0] && strings.HasPrefix(src[k:], closeMark) {
+		if c == closeMark[0] && strHasPrefix(src[k:], closeMark) {
 			return k
 		}
 		k++
@@ -1395,7 +1410,7 @@ func foldIndexAfter(src string, off int, needle string, needBoundary bool) int {
 	limit := len(src) - len(needle)
 	for i := off; i <= limit; i++ {
 		if fast {
-			rel := strings.IndexByte(src[i:limit+1], first)
+			rel := strIndexByte(src[i:limit+1], first)
 			if rel < 0 {
 				return -1
 			}
@@ -1421,6 +1436,8 @@ func openAt(src, open string) int {
 
 // selfClosingAt reports whether the tag spanning src[off..gt] ends with "/>",
 // making it an empty element that opens no embedded region.
+//
+//go:noinline
 func selfClosingAt(src string, off, gt int) bool {
 	if off < 0 || gt < off || gt >= len(src) {
 		return false
@@ -1441,6 +1458,8 @@ func closeIndexAfter(src string, off int, close string) int {
 }
 
 // foldAt reports whether src has want at i, comparing ASCII case-insensitively.
+//
+//go:noinline
 func foldAt(src string, i int, want string) bool {
 	if i < 0 || i+len(want) > len(src) {
 		return false
@@ -1494,7 +1513,7 @@ func fenceOpen(src string, backtickOnly bool) (ch byte, run int, tag string, ok 
 		return 0, 0, "", false
 	}
 	run = j - i
-	if ch == '`' && strings.IndexByte(src[j:], '`') >= 0 {
+	if ch == '`' && strIndexByte(src[j:], '`') >= 0 {
 		return 0, 0, "", false
 	}
 	for j < len(src) && blank(src[j]) {

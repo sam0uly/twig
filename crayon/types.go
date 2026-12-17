@@ -1,7 +1,6 @@
 package crayon
 
 import (
-	"strings"
 	"sync/atomic"
 
 	"samouly.fun/twig/crayon/internal/slab"
@@ -365,11 +364,6 @@ const (
 	rawSingleVerbatim
 )
 
-type attrLang struct {
-	attr string
-	lang *Language
-}
-
 // embedRule describes an embedded language region hosted inside another
 // language (such as HTML <script>, template <?php ... ?>, or Markdown fences).
 // Openers match anywhere outside comments and strings (or at line start for
@@ -380,10 +374,6 @@ type embedRule struct {
 	Open, Close string
 	// Lang is the inner language when no attribute says otherwise.
 	Lang *Language
-	// Attr is an attribute whose value chooses the language, e.g. "lang".
-	Attr string
-	// ByAttr maps an attribute value to a language.
-	ByAttr []attrLang
 	// Fence marks a markdown fenced code block: a line whose first non-space
 	// run of three or more backticks or tildes opens it, and a line with no
 	// fewer of the same char, and nothing else, closes it. Open and Close do
@@ -436,7 +426,6 @@ const (
 // [Languages], and are safe for concurrent use across goroutines.
 type Language struct {
 	name     string
-	extFiles string // ".ext1 .ext2" or ".ext1 .ext2|File1 File2"
 	words    string // "kw|ty|co|bo|bi" (trailing empty sections omitted)
 	base     *Language
 	p        atomic.Pointer[prepared]
@@ -455,6 +444,7 @@ type Language struct {
 	heading  byte
 	heredoc  heredocKind
 	atPrefix atKind
+	extIdx   uint16 // index into extFilesBlob plus one, or zero for none
 }
 
 // Name returns the canonical name of l (such as "go" or "typescript"), or ""
@@ -498,27 +488,28 @@ func splitSpace(s string) []string {
 // Extensions returns a fresh copy of the file extensions registered for l
 // (including the leading dot, such as ".go"), or nil if l is nil or has none.
 func (l *Language) Extensions() []string {
-	if l == nil || l.extFiles == "" {
+	ext := l.extFilesStr()
+	if ext == "" {
 		return nil
 	}
-	part := l.extFiles
-	if bar := strings.IndexByte(part, '|'); bar >= 0 {
-		part = part[:bar]
+	if bar := strIndexByte(ext, '|'); bar >= 0 {
+		ext = ext[:bar]
 	}
-	return splitSpace(part)
+	return splitSpace(ext)
 }
 
 // Filenames returns a fresh copy of the exact filenames associated with l
 // (such as "Makefile" or "Dockerfile"), or nil if l is nil or has none.
 func (l *Language) Filenames() []string {
-	if l == nil || l.extFiles == "" {
+	ext := l.extFilesStr()
+	if ext == "" {
 		return nil
 	}
-	bar := strings.IndexByte(l.extFiles, '|')
+	bar := strIndexByte(ext, '|')
 	if bar < 0 {
 		return nil
 	}
-	return splitSpace(l.extFiles[bar+1:])
+	return splitSpace(ext[bar+1:])
 }
 
 // wordSection returns one of the five '|'-delimited word lists on l (0=keywords,
@@ -526,13 +517,13 @@ func (l *Language) Filenames() []string {
 func (l *Language) wordSection(idx int) string {
 	s := l.words
 	for range idx {
-		bar := strings.IndexByte(s, '|')
+		bar := strIndexByte(s, '|')
 		if bar < 0 {
 			return ""
 		}
 		s = s[bar+1:]
 	}
-	if bar := strings.IndexByte(s, '|'); bar >= 0 {
+	if bar := strIndexByte(s, '|'); bar >= 0 {
 		return s[:bar]
 	}
 	return s

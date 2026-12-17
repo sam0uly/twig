@@ -1,8 +1,8 @@
 package crayon
 
 var goLang = &Language{
-	name:     "go",
-	extFiles: ".go",
+	name:   "go",
+	extIdx: 110,
 	words: "break case chan const continue default defer else fallthrough for func go goto if " +
 		"import interface map package range return select struct switch type var|any bool " +
 		"byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 " +
@@ -16,8 +16,8 @@ var goLang = &Language{
 }
 
 var rustLang = &Language{
-	name:     "rust",
-	extFiles: ".rs",
+	name:   "rust",
+	extIdx: 111,
 	words: "as async await break const continue crate dyn else enum extern fn for if impl in " +
 		"let loop match mod move mut pub ref return static struct super trait type " +
 		"unsafe use where while|bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 " +
@@ -33,8 +33,8 @@ var rustLang = &Language{
 }
 
 var cLang = &Language{
-	name:     "c",
-	extFiles: ".c .h",
+	name:   "c",
+	extIdx: 112,
 	words: "auto break case const continue default do else enum extern for goto if inline " +
 		"register restrict return sizeof static struct switch typedef union volatile while " +
 		"_Atomic _Thread_local thread_local _Alignas _Alignof _BitInt _Decimal32 _Decimal64 " +
@@ -57,8 +57,8 @@ var cLang = &Language{
 }
 
 var cppLang = &Language{
-	name:     "cpp",
-	extFiles: ".cc .cpp .cxx .hpp .hh .hxx .ino .cppm .ixx .inl",
+	name:   "cpp",
+	extIdx: 113,
 	words: "alignas alignof auto break case catch class co_await co_return co_yield concept " +
 		"const constexpr consteval constinit continue decltype default delete do " +
 		"dynamic_cast else enum explicit export extern final for friend goto if import " +
@@ -88,8 +88,8 @@ var cppLang = &Language{
 }
 
 var zigLang = &Language{
-	name:     "zig",
-	extFiles: ".zig",
+	name:   "zig",
+	extIdx: 114,
 	words: "align allowzero and anyframe anytype asm async await break callconv catch comptime " +
 		"const continue defer else enum errdefer error export extern fn for if inline " +
 		"noalias noinline nosuspend opaque or orelse packed pub resume return linksection " +
@@ -104,8 +104,8 @@ var zigLang = &Language{
 }
 
 var asmLang = &Language{
-	name:     "asm",
-	extFiles: ".s .asm .nasm",
+	name:   "asm",
+	extIdx: 115,
 	words: "|byte dword qword word ptr|||" +
 		"add and call cmp dec div idiv imul inc int jmp je jne jg jge jl jle jnz jz lea mov " +
 		"mul neg nop or pop push ret sar sbb shl shr sub syscall test xor|" +
@@ -117,8 +117,8 @@ var asmLang = &Language{
 }
 
 var solidityLang = &Language{
-	name:     "solidity",
-	extFiles: ".sol",
+	name:   "solidity",
+	extIdx: 116,
 	words: "abstract break calldata catch constant constructor continue contract delete do else " +
 		"emit enum error event external fallback for function if immutable import indexed " +
 		"interface internal is library mapping memory modifier new override payable pragma " +
@@ -136,8 +136,8 @@ var solidityLang = &Language{
 // dLang is D. /* */ block comments do not nest, while /+ +/ comments nest
 // via the alternate-block rule.
 var dLang = &Language{
-	name:     "d",
-	extFiles: ".d .di",
+	name:   "d",
+	extIdx: 117,
 	words: "abstract alias asm assert auto body break case cast catch class const continue " +
 		"debug default delegate delete do else enum export extern final finally for foreach " +
 		"function goto if immutable import in inout interface invariant is lazy macro mixin " +
@@ -160,8 +160,8 @@ var dLang = &Language{
 // one block pair per table, so they are the block. The block check runs before
 // the line comment check, so "#[" opens the block rather than the comment.
 var nimLang = &Language{
-	name:     "nim",
-	extFiles: ".nim .nims .nimble",
+	name:   "nim",
+	extIdx: 118,
 	words: "addr and as asm bind block break case cast concept const continue converter defer " +
 		"discard distinct div do elif else end enum except export finally for from func if " +
 		"import in include interface is isnot iterator let macro method mixin mod not notin " +
@@ -181,8 +181,8 @@ var nimLang = &Language{
 // crystalLang is Crystal. A %w(...) word list is not expressed: it scans as a
 // modulo operator and parens.
 var crystalLang = &Language{
-	name:     "crystal",
-	extFiles: ".cr",
+	name:   "crystal",
+	extIdx: 119,
 	words: "abstract alias annotation as as? asm begin break case class def do else elsif end " +
 		"ensure enum extend for fun if in include lib macro module next of out pointerof " +
 		"private protected require rescue return select self sizeof struct super then type " +
@@ -202,7 +202,7 @@ var crystalLang = &Language{
 // rather than bare keywords that would collide with C variable names.
 var objcLang = &Language{
 	name:     "objc",
-	extFiles: ".m .mm",
+	extIdx:   120,
 	base:     cLang,
 	words:    "|BOOL id SEL Class instancetype|nil Nil|YES NO",
 	lineCmt:  cmtSlash,
@@ -217,9 +217,9 @@ var objcLang = &Language{
 // cudaLang extends C++ keywords and types with execution-space qualifiers
 // and built-in launch variables.
 var cudaLang = &Language{
-	name:     "cuda",
-	extFiles: ".cu .cuh",
-	base:     cppLang,
+	name:   "cuda",
+	extIdx: 121,
+	base:   cppLang,
 	words: "__global__ __device__ __host__ __shared__ __constant__ __launch_bounds__ " +
 		"__grid_constant__ __managed__ __restrict__|dim3 float2 float3 float4 double2 int2 " +
 		"int3 int4 uint2 uint3 uint4 cudaStream_t cudaEvent_t cudaError_t||||blockIdx " +
@@ -237,8 +237,8 @@ var cudaLang = &Language{
 // so dots stay punctuation around .true./.false., and doubled-quote escapes
 // (” and "").
 var fortranLang = &Language{
-	name:     "fortran",
-	extFiles: ".f .f90 .f95 .f03 .f08 .for",
+	name:   "fortran",
+	extIdx: 122,
 	words: "allocate allocatable assign block call case class close common contains continue " +
 		"cycle data deallocate dimension do else elseif end enddo endif entry equivalence " +
 		"exit external forall format function go if implicit import include inquire intent " +
@@ -254,8 +254,8 @@ var fortranLang = &Language{
 // verilogLang is Verilog and SystemVerilog together: one keyword list, since
 // SystemVerilog only adds to Verilog's.
 var verilogLang = &Language{
-	name:     "verilog",
-	extFiles: ".v .sv .svh .vh",
+	name:   "verilog",
+	extIdx: 123,
 	words: "always always_comb always_ff always_latch and assign automatic begin buf case casex " +
 		"casez cmos config const deassign default defparam disable else end endcase " +
 		"endfunction endgenerate endmodule endprimitive endspecify endtable endtask event " +
@@ -276,8 +276,8 @@ var verilogLang = &Language{
 }
 
 var gleamLang = &Language{
-	name:     "gleam",
-	extFiles: ".gleam",
+	name:   "gleam",
+	extIdx: 124,
 	words: "as assert auto case const delegate derive echo else fn if implement import let " +
 		"macro opaque panic pub test todo type use|BitArray Bool Dynamic Float Int List Nil " +
 		"Option Result String UtfCodepoint|Error None Ok Some|True False",
@@ -290,8 +290,8 @@ var gleamLang = &Language{
 }
 
 var odinLang = &Language{
-	name:     "odin",
-	extFiles: ".odin",
+	name:   "odin",
+	extIdx: 125,
 	words: "asm auto_cast bit_field bit_set break case cast context continue defer distinct do " +
 		"dynamic else enum fallthrough for foreign if import in map matrix not_in or_break " +
 		"or_continue or_else or_return package proc return struct switch transmute typeid " +
@@ -307,8 +307,8 @@ var odinLang = &Language{
 }
 
 var mojoLang = &Language{
-	name:     "mojo",
-	extFiles: ".mojo .🔥",
+	name:   "mojo",
+	extIdx: 126,
 	words: "alias and as assert async await borrowed break case class continue def del elif " +
 		"else except finally fn for from global if import in inout is lambda match mut " +
 		"nonlocal not or out owned pass raise raises read ref return struct trait try var " +
@@ -326,8 +326,8 @@ var mojoLang = &Language{
 }
 
 var glslLang = &Language{
-	name:     "glsl",
-	extFiles: ".glsl .vert .frag .geom .tesc .tese .comp",
+	name:   "glsl",
+	extIdx: 127,
 	words: "attribute break buffer case centroid coherent const continue default discard do " +
 		"else flat for highp if in inout invariant layout lowp mediump noperspective out " +
 		"patch precise readonly restrict return sample shared smooth struct subroutine " +
@@ -349,8 +349,8 @@ var glslLang = &Language{
 }
 
 var wgslLang = &Language{
-	name:     "wgsl",
-	extFiles: ".wgsl",
+	name:   "wgsl",
+	extIdx: 128,
 	words: "alias break case const const_assert continue continuing default diagnostic discard " +
 		"else enable fallthrough fn for if let loop override requires return struct switch " +
 		"var while|array atomic bool f16 f32 function i32 mat2x2 mat2x2f mat2x3 mat2x4 " +
@@ -366,8 +366,8 @@ var wgslLang = &Language{
 }
 
 var hlslLang = &Language{
-	name:     "hlsl",
-	extFiles: ".hlsl .hlsli .fx .fxh",
+	name:   "hlsl",
+	extIdx: 129,
 	words: "break case cbuffer centroid class column_major compile const continue default " +
 		"discard do else export extern for groupshared if in inline inout interface line " +
 		"lineadj linear namespace nointerpolation noperspective out packoffset pass point " +
@@ -389,8 +389,8 @@ var hlslLang = &Language{
 }
 
 var vhdlLang = &Language{
-	name:     "vhdl",
-	extFiles: ".vhd .vhdl",
+	name:   "vhdl",
+	extIdx: 130,
 	words: "abs access after alias all and architecture array assert attribute begin block body " +
 		"buffer bus case component configuration constant disconnect downto else elsif end " +
 		"entity exit file for function generate generic group guarded if impure in inertial " +
@@ -408,8 +408,8 @@ var vhdlLang = &Language{
 }
 
 var watLang = &Language{
-	name:     "wat",
-	extFiles: ".wat .wast",
+	name:   "wat",
+	extIdx: 131,
 	words: "align block br br_if br_table call call_indirect const data drop elem else end " +
 		"export func get global if import local loop memory module mut nop offset param ref " +
 		"result return select set start table tee then type unreachable|anyref externref f32 " +
@@ -421,8 +421,8 @@ var watLang = &Language{
 }
 
 var llvmLang = &Language{
-	name:     "llvm",
-	extFiles: ".ll",
+	name:   "llvm",
+	extIdx: 132,
 	words: "add addrspace addrspacecast align alloca alwaysinline and argmemonly ashr asm " +
 		"atomicrmw attributes available_externally bitcast br byval call callbr catchpad " +
 		"catchret catchswitch cleanuppad cleanupret cmpxchg comdat common constant " +
@@ -446,8 +446,8 @@ var llvmLang = &Language{
 }
 
 var pascalLang = &Language{
-	name:     "pascal",
-	extFiles: ".pas .pp .dpr .lpr",
+	name:   "pascal",
+	extIdx: 133,
 	words: "abstract and array as asm begin case class const constructor destructor " +
 		"dispinterface div do downto else end except exports file finalization finally for " +
 		"function goto if implementation in inherited initialization inline interface is " +

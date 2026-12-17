@@ -1,7 +1,5 @@
 package crayon
 
-import "strings"
-
 // lineMarkup scans a line of a markup language: HTML, XML, a Vue, Svelte, or
 // Astro component, or a template page. It is kept out of lineJS so non-markup
 // languages pay nothing for tags, CDATA, mustaches, or template expressions.
@@ -59,7 +57,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		}
 		if hasBlock && c == blockOpen[0] &&
 			(len(blockOpen) == 1 || (i+1 < n && src[i+1] == blockOpen[1])) &&
-			strings.HasPrefix(src[i:], blockOpen) {
+			strHasPrefix(src[i:], blockOpen) {
 			var closed bool
 			dst, i, closed = scanBlockComment(dst, src, i, i+len(blockOpen), blockClose, Comment, maxEmit)
 			if !closed {
@@ -229,7 +227,7 @@ func isTagClose2(src string, i int) bool {
 //
 //go:noinline
 func scanBlockComment(dst []Span, src string, start, searchFrom int, closeTok string, class Class, maxEmit int) ([]Span, int, bool) {
-	if k := strings.Index(src[searchFrom:], closeTok); k >= 0 {
+	if k := strIndex(src[searchFrom:], closeTok); k >= 0 {
 		end := searchFrom + k + len(closeTok)
 		return emitCold(dst, start, end, class, maxEmit), end, true
 	}
@@ -240,7 +238,7 @@ func scanBlockComment(dst []Span, src string, start, searchFrom int, closeTok st
 //
 //go:noinline
 func scanCDATA(dst []Span, src string, from, maxEmit int) ([]Span, int, bool) {
-	if k := strings.Index(src[from:], "]]>"); k >= 0 {
+	if k := strIndex(src[from:], "]]>"); k >= 0 {
 		end := from + k
 		dst = emitCold(dst, from, end, String, maxEmit)
 		dst = emitCold(dst, end, end+3, Punct, maxEmit)
@@ -306,7 +304,7 @@ func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []
 	n := len(src)
 	// CDATA block: <![CDATA[ ... ]]>; DOCTYPE/PI start with <!/<? too.
 	if i+1 < n && src[i+1] == '!' {
-		if strings.HasPrefix(src[i:], "<![CDATA[") {
+		if strHasPrefix(src[i:], "<![CDATA[") {
 			openEnd := i + len("<![CDATA[")
 			dst = emitCold(dst, i, openEnd, Keyword, maxEmit)
 			var closed bool
@@ -403,7 +401,7 @@ func (l *Language) scanMarkupAttrString(dst []Span, src string, i int, rule *str
 		dst = emitDelimChild(dst, javascriptLang, src, i, end-1, 1, Punct, maxEmit)
 		return dst, end, true, false
 	}
-	if mustache && closedHere && strings.Contains(src[i+1:end-1], "{{") {
+	if mustache && closedHere && strContains(src[i+1:end-1], "{{") {
 		// A mustache inside an attribute value: <a title="{{ msg }}">.
 		if i <= maxEmit {
 			dst = pushSpan(dst, i, i+1, String)
@@ -463,7 +461,7 @@ func skipJSComment(src string, j, limit int) (int, bool) {
 			return 0, true
 		}
 		if src[j+1] == '*' {
-			if end := strings.Index(src[j+2:limit], "*/"); end >= 0 {
+			if end := strIndex(src[j+2:limit], "*/"); end >= 0 {
 				return j + 2 + end + 1, false
 			}
 			return 0, true

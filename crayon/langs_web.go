@@ -17,8 +17,8 @@ var jsContextual = []ctxRule{
 }
 
 var javascriptLang = &Language{
-	name:     "javascript",
-	extFiles: ".js .jsx .mjs .cjs",
+	name:   "javascript",
+	extIdx: 134,
 	words: "await break case catch class const continue debugger default delete do else export " +
 		"extends finally for from function if import in instanceof let new return " +
 		"switch throw try typeof var void while with yield||null undefined NaN Infinity|" +
@@ -34,8 +34,8 @@ var javascriptLang = &Language{
 }
 
 var typescriptLang = &Language{
-	name:     "typescript",
-	extFiles: ".ts .mts .cts",
+	name:   "typescript",
+	extIdx: 135,
 	words: "await break case catch class const continue debugger default delete do else export " +
 		"extends finally for from function if import in instanceof let new return " +
 		"switch throw try typeof var while with yield abstract assert declare enum " +
@@ -57,7 +57,7 @@ var typescriptLang = &Language{
 // changes what "<" means, and in plain TypeScript "<Foo>x" is a type assertion.
 var typescriptJSX = &Language{
 	name:     "tsx",
-	extFiles: ".tsx",
+	extIdx:   136,
 	base:     typescriptLang,
 	lineCmt:  cmtSlash,
 	block:    blkC,
@@ -96,74 +96,59 @@ var phpLang = &Language{
 // phpPageLang is a .php page: HTML that scaffolds PHP islands inside
 // <?php ... ?> and short echo <?= ... ?> tags, plus <script>/<style> embeds.
 var phpPageLang = &Language{
-	name:     "php",
-	extFiles: ".php .phtml",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embPHP,
-	flags:    lfMarkup | lfHyphen,
+	name:    "php",
+	extIdx:  137,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embPHP,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // htmlEmbeds lists the <script> and <style> regions shared by HTML, Vue, and Svelte.
 var htmlEmbeds = []embedRule{
-	{
-		Open: "<script", Close: "</script", Lang: javascriptLang, Attr: "lang",
-		ByAttr: []attrLang{
-			{"ts", typescriptLang},
-			{"tsx", typescriptJSX},
-			{"mts", typescriptLang},
-			{"cts", typescriptLang},
-			{"jsx", javascriptLang},
-			{"js", javascriptLang},
-		},
-	},
-	{
-		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
-		ByAttr: []attrLang{
-			{"scss", scssLang}, {"sass", cssLang}, {"less", lessLang}, {"styl", cssLang},
-		},
-	},
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 // htmlLang is HTML. A name after "<" is a tag and a name inside a tag is an
 // attribute, both straight from position, so the table carries no element or
 // attribute word list: one would only leak into the prose between tags.
 var htmlLang = &Language{
-	name:     "html",
-	extFiles: ".html .htm .xhtml",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embHtml,
-	flags:    lfMarkup | lfHyphen | lfMustache,
+	name:    "html",
+	extIdx:  138,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embHtml,
+	flags:   lfMarkup | lfHyphen | lfMustache,
 }
 
 // vueLang is a Vue component: HTML whose template carries JavaScript
 // expressions in mustaches and in the values of :attr, @attr, #attr and v-
 // directives.
 var vueLang = &Language{
-	name:     "vue",
-	extFiles: ".vue",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embHtml,
-	flags:    lfMarkup | lfHyphen | lfMustache | lfVue,
+	name:    "vue",
+	extIdx:  139,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embHtml,
+	flags:   lfMarkup | lfHyphen | lfMustache | lfVue,
 }
 
 // svelteLang is a Svelte component: HTML whose template carries single-brace
 // {expr} interpolations, attribute expressions (disabled={loading}), and
 // {#if}/{:else}/{/if}/{@html} control blocks.
 var svelteLang = &Language{
-	name:     "svelte",
-	extFiles: ".svelte",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embHtml,
-	flags:    lfMarkup | lfHyphen | lfSvelte,
+	name:    "svelte",
+	extIdx:  140,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embHtml,
+	flags:   lfMarkup | lfHyphen | lfSvelte,
 }
 
 var cssLang = &Language{
-	name:     "css",
-	extFiles: ".css .sass",
+	name:   "css",
+	extIdx: 141,
 	words: "charset font-face keyframes mixin namespace supports media import page container " +
 		"counter-style property layer scope starting-style view-transition position-try",
 	lineCmt:  cmtSlash,
@@ -176,44 +161,29 @@ var cssLang = &Language{
 }
 
 var xmlLang = &Language{
-	name:     "xml",
-	extFiles: ".xml .plist .svg .xsd .xsl .rss .csproj .xaml",
-	block:    blkHTML,
-	strRule:  strSet17,
-	flags:    lfMarkup | lfHyphen,
+	name:    "xml",
+	extIdx:  142,
+	block:   blkHTML,
+	strRule: strSet17,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // astroEmbeds lists Astro's frontmatter (--- ... --- TypeScript) and script/style regions.
 var astroEmbeds = []embedRule{
 	{Open: "---", Close: "---", Lang: typescriptLang, LineFence: true},
-	{
-		Open: "<script", Close: "</script", Lang: typescriptLang, Attr: "lang",
-		ByAttr: []attrLang{
-			{"ts", typescriptLang},
-			{"tsx", typescriptJSX},
-			{"mts", typescriptLang},
-			{"cts", typescriptLang},
-			{"jsx", javascriptLang},
-			{"js", javascriptLang},
-		},
-	},
-	{
-		Open: "<style", Close: "</style", Lang: cssLang, Attr: "lang",
-		ByAttr: []attrLang{
-			{"scss", scssLang}, {"sass", cssLang}, {"less", lessLang}, {"styl", cssLang},
-		},
-	},
+	{Open: "<script", Close: "</script", Lang: typescriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 // astroLang is an Astro component: TypeScript frontmatter fenced by --- lines,
 // HTML markup with single-brace {expr} TypeScript expressions, and <script>/<style> blocks.
 var astroLang = &Language{
-	name:     "astro",
-	extFiles: ".astro",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embAstro,
-	flags:    lfMarkup | lfHyphen,
+	name:    "astro",
+	extIdx:  143,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embAstro,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // jinjaExprLang scans expressions and control tags inside Jinja2/Nunjucks/Twig templates.
@@ -235,18 +205,18 @@ var jinjaEmbeds = []embedRule{
 	{Open: "{%", Close: "%}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "{{-", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "{{", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
-	htmlEmbeds[0],
-	htmlEmbeds[1],
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 // jinjaLang is Jinja2, Django, Ansible, Nunjucks, and PHP Twig HTML templates.
 var jinjaLang = &Language{
-	name:     "jinja",
-	extFiles: ".jinja .jinja2 .j2 .njk .twig",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embJinja,
-	flags:    lfMarkup | lfHyphen,
+	name:    "jinja",
+	extIdx:  144,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embJinja,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // handlebarsExprLang scans expressions and block helpers inside Handlebars/Mustache tags.
@@ -265,18 +235,18 @@ var handlebarsEmbeds = []embedRule{
 	{Open: "{{{", Close: "}}}", Lang: handlebarsExprLang},
 	{Open: "{{~", Close: "}}", Lang: handlebarsExprLang},
 	{Open: "{{", Close: "}}", Lang: handlebarsExprLang},
-	htmlEmbeds[0],
-	htmlEmbeds[1],
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 // handlebarsLang is Handlebars and Mustache HTML templates.
 var handlebarsLang = &Language{
-	name:     "handlebars",
-	extFiles: ".hbs .handlebars .mustache",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embHandlebars,
-	flags:    lfMarkup | lfHyphen,
+	name:    "handlebars",
+	extIdx:  145,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embHandlebars,
+	flags:   lfMarkup | lfHyphen,
 }
 
 var erbEmbeds = []embedRule{
@@ -285,17 +255,17 @@ var erbEmbeds = []embedRule{
 	{Open: "<%=", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "<%-", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "<%", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
-	htmlEmbeds[0],
-	htmlEmbeds[1],
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 var erbLang = &Language{
-	name:     "erb",
-	extFiles: ".erb",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embErb,
-	flags:    lfMarkup | lfHyphen,
+	name:    "erb",
+	extIdx:  146,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embErb,
+	flags:   lfMarkup | lfHyphen,
 }
 
 var ejsEmbeds = []embedRule{
@@ -304,17 +274,17 @@ var ejsEmbeds = []embedRule{
 	{Open: "<%-", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "<%_", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
 	{Open: "<%", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
-	htmlEmbeds[0],
-	htmlEmbeds[1],
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 var ejsLang = &Language{
-	name:     "ejs",
-	extFiles: ".ejs",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embEjs,
-	flags:    lfMarkup | lfHyphen,
+	name:    "ejs",
+	extIdx:  147,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embEjs,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // liquidExprLang scans tags and filters inside Shopify/Jekyll/Eleventy Liquid templates.
@@ -334,16 +304,16 @@ var liquidEmbeds = []embedRule{
 	{Open: "{%", Close: "%}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
 	{Open: "{{-", Close: "}}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
 	{Open: "{{", Close: "}}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
-	htmlEmbeds[0],
-	htmlEmbeds[1],
+	{Open: "<script", Close: "</script", Lang: javascriptLang},
+	{Open: "<style", Close: "</style", Lang: cssLang},
 }
 
 // liquidLang is Shopify, Jekyll, and Eleventy Liquid HTML templates.
 var liquidLang = &Language{
-	name:     "liquid",
-	extFiles: ".liquid",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embLiquid,
-	flags:    lfMarkup | lfHyphen,
+	name:    "liquid",
+	extIdx:  148,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embLiquid,
+	flags:   lfMarkup | lfHyphen,
 }

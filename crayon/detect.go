@@ -108,7 +108,7 @@ func Detect(path, firstLine string) *Language {
 		}
 		if dot >= baseStart {
 			ext := path[dot:end]
-			if l := lookupSortedDetect(detectExtBlob, detectExtTab[:], ext); l != nil {
+			if l := lookupSortedDetect(detectExtBlob, detectExtTab[:], ext[1:]); l != nil {
 				if firstLine == "" {
 					return l
 				}
@@ -148,7 +148,7 @@ func Detect(path, firstLine string) *Language {
 func DetectContent(path, head string) *Language {
 	firstLine := head
 	hasMore := false
-	if nl := strings.IndexByte(head, '\n'); nl >= 0 {
+	if nl := strIndexByte(head, '\n'); nl >= 0 {
 		firstLine = head[:nl]
 		hasMore = nl+1 < len(head)
 	}
@@ -168,7 +168,7 @@ func DetectContent(path, head string) *Language {
 		sawCPP := false
 		off := 0
 		for lines := 0; lines < 40 && off < len(scan); lines++ {
-			nl := strings.IndexByte(scan[off:], '\n')
+			nl := strIndexByte(scan[off:], '\n')
 			var line string
 			if nl < 0 {
 				line = scan[off:]
@@ -208,10 +208,10 @@ func DetectContent(path, head string) *Language {
 	}
 	if lang == nil && hasMore {
 		// Check lines 2..5 (line 1 was already inspected by Detect).
-		off := strings.IndexByte(head, '\n') + 1
+		off := strIndexByte(head, '\n') + 1
 		lastCheckedEnd := off
 		for lines := 1; lines < 5 && off < len(head); lines++ {
-			nl := strings.IndexByte(head[off:], '\n')
+			nl := strIndexByte(head[off:], '\n')
 			var line string
 			if nl < 0 {
 				line = head[off:]
@@ -305,16 +305,16 @@ func classifyDotMLine(line string) *Language {
 	if t == "" || t[0] == '\r' {
 		return nil
 	}
-	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || strings.HasPrefix(t, "*") {
+	if strHasPrefix(t, "//") || strHasPrefix(t, "/*") || strHasPrefix(t, "*") {
 		return nil
 	}
 	if t[0] == '%' {
 		return matlabLang
 	}
-	if strings.HasPrefix(t, "#import") || hasMarker(t, "@interface", true, false) ||
+	if strHasPrefix(t, "#import") || hasMarker(t, "@interface", true, false) ||
 		hasMarker(t, "@implementation", true, false) || hasMarker(t, "@property", true, false) ||
 		hasMarker(t, "@end", true, false) || hasMarker(t, "@protocol", true, false) ||
-		hasMarker(t, "NSLog", false, false) || strings.Contains(t, "[[") {
+		hasMarker(t, "NSLog", false, false) || strContains(t, "[[") {
 		return objcLang
 	}
 	if hasPrefixWordFold(t, "function") || hasPrefixWordFold(t, "classdef") ||
@@ -336,10 +336,10 @@ func classifyDotPPLine(line string) *Language {
 	if t[0] == '#' {
 		return nil
 	}
-	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || t[0] == '*' {
+	if strHasPrefix(t, "//") || strHasPrefix(t, "/*") || t[0] == '*' {
 		return nil
 	}
-	if strings.HasPrefix(t, "{$") || strings.HasPrefix(t, "(*") {
+	if strHasPrefix(t, "{$") || strHasPrefix(t, "(*") {
 		return pascalLang
 	}
 	for _, w := range [...]string{"program", "unit", "uses", "interface", "implementation", "begin"} {
@@ -347,10 +347,10 @@ func classifyDotPPLine(line string) *Language {
 			return pascalLang
 		}
 	}
-	if strings.Contains(t, "=>") {
+	if strContains(t, "=>") {
 		return puppetLang
 	}
-	if p := strings.IndexByte(t, '$'); p >= 0 && p+1 < len(t) {
+	if p := strIndexByte(t, '$'); p >= 0 && p+1 < len(t) {
 		j := p + 1
 		for j < len(t) && (isIdentCont(t[j]) || t[j] == ':') {
 			j++
@@ -367,7 +367,7 @@ func classifyDotPPLine(line string) *Language {
 			return puppetLang
 		}
 	}
-	if hasPrefixWordFold(t, "class") && strings.Contains(t, "{") {
+	if hasPrefixWordFold(t, "class") && strContains(t, "{") {
 		return puppetLang
 	}
 	// Puppet resource declaration: a lowercase resource type followed by '{'.
@@ -400,7 +400,7 @@ func disambiguateDotMContent(head string) *Language {
 	found := (*Language)(nil)
 	for lines := 0; lines < 40 && off < len(scan); lines++ {
 		var line string
-		if nl := strings.IndexByte(scan[off:], '\n'); nl >= 0 {
+		if nl := strIndexByte(scan[off:], '\n'); nl >= 0 {
 			line = scan[off : off+nl]
 			off += nl + 1
 		} else {
@@ -409,15 +409,15 @@ func disambiguateDotMContent(head string) *Language {
 		}
 		line = strings.TrimSuffix(line, "\r")
 		if inBlock {
-			if k := strings.Index(line, "*/"); k >= 0 {
+			if k := strIndex(line, "*/"); k >= 0 {
 				inBlock = false
 				line = line[k+2:]
 			} else {
 				continue
 			}
 		}
-		if k := strings.Index(line, "/*"); k >= 0 {
-			if closeRel := strings.Index(line[k+2:], "*/"); closeRel >= 0 {
+		if k := strIndex(line, "/*"); k >= 0 {
+			if closeRel := strIndex(line[k+2:], "*/"); closeRel >= 0 {
 				line = line[:k] + line[k+2+closeRel+2:]
 			} else {
 				line = line[:k]
@@ -447,7 +447,7 @@ func disambiguateDotPPContent(head string) *Language {
 	found := (*Language)(nil)
 	for lines := 0; lines < 40 && off < len(scan); lines++ {
 		var line string
-		if nl := strings.IndexByte(scan[off:], '\n'); nl >= 0 {
+		if nl := strIndexByte(scan[off:], '\n'); nl >= 0 {
 			line = scan[off : off+nl]
 			off += nl + 1
 		} else {
@@ -456,22 +456,22 @@ func disambiguateDotPPContent(head string) *Language {
 		}
 		line = strings.TrimSuffix(line, "\r")
 		if inBlock {
-			if k := strings.Index(line, "*)"); k >= 0 {
+			if k := strIndex(line, "*)"); k >= 0 {
 				inBlock = false
 				line = line[k+2:]
-			} else if k := strings.Index(line, "}"); k >= 0 {
+			} else if k := strIndex(line, "}"); k >= 0 {
 				inBlock = false
 				line = line[k+1:]
 			} else {
 				continue
 			}
 		}
-		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "(*") {
+		if strHasPrefix(strings.TrimLeft(line, " \t"), "(*") {
 			return pascalLang
 		}
-		if k := strings.Index(line, "(*"); k >= 0 {
+		if k := strIndex(line, "(*"); k >= 0 {
 			line = line[:k]
-			if !strings.Contains(line, "*)") {
+			if !strContains(line, "*)") {
 				inBlock = true
 			}
 		}
@@ -548,7 +548,7 @@ func containsFold(s, sub string) bool {
 func hasMarker(s, marker string, rightBoundary, rejectAtDot bool) bool {
 	off := 0
 	for off+len(marker) <= len(s) {
-		rel := strings.Index(s[off:], marker)
+		rel := strIndex(s[off:], marker)
 		if rel < 0 {
 			return false
 		}
@@ -594,10 +594,10 @@ func checkHeaderSegment(seg string, multi bool) *Language {
 		hasMarker(seg, "public:", false, true) ||
 		hasMarker(seg, "private:", false, true) ||
 		hasMarker(seg, "protected:", false, true) ||
-		strings.Contains(seg, "#include <vector>") ||
-		strings.Contains(seg, "#include <string>") ||
-		strings.Contains(seg, "#include <memory>") ||
-		strings.Contains(seg, "#include <iostream>")) {
+		strContains(seg, "#include <vector>") ||
+		strContains(seg, "#include <string>") ||
+		strContains(seg, "#include <memory>") ||
+		strContains(seg, "#include <iostream>")) {
 		return cppLang
 	}
 	return nil
@@ -618,7 +618,7 @@ func scanHeaderLine(line string, inBlock, multi bool) (*Language, bool) {
 	segStart := 0
 	for i := 0; i < n; {
 		if inBlock {
-			end := strings.Index(line[i:], "*/")
+			end := strIndex(line[i:], "*/")
 			if end < 0 {
 				return found, true
 			}
@@ -717,7 +717,7 @@ func detectContentLine(line string) *Language {
 				}
 			}
 		case 'd':
-			if strings.HasPrefix(t, "diff --git ") {
+			if strHasPrefix(t, "diff --git ") {
 				return diffLang
 			}
 		}
@@ -741,9 +741,9 @@ func modelineLang(line string) *Language {
 		return nil
 	}
 	// Emacs modeline: -*- ... -*-
-	if start := strings.Index(line, "-*-"); start >= 0 {
+	if start := strIndex(line, "-*-"); start >= 0 {
 		rest := line[start+3:]
-		if end := strings.Index(rest, "-*-"); end >= 0 {
+		if end := strIndex(rest, "-*-"); end >= 0 {
 			if l := emacsModelineLang(rest[:end]); l != nil {
 				return l
 			}
@@ -821,7 +821,7 @@ func emacsModelineLang(inner string) *Language {
 		}
 	}
 	seg := inner
-	if semi := strings.IndexByte(seg, ';'); semi >= 0 {
+	if semi := strIndexByte(seg, ';'); semi >= 0 {
 		seg = seg[:semi]
 	}
 	start := 0
@@ -836,7 +836,7 @@ func emacsModelineLang(inner string) *Language {
 		return nil
 	}
 	tok := seg[start:end]
-	if strings.IndexByte(tok, ':') >= 0 || strings.IndexByte(tok, ' ') >= 0 || strings.IndexByte(tok, '\t') >= 0 {
+	if strIndexByte(tok, ':') >= 0 || strIndexByte(tok, ' ') >= 0 || strIndexByte(tok, '\t') >= 0 {
 		return nil
 	}
 	return lookupEmacsMode(tok)
@@ -855,7 +855,7 @@ func lookupEmacsMode(mode string) *Language {
 // hasVersionedPrefix reports whether field equals prefix or starts with prefix
 // followed by a version digit or dot (e.g. "ruby3.2", "lua5.4", "node20").
 func hasVersionedPrefix(field, prefix string) bool {
-	if !strings.HasPrefix(field, prefix) {
+	if !strHasPrefix(field, prefix) {
 		return false
 	}
 	if len(field) == len(prefix) {
@@ -871,7 +871,7 @@ func hasVersionedPrefix(field, prefix string) bool {
 // stops at the first real interpreter executable so flags on unrelated binaries
 // cannot false-match.
 func shebang(line string) *Language {
-	if !strings.HasPrefix(line, "#!") {
+	if !strHasPrefix(line, "#!") {
 		return nil
 	}
 	n := len(line)
@@ -900,7 +900,7 @@ func shebang(line string) *Language {
 				skipNext = true
 				continue
 			}
-			if tok[0] == '-' || strings.IndexByte(tok, '=') >= 0 {
+			if tok[0] == '-' || strIndexByte(tok, '=') >= 0 {
 				continue
 			}
 		}
@@ -994,7 +994,7 @@ var shebangRules = [...]shebangRule{
 }
 
 func lookupShebang(field string) *Language {
-	if strings.HasPrefix(field, "luajit") {
+	if strHasPrefix(field, "luajit") {
 		return luaLang
 	}
 	for i := range shebangRules {

@@ -1,8 +1,6 @@
 package crayon
 
 import (
-	"strings"
-
 	"samouly.fun/twig/crayon/internal/slab"
 )
 
@@ -276,17 +274,17 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 	origSt := st
 	if st != 0 {
 		if st.inBlock() && p.has(pfHasCBlock) {
-			if p.has(pfNest) && strings.Contains(src, "/*") {
+			if p.has(pfNest) && strContains(src, "/*") {
 				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 			}
 			cls := Comment
 			if st.doc() {
-				if p.docTag != Plain && strings.IndexByte(src, '@') >= 0 {
+				if p.docTag != Plain && strIndexByte(src, '@') >= 0 {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 				cls = Doc
 			}
-			if k := strings.Index(src, "*/"); k >= 0 {
+			if k := strIndex(src, "*/"); k >= 0 {
 				if p.has(pfNest) && st.cDepth() > 1 {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
@@ -303,8 +301,8 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			rules := l.stringRules()
 			if idx := st.rule() - 1; idx >= 0 && idx < len(rules) {
 				rule := &rules[idx]
-				if st.triple() && rule.Quote == '"' && strings.IndexByte(src, '\\') < 0 && (p.lits&litPrintf == 0 || strings.IndexByte(src, '%') < 0) {
-					if k := strings.Index(src, `"""`); k >= 0 {
+				if st.triple() && rule.Quote == '"' && strIndexByte(src, '\\') < 0 && (p.lits&litPrintf == 0 || strIndexByte(src, '%') < 0) {
+					if k := strIndex(src, `"""`); k >= 0 {
 						dst = pushSpan(dst, 0, k+3, String)
 						i = k + 3
 						st = 0
@@ -315,7 +313,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						return dst, st
 					}
 				} else if !st.triple() && rule.Escape == 0 && rule.Interp == interpNone && rule.Quote == '`' {
-					if k := strings.IndexByte(src, '`'); k >= 0 {
+					if k := strIndexByte(src, '`'); k >= 0 {
 						dst = pushSpan(dst, 0, k+1, String)
 						i = k + 1
 						st = 0
@@ -490,7 +488,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						for uint(j) < uint(n) && isSpaceByte(src[j]) {
 							j++
 						}
-						if uint(j) < uint(n) && strings.IndexByte(src[:i], '{') >= 0 {
+						if uint(j) < uint(n) && strIndexByte(src[:i], '{') >= 0 {
 							switch src[j] {
 							case ';', '[', '=', ':', ',', '{':
 								if cFieldDeclName(src, i, end) {
@@ -637,10 +635,10 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				if !p.has(pfHasCBlock) {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
-				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Contains(src[i+2:], "/*")) {
+				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strContains(src[i+2:], "/*")) {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
-				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
+				if k := strIndex(src[i+2:], "*/"); k >= 0 {
 					maybeTypeDecl = false
 					end = i + 2 + k + 2
 					cls = Comment
@@ -673,8 +671,8 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		case dispQuote:
 			maybeTypeDecl = false
 			if i >= 0 && i <= n-3 && src[i+1] == '"' && src[i+2] == '"' {
-				if p.has(pfRawPython) && strings.IndexByte(src[i+3:], '\\') < 0 && (lits&litPrintf == 0 || strings.IndexByte(src[i+3:], '%') < 0) {
-					if k := strings.Index(src[i+3:], `"""`); k >= 0 {
+				if p.has(pfRawPython) && strIndexByte(src[i+3:], '\\') < 0 && (lits&litPrintf == 0 || strIndexByte(src[i+3:], '%') < 0) {
+					if k := strIndex(src[i+3:], `"""`); k >= 0 {
 						end = i + 3 + k + 3
 						cls = String
 						goto emit
@@ -716,10 +714,10 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		default:
 			maybeTypeDecl = false
 			if p.has(pfHasBlock | pfHasBlockAlt | pfLuaBlock) {
-				if op := p.blockOpen; op != "" && c == op[0] && strings.HasPrefix(src[i:], op) {
+				if op := p.blockOpen; op != "" && c == op[0] && strHasPrefix(src[i:], op) {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
-				if op := p.blockAltOpen; op != "" && c == op[0] && strings.HasPrefix(src[i:], op) {
+				if op := p.blockAltOpen; op != "" && c == op[0] && strHasPrefix(src[i:], op) {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
 			}
@@ -749,7 +747,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			if c == '`' && p.quoteTick != 0 {
 				rule := &l.stringRules()[p.quoteTick-1]
 				if rule.Escape == 0 && rule.MultiLine && !rule.Repeat && rule.Interp == interpNone {
-					if k := strings.IndexByte(src[i+1:], '`'); k >= 0 {
+					if k := strIndexByte(src[i+1:], '`'); k >= 0 {
 						end = i + k + 2
 						cls = String
 						goto emit
@@ -833,12 +831,12 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 		if st.inBlock() && st&stateJSXMask == 0 {
 			cls := Comment
 			if st.doc() {
-				if p.docTag != Plain && strings.IndexByte(src, '@') >= 0 {
+				if p.docTag != Plain && strIndexByte(src, '@') >= 0 {
 					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
 				cls = Doc
 			}
-			if k := strings.Index(src, "*/"); k >= 0 {
+			if k := strIndex(src, "*/"); k >= 0 {
 				dst = pushSpan(dst, 0, k+2, cls)
 				i = k + 2
 				st &^= stateOpenMask
@@ -849,16 +847,16 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				return dst, st
 			}
 		} else if st.inString() && st.rule() == int(p.quoteTick) && !st.inInterp() && st&stateJSXMask == 0 {
-			if k := strings.IndexByte(src, '`'); k >= 0 {
+			if k := strIndexByte(src, '`'); k >= 0 {
 				body := src[:k]
-				if strings.IndexByte(body, '\\') < 0 && !strings.Contains(body, "${") {
+				if strIndexByte(body, '\\') < 0 && !strContains(body, "${") {
 					dst = pushSpan(dst, 0, k+1, String)
 					i = k + 1
 					st = 0
 				} else {
 					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
-			} else if strings.IndexByte(src, '\\') < 0 && !strings.Contains(src, "${") {
+			} else if strIndexByte(src, '\\') < 0 && !strContains(src, "${") {
 				if n > 0 {
 					dst = pushSpan(dst, 0, n, String)
 				}
@@ -1031,7 +1029,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 								for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
 									k++
 								}
-								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && (!isIdentStart(src[k]) || !strings.Contains(src[k:], "=>"))) {
+								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && (!isIdentStart(src[k]) || !strContains(src[k:], "=>"))) {
 									if i == first && i > 0 && (end+2 >= n || (src[end+2] != '=' && src[end+2] != '>')) {
 										cls = Property
 										goto emit
@@ -1241,7 +1239,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 					if isDocBlock(src[i:], "/*", "*/") {
 						return l.lineJSPrepared(p, base, src, 0, st, dels, nil, 0, slab.TokenMax)
 					}
-					if k := strings.Index(src[i+2:], "*/"); k >= 0 {
+					if k := strIndex(src[i+2:], "*/"); k >= 0 {
 						end = i + 2 + k + 2
 						cls = Comment
 						goto emit
@@ -1479,7 +1477,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				return appendSpanGrow(out, i, n, Comment), 0
 			}
 			if i >= 0 && i <= n-2 && src[i+1] == '*' {
-				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
+				if k := strIndex(src[i+2:], "*/"); k >= 0 {
 					end = i + 2 + k + 2
 					cls = Comment
 					break

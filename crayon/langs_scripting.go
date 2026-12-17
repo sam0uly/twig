@@ -1,8 +1,8 @@
 package crayon
 
 var pythonLang = &Language{
-	name:     "python",
-	extFiles: ".py .pyi .pyw|SConstruct SConscript",
+	name:   "python",
+	extIdx: 76,
 	words: "and as assert async await break class continue def del elif else except finally for " +
 		"from global if import in is lambda nonlocal not or pass raise return try while with " +
 		"yield match case|int float complex str bytes bool list dict set tuple frozenset " +
@@ -25,8 +25,8 @@ var javaContextual = []ctxRule{
 }
 
 var javaLang = &Language{
-	name:     "java",
-	extFiles: ".java",
+	name:   "java",
+	extIdx: 77,
 	words: "abstract assert break case catch class const continue default do else enum extends " +
 		"final finally for goto if implements import instanceof interface native new package " +
 		"private protected public return static strictfp switch synchronized " +
@@ -48,8 +48,8 @@ var javaLang = &Language{
 }
 
 var csharpLang = &Language{
-	name:     "csharp",
-	extFiles: ".cs .csx",
+	name:   "csharp",
+	extIdx: 78,
 	words: "abstract add and as ascending async await base break by case catch checked class " +
 		"const continue default delegate descending do else enum equals event explicit " +
 		"extern file finally fixed for foreach from get global goto group if implicit in " +
@@ -70,8 +70,8 @@ var csharpLang = &Language{
 }
 
 var rubyLang = &Language{
-	name:     "ruby",
-	extFiles: ".rb .rake .gemspec|Gemfile Rakefile Vagrantfile Podfile Fastfile Brewfile",
+	name:   "ruby",
+	extIdx: 79,
 	words: "alias and begin break case class def defined do else elsif end ensure for if in " +
 		"module next not or redo rescue retry return then undef unless until when " +
 		"while yield include extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false|" +
@@ -84,8 +84,8 @@ var rubyLang = &Language{
 }
 
 var shellLang = &Language{
-	name:     "shell",
-	extFiles: ".sh .bash .zsh .ksh|.env .env.example .env.local .envrc .bashrc .bash_profile .zshrc .zprofile .profile",
+	name:   "shell",
+	extIdx: 80,
 	words: "if then else elif fi for while until do done case esac in function select local " +
 		"readonly declare coproc typeset alias time return break continue exit|||true false|" +
 		"echo printf read readarray mapfile cd pwd pushd popd dirs let eval trap source set " +
@@ -100,8 +100,8 @@ var shellLang = &Language{
 }
 
 var luaLang = &Language{
-	name:     "lua",
-	extFiles: ".lua",
+	name:   "lua",
+	extIdx: 81,
 	words: "and break do else elseif end for function goto if in local not or repeat return " +
 		"then until while||nil|true false",
 	lineCmt: cmtDash,
@@ -112,8 +112,8 @@ var luaLang = &Language{
 }
 
 var kotlinLang = &Language{
-	name:     "kotlin",
-	extFiles: ".kt .kts",
+	name:   "kotlin",
+	extIdx: 82,
 	words: "as break by catch class companion const constructor continue crossinline data " +
 		"delegate do dynamic else enum expect external field file finally for fun get if " +
 		"import in infix init inline inner interface internal is lateinit noinline object " +
@@ -131,8 +131,8 @@ var kotlinLang = &Language{
 }
 
 var swiftLang = &Language{
-	name:     "swift",
-	extFiles: ".swift",
+	name:   "swift",
+	extIdx: 83,
 	words: "associatedtype borrowing class consuming deinit defer do else enum extension " +
 		"fileprivate for func get guard if import in init inout internal is let mutating " +
 		"nonmutating open operator private protocol public repeat required rethrows return " +
@@ -152,8 +152,8 @@ var swiftLang = &Language{
 }
 
 var scalaLang = &Language{
-	name:     "scala",
-	extFiles: ".scala .sc",
+	name:   "scala",
+	extIdx: 84,
 	words: "abstract case catch class def derives do else end enum erased export extends " +
 		"extension final finally for forSome given if implicit import infix inline lazy " +
 		"match new object opaque open override package private protected return sealed super " +
@@ -169,8 +169,8 @@ var scalaLang = &Language{
 }
 
 var dartLang = &Language{
-	name:     "dart",
-	extFiles: ".dart",
+	name:   "dart",
+	extIdx: 85,
 	words: "abstract as assert async await break case catch class const continue covariant " +
 		"default deferred do dynamic else enum export extends extension external factory " +
 		"final finally for get hide if implements import in interface is late library mixin " +
@@ -187,8 +187,8 @@ var dartLang = &Language{
 }
 
 var elixirLang = &Language{
-	name:     "elixir",
-	extFiles: ".ex .exs",
+	name:   "elixir",
+	extIdx: 86,
 	words: "after alias and case catch cond def defguard defimpl defmacro defmodule defp " +
 		"defprotocol defstruct do else end fn for if import in not or quote raise receive " +
 		"require rescue reraise super throw try unless unquote use when with|Atom BitString " +
@@ -205,20 +205,20 @@ var elixirLang = &Language{
 // expressions inside <%= ... %>, <% ... %>, and <%# ... %> comment tags, plus
 // <script>/<style> embeds.
 var eexLang = &Language{
-	name:     "heex",
-	extFiles: ".eex .heex .leex",
-	block:    blkHTML,
-	strRule:  strSet17,
-	embed:    embEEx,
-	flags:    lfMarkup | lfHyphen,
+	name:    "heex",
+	extIdx:  87,
+	block:   blkHTML,
+	strRule: strSet17,
+	embed:   embEEx,
+	flags:   lfMarkup | lfHyphen,
 }
 
 // erlangLang is Erlang. A leading colon is the remote-call separator in
 // `lists:reverse`, not an atom marker, so the table does not read `:name` as a
 // literal the way ruby and elixir do.
 var erlangLang = &Language{
-	name:     "erlang",
-	extFiles: ".erl .hrl",
+	name:   "erlang",
+	extIdx: 88,
 	words: "after begin case catch cond end fun if let of query receive try when and andalso " +
 		"band bnot bor bsl bsr bxor div not or orelse rem xor||nil|true false",
 	lineCmt:  cmtPercent,
@@ -228,8 +228,8 @@ var erlangLang = &Language{
 }
 
 var haskellLang = &Language{
-	name:     "haskell",
-	extFiles: ".hs .lhs",
+	name:   "haskell",
+	extIdx: 89,
 	words: "as case class data default deriving do else family forall foreign hiding if import " +
 		"in infix infixl infixr instance let mdo module newtype qualified then type where|" +
 		"Bool Char Double Either Float IO Int Integer List Maybe Ordering String Word|" +
@@ -244,8 +244,8 @@ var haskellLang = &Language{
 
 // elmLang is Elm. Its comments nest like Haskell's.
 var elmLang = &Language{
-	name:     "elm",
-	extFiles: ".elm",
+	name:   "elm",
+	extIdx: 90,
 	words: "alias as case else exposing if import in infix infixl infixr let module of port " +
 		"then type where|Array Bool Char Cmd Dict Float Int List Maybe Never Program Result " +
 		"Set String Sub Task|Nothing|True False",
@@ -258,8 +258,8 @@ var elmLang = &Language{
 }
 
 var ocamlLang = &Language{
-	name:     "ocaml",
-	extFiles: ".ml .mli",
+	name:   "ocaml",
+	extIdx: 91,
 	words: "and as assert begin class constraint do done downto else end exception external for " +
 		"fun function functor if in include inherit initializer lazy let match method module " +
 		"mutable new nonrec object of open private rec sig struct then to try type val " +
@@ -271,8 +271,8 @@ var ocamlLang = &Language{
 }
 
 var clojureLang = &Language{
-	name:     "clojure",
-	extFiles: ".clj .cljs .cljc .edn",
+	name:   "clojure",
+	extIdx: 92,
 	words: "case catch cond def defmacro defmethod defmulti defn defonce defprotocol defrecord " +
 		"defstruct deftype do doseq dotimes fn for future if if-let if-not import in let " +
 		"letfn loop ns quote recur refer require set! throw try use var when when-let " +
@@ -284,8 +284,8 @@ var clojureLang = &Language{
 }
 
 var rLang = &Language{
-	name:     "r",
-	extFiles: ".r",
+	name:   "r",
+	extIdx: 93,
 	words: "break else for function if in next repeat require library return switch while|" +
 		"character complex double integer list logical matrix numeric vector factor|NULL Inf " +
 		"NaN NA NA_integer_ NA_real_ NA_character_|TRUE FALSE T F",
@@ -298,8 +298,8 @@ var rLang = &Language{
 // juliaLang is Julia. Single quotes are character literals ('a'), not
 // multi-character strings, so matrix transpose A' stays an operator.
 var juliaLang = &Language{
-	name:     "julia",
-	extFiles: ".jl",
+	name:   "julia",
+	extIdx: 94,
 	words: "abstract baremodule begin break catch const continue do else elseif end export " +
 		"finally for function global if import let local macro module quote return struct " +
 		"try using where while in isa mutable primitive type|Any AnyRef Bool Char Dict " +
@@ -313,8 +313,8 @@ var juliaLang = &Language{
 }
 
 var perlLang = &Language{
-	name:     "perl",
-	extFiles: ".pl .pm .t",
+	name:   "perl",
+	extIdx: 95,
 	words: "BEGIN END and cmp continue do else elsif eq for foreach ge gt if last le local lt " +
 		"my ne next no not or our package redo require return sub unless until use while||" +
 		"undef||chomp chop chr crypt defined delete each exists grep hex index int join keys " +
@@ -328,8 +328,8 @@ var perlLang = &Language{
 }
 
 var powershellLang = &Language{
-	name:     "powershell",
-	extFiles: ".ps1 .psm1 .psd1",
+	name:   "powershell",
+	extIdx: 96,
 	words: "begin break catch class continue data do dynamicparam else elseif end enum exit " +
 		"filter finally for foreach from function if in param process return switch throw " +
 		"trap try until using var while workflow|bool byte char decimal double float int " +
@@ -341,8 +341,8 @@ var powershellLang = &Language{
 }
 
 var groovyLang = &Language{
-	name:     "groovy",
-	extFiles: ".groovy .gradle .gvy|Jenkinsfile",
+	name:   "groovy",
+	extIdx: 97,
 	words: "abstract as assert break case catch class const continue def default do else enum " +
 		"extends final finally for if implements import in instanceof interface native new " +
 		"package private protected public return static strictfp super switch synchronized " +
@@ -359,8 +359,8 @@ var groovyLang = &Language{
 // awkLang is awk. The built-in record and field variables are conventional
 // constants, and $ name is a variable like a shell's.
 var awkLang = &Language{
-	name:     "awk",
-	extFiles: ".awk",
+	name:   "awk",
+	extIdx: 98,
 	words: "BEGIN END if else while for do break continue delete function return next exit " +
 		"print printf getline in nextfile||NR NF FS OFS RS ORS ARGC ARGV FILENAME FNR SUBSEP",
 	lineCmt: cmtHash,
@@ -371,8 +371,8 @@ var awkLang = &Language{
 // tclLang is Tcl. # only opens a comment after a space or at the start of a
 // line here, which is close to Tcl's "start of a command" rule.
 var tclLang = &Language{
-	name:     "tcl",
-	extFiles: ".tcl .tk .exp .itcl",
+	name:   "tcl",
+	extIdx: 99,
 	words: "proc return global upvar set unset if then else elseif for foreach while switch " +
 		"catch error eval source namespace variable uplevel list lappend lindex llength " +
 		"lrange lset array dict incr append string regexp package require after file " +
@@ -383,8 +383,8 @@ var tclLang = &Language{
 }
 
 var batchLang = &Language{
-	name:     "batch",
-	extFiles: ".bat .cmd",
+	name:   "batch",
+	extIdx: 100,
 	words: "if else for in do exist not defined errorlevel setlocal endlocal goto call exit equ " +
 		"neq geq lss leq gtr||||echo set pause shift start title cls color type findstr " +
 		"choice timeout del copy move mkdir rmdir cd pushd popd",
@@ -397,8 +397,8 @@ var batchLang = &Language{
 // marker only counts as a comment as the first non-blank byte of a line:
 // `" a comment` is a comment, `echo "hi"` is a string.
 var vimLang = &Language{
-	name:     "vim",
-	extFiles: ".vim|.vimrc vimrc",
+	name:   "vim",
+	extIdx: 101,
 	words: "if else elseif endif for endfor while endwhile function endfunction let set call " +
 		"return try catch finally endtry augroup autocmd command normal execute echo echom " +
 		"map nmap imap vmap unmap source runtime setlocal setglobal syntax highlight " +
@@ -411,8 +411,8 @@ var vimLang = &Language{
 // lispLang is Common Lisp and Emacs Lisp, whose :keywords and lists share one
 // shape. Scheme uses its own table (schemeLang).
 var lispLang = &Language{
-	name:     "lisp",
-	extFiles: ".lisp .el",
+	name:   "lisp",
+	extIdx: 102,
 	words: "define define-syntax syntax-rules lambda let let* letrec if cond else and or not " +
 		"begin do quote quasiquote unquote unquote-splicing set! delay force cons car cdr " +
 		"list reverse append length map apply eval display error defun defmacro defvar " +
@@ -429,8 +429,8 @@ var lispLang = &Language{
 // character literals ('a' without swallowing generic type parameters 'a), and
 // triple-quoted strings.
 var fsharpLang = &Language{
-	name:     "fsharp",
-	extFiles: ".fs .fsi .fsx",
+	name:   "fsharp",
+	extIdx: 103,
 	words: "abstract and as assert begin class default delegate do done downcast downto elif " +
 		"else end exception extern finally for fun function global if in inherit inline " +
 		"interface internal lazy let match member module mutable namespace new not of open " +
@@ -449,8 +449,8 @@ var fsharpLang = &Language{
 
 // purescriptLang is PureScript, whose block comments nest like Haskell's.
 var purescriptLang = &Language{
-	name:     "purescript",
-	extFiles: ".purs",
+	name:   "purescript",
+	extIdx: 104,
 	words: "case class data default deriving do else foreign if import in infix infixl infixr " +
 		"instance let module newtype of then type where as forall|Int Number String Boolean " +
 		"Char Unit Array List Maybe Either Map Set Tuple Record|Nothing|true false",
@@ -463,8 +463,8 @@ var purescriptLang = &Language{
 }
 
 var rakuLang = &Language{
-	name:     "raku",
-	extFiles: ".raku .rakumod .p6 .pl6 .pm6",
+	name:   "raku",
+	extIdx: 105,
 	words: "use need module class role sub method my our has is does but if elsif else unless " +
 		"for loop while until given when default where with orwith without return state " +
 		"constant enum grammar token regex rule proto multi package begin react whenever " +
@@ -477,8 +477,8 @@ var rakuLang = &Language{
 }
 
 var luauLang = &Language{
-	name:     "luau",
-	extFiles: ".luau",
+	name:   "luau",
+	extIdx: 106,
 	words: "and break continue do else elseif end export for function if in local not or repeat " +
 		"return then type typeof until while|any boolean buffer never number string thread " +
 		"unknown userdata vector|nil|true false",
@@ -490,8 +490,8 @@ var luauLang = &Language{
 }
 
 var gdscriptLang = &Language{
-	name:     "gdscript",
-	extFiles: ".gd",
+	name:   "gdscript",
+	extIdx: 107,
 	words: "and as assert await break breakpoint class class_name const continue elif else enum " +
 		"extends for func if in is match namespace not or pass preload return self signal " +
 		"static super trait var while yield|Array Basis Callable Color Dictionary Node " +
@@ -507,8 +507,8 @@ var gdscriptLang = &Language{
 }
 
 var nushellLang = &Language{
-	name:     "nushell",
-	extFiles: ".nu",
+	name:   "nushell",
+	extIdx: 108,
 	words: "alias break catch const continue def do else export extern for hide if in let loop " +
 		"match module mut overlay return source try use where while|any binary bool " +
 		"cell-path closure datetime directory duration filesize float glob int list nothing " +
@@ -520,8 +520,8 @@ var nushellLang = &Language{
 }
 
 var vbLang = &Language{
-	name:     "vb",
-	extFiles: ".vb .vbs .bas",
+	name:   "vb",
+	extIdx: 109,
 	words: "addhandler addressof alias and andalso as byref byval call case catch class const " +
 		"continue declare default delegate dim directcast do each else elseif end endif enum " +
 		"erase error event exit finally for friend function get gettype global gosub goto " +

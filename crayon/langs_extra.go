@@ -3,8 +3,8 @@ package crayon
 // Splits & disambiguations (8).
 
 var matlabLang = &Language{
-	name:     "matlab",
-	extFiles: ".mlx",
+	name:   "matlab",
+	extIdx: 27,
 	words: "break case catch classdef continue else elseif end enumeration events for function " +
 		"global if methods otherwise parfor persistent properties return spmd switch try while|" +
 		"cell char double int8 int16 int32 int64 logical single string struct table uint8 " +
@@ -29,8 +29,8 @@ var puppetLang = &Language{
 }
 
 var fishLang = &Language{
-	name:     "fish",
-	extFiles: ".fish",
+	name:   "fish",
+	extIdx: 28,
 	words: "and begin break case continue else end for function if in not or return set switch " +
 		"while|||true false|abbr alias argparse bg bind block builtin cd command commandline " +
 		"complete contains count dirh dirs disown echo emit eval exec exit fg fish_config " +
@@ -45,7 +45,7 @@ var fishLang = &Language{
 
 var justLang = &Language{
 	name:     "just",
-	extFiles: ".just|Justfile .justfile",
+	extIdx:   29,
 	words:    "alias else export if import mod set unexport|||true false",
 	lineCmt:  cmtHash,
 	strRule:  strSet31,
@@ -55,30 +55,30 @@ var justLang = &Language{
 }
 
 var propertiesLang = &Language{
-	name:     "properties",
-	extFiles: ".properties",
-	base:     iniLang,
-	lineCmt:  cmtHash,
-	strRule:  strSet34,
-	keySep:   '=',
-	flags:    lfHyphen,
+	name:    "properties",
+	extIdx:  30,
+	base:    iniLang,
+	lineCmt: cmtHash,
+	strRule: strSet34,
+	keySep:  '=',
+	flags:   lfHyphen,
 }
 
 var json5Lang = &Language{
-	name:     "json5",
-	extFiles: ".json5",
-	base:     jsonLang,
-	words:    "||Infinity NaN|",
-	lineCmt:  cmtSlash,
-	block:    blkC,
-	strRule:  strSet3,
-	keySep:   ':',
+	name:    "json5",
+	extIdx:  31,
+	base:    jsonLang,
+	words:   "||Infinity NaN|",
+	lineCmt: cmtSlash,
+	block:   blkC,
+	strRule: strSet3,
+	keySep:  ':',
 }
 
 var scssLang = &Language{
-	name:     "scss",
-	extFiles: ".scss",
-	base:     cssLang,
+	name:   "scss",
+	extIdx: 32,
+	base:   cssLang,
 	words: "and at-root content debug each else error extend for forward from function if in " +
 		"include not or return through use warn while||null|true false",
 	lineCmt:  cmtSlash,
@@ -91,7 +91,7 @@ var scssLang = &Language{
 
 var lessLang = &Language{
 	name:     "less",
-	extFiles: ".less",
+	extIdx:   33,
 	base:     cssLang,
 	words:    "and extend import-once not plugin when||null|true false",
 	lineCmt:  cmtSlash,
@@ -107,7 +107,7 @@ var lessLang = &Language{
 
 var starlarkLang = &Language{
 	name:     "starlark",
-	extFiles: ".star .bzl .bazel|BUILD BUILD.bazel WORKSPACE WORKSPACE.bazel",
+	extIdx:   34,
 	base:     pythonLang,
 	words:    "load",
 	lineCmt:  cmtHash,
@@ -118,22 +118,22 @@ var starlarkLang = &Language{
 }
 
 var gomodLang = &Language{
-	name:     "gomod",
-	extFiles: "|go.mod go.work",
-	words:    "module go toolchain require exclude replace retract use",
-	lineCmt:  cmtSlash,
-	strRule:  strSet37,
+	name:    "gomod",
+	extIdx:  35,
+	words:   "module go toolchain require exclude replace retract use",
+	lineCmt: cmtSlash,
+	strRule: strSet37,
 }
 
 var gitcommitLang = &Language{
-	name:     "gitcommit",
-	extFiles: "|COMMIT_EDITMSG MERGE_MSG SQUASH_MSG",
-	lineCmt:  cmtHash,
+	name:    "gitcommit",
+	extIdx:  36,
+	lineCmt: cmtHash,
 }
 
 var gitconfigLang = &Language{
 	name:     "gitconfig",
-	extFiles: ".gitconfig .gitmodules|.gitconfig .gitmodules",
+	extIdx:   37,
 	base:     iniLang,
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
@@ -144,15 +144,15 @@ var gitconfigLang = &Language{
 }
 
 var gitignoreLang = &Language{
-	name:     "gitignore",
-	extFiles: "|.gitignore .gitattributes .dockerignore",
-	lineCmt:  cmtHash,
-	flags:    lfHashSpace,
+	name:    "gitignore",
+	extIdx:  38,
+	lineCmt: cmtHash,
+	flags:   lfHashSpace,
 }
 
 var sshconfigLang = &Language{
-	name:     "sshconfig",
-	extFiles: "|ssh_config sshd_config",
+	name:   "sshconfig",
+	extIdx: 39,
 	words: "addkeystoagent allowgroups allowusers authorizedkeysfile compression controlmaster " +
 		"controlpath controlpersist denygroups denyusers dynamicforward forwardagent host " +
 		"hostname identitiesonly identityfile include listenaddress localforward " +
@@ -167,7 +167,7 @@ var sshconfigLang = &Language{
 
 var editorconfigLang = &Language{
 	name:     "editorconfig",
-	extFiles: "|.editorconfig",
+	extIdx:   40,
 	base:     iniLang,
 	words:    "||unset|",
 	lineCmt:  cmtSemiHash,
@@ -178,31 +178,31 @@ var editorconfigLang = &Language{
 }
 
 var requirementsLang = &Language{
-	name:     "requirements",
-	extFiles: "|requirements.txt constraints.txt",
-	lineCmt:  cmtHash,
-	flags:    lfHyphen,
+	name:    "requirements",
+	extIdx:  41,
+	lineCmt: cmtHash,
+	flags:   lfHyphen,
 }
 
 var csvLang = &Language{
-	name:     "csv",
-	extFiles: ".csv .tsv",
-	strRule:  strSet9,
+	name:    "csv",
+	extIdx:  42,
+	strRule: strSet9,
 }
 
 var httpLang = &Language{
-	name:     "http",
-	extFiles: ".http .rest",
-	words:    "GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT",
-	lineCmt:  cmtHash,
-	strRule:  strSet7,
-	keySep:   ':',
-	flags:    lfHyphen,
+	name:    "http",
+	extIdx:  43,
+	words:   "GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT",
+	lineCmt: cmtHash,
+	strRule: strSet7,
+	keySep:  ':',
+	flags:   lfHyphen,
 }
 
 var hurlLang = &Language{
-	name:     "hurl",
-	extFiles: ".hurl",
+	name:   "hurl",
+	extIdx: 44,
 	words: "GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT HTTP as||null|true false|base64 body bytes " +
 		"certificate contains cookie count duration endsWith equals exists file header hex " +
 		"includes isBoolean isCollection isDate isEmpty isFloat isInteger isIpv4 isIpv6 " +
@@ -215,8 +215,8 @@ var hurlLang = &Language{
 }
 
 var jqLang = &Language{
-	name:     "jq",
-	extFiles: ".jq",
+	name:   "jq",
+	extIdx: 45,
 	words: "and as break catch def elif else end foreach if import include label module not or " +
 		"reduce then try||empty infinite nan null|true false|add all any ascii_downcase " +
 		"ascii_upcase booleans bsearch builtins ceil combinations contains del delpaths " +
@@ -234,8 +234,8 @@ var jqLang = &Language{
 }
 
 var promqlLang = &Language{
-	name:     "promql",
-	extFiles: ".promql",
+	name:   "promql",
+	extIdx: 46,
 	words: "and avg bool bottomk by count count_values group group_left group_right ignoring " +
 		"limitk max min offset on or quantile stddev stdvar sum topk unless without||Inf NaN||" +
 		"abs absent absent_over_time avg_over_time ceil changes clamp clamp_max clamp_min " +
@@ -251,8 +251,8 @@ var promqlLang = &Language{
 }
 
 var sparqlLang = &Language{
-	name:     "sparql",
-	extFiles: ".rq .sparql",
+	name:   "sparql",
+	extIdx: 47,
 	words: "add all as asc ask base bind by clear construct copy create data default delete " +
 		"desc describe distinct drop exists filter from graph group having in insert into " +
 		"limit load minus move named not offset optional order prefix reduced select service " +
@@ -264,7 +264,7 @@ var sparqlLang = &Language{
 
 var turtleLang = &Language{
 	name:     "turtle",
-	extFiles: ".ttl",
+	extIdx:   48,
 	words:    "a base prefix|||true false",
 	lineCmt:  cmtHash,
 	strRule:  strSet8,
@@ -273,8 +273,8 @@ var turtleLang = &Language{
 }
 
 var bicepLang = &Language{
-	name:     "bicep",
-	extFiles: ".bicep .bicepparam",
+	name:   "bicep",
+	extIdx: 49,
 	words: "as assert existing extends for func if import in metadata module output param " +
 		"provider resource targetScope test type using var with|any array bool int object " +
 		"string|null|true false",
@@ -287,8 +287,8 @@ var bicepLang = &Language{
 }
 
 var caddyLang = &Language{
-	name:     "caddy",
-	extFiles: ".caddy|Caddyfile",
+	name:   "caddy",
+	extIdx: 50,
 	words: "abort basic_auth bind encode file_server forward_auth handle handle_errors " +
 		"handle_path header import log map matcher method php_fastcgi push redir request_body " +
 		"request_header respond reverse_proxy rewrite root route templates tls try_files uri " +
@@ -299,8 +299,8 @@ var caddyLang = &Language{
 }
 
 var mesonLang = &Language{
-	name:     "meson",
-	extFiles: "|meson.build meson_options.txt",
+	name:   "meson",
+	extIdx: 51,
 	words: "and break continue elif else endforeach endif foreach if in not or|||true false|" +
 		"benchmark both_libraries configure_file custom_target declare_dependency dependency " +
 		"error executable files find_program get_option include_directories install_data " +
@@ -313,18 +313,18 @@ var mesonLang = &Language{
 }
 
 var ninjaLang = &Language{
-	name:     "ninja",
-	extFiles: ".ninja|build.ninja",
-	words:    "build default dyndep include phony pool rule subninja",
-	lineCmt:  cmtHash,
-	strRule:  strSet3,
-	keySep:   '=',
-	flags:    lfVars,
+	name:    "ninja",
+	extIdx:  52,
+	words:   "build default dyndep include phony pool rule subninja",
+	lineCmt: cmtHash,
+	strRule: strSet3,
+	keySep:  '=',
+	flags:   lfVars,
 }
 
 var earthfileLang = &Language{
-	name:     "earthfile",
-	extFiles: "|Earthfile",
+	name:   "earthfile",
+	extIdx: 53,
 	words: "arg as build cache cmd copy do else end entrypoint env expose for from function git " +
 		"healthcheck host if import in label let locally pipeline project run save set shell " +
 		"user version volume wait with workdir",
@@ -335,8 +335,8 @@ var earthfileLang = &Language{
 }
 
 var gnLang = &Language{
-	name:     "gn",
-	extFiles: ".gn .gni",
+	name:   "gn",
+	extIdx: 54,
 	words: "action action_foreach assert copy declare_args defined else executable foreach " +
 		"forward_variables_from group if import loadable_module not_needed pool print " +
 		"public_deps rust_library rust_proc_macro set_default_toolchain set_defaults " +
@@ -347,8 +347,8 @@ var gnLang = &Language{
 }
 
 var capnpLang = &Language{
-	name:     "capnp",
-	extFiles: ".capnp",
+	name:   "capnp",
+	extIdx: 55,
 	words: "annotation const enum extends group import in interface struct union using|AnyList " +
 		"AnyPointer AnyStruct Bool Data Float32 Float64 Int8 Int16 Int32 Int64 List Text UInt8 " +
 		"UInt16 UInt32 UInt64 Void||true false",
@@ -358,29 +358,29 @@ var capnpLang = &Language{
 }
 
 var textprotoLang = &Language{
-	name:     "textproto",
-	extFiles: ".textproto .txtpb .pbtxt",
-	words:    "||inf nan|true false",
-	lineCmt:  cmtHash,
-	strRule:  strSet3,
-	keySep:   ':',
+	name:    "textproto",
+	extIdx:  56,
+	words:   "||inf nan|true false",
+	lineCmt: cmtHash,
+	strRule: strSet3,
+	keySep:  ':',
 }
 
 var ronLang = &Language{
-	name:     "ron",
-	extFiles: ".ron",
-	words:    "||NaN None Some inf|true false",
-	lineCmt:  cmtSlash,
-	block:    blkC,
-	strRule:  strSet3,
-	rawMask:  1 << rawRust,
-	keySep:   ':',
-	flags:    lfHints,
+	name:    "ron",
+	extIdx:  57,
+	words:   "||NaN None Some inf|true false",
+	lineCmt: cmtSlash,
+	block:   blkC,
+	strRule: strSet3,
+	rawMask: 1 << rawRust,
+	keySep:  ':',
+	flags:   lfHints,
 }
 
 var pklLang = &Language{
-	name:     "pkl",
-	extFiles: ".pkl",
+	name:   "pkl",
+	extIdx: 58,
 	words: "abstract amends as class const else extends external fixed for function hidden if " +
 		"import in is let local module new nothing out outer read throw trace " +
 		"typealias when|Any Boolean Duration Float Int List Listing Map Mapping Number Pair " +
@@ -395,8 +395,8 @@ var pklLang = &Language{
 }
 
 var dhallLang = &Language{
-	name:     "dhall",
-	extFiles: ".dhall",
+	name:   "dhall",
+	extIdx: 59,
 	words: "as assert else forall if in let merge missing sha256 then toMap using with|Bool " +
 		"Double Integer Kind List Natural Optional Sort Text Type|Infinity NaN None Some|" +
 		"True False",
@@ -407,8 +407,8 @@ var dhallLang = &Language{
 }
 
 var nickelLang = &Language{
-	name:     "nickel",
-	extFiles: ".ncl",
+	name:   "nickel",
+	extIdx: 60,
 	words: "default doc else force fun if import in let match merge not_exported optional " +
 		"priority rec then|Array Bool Dyn Number Record String|null|true false",
 	lineCmt: cmtHash,
@@ -420,8 +420,8 @@ var nickelLang = &Language{
 // Programming Languages (15).
 
 var adaLang = &Language{
-	name:     "ada",
-	extFiles: ".ada .adb .ads",
+	name:   "ada",
+	extIdx: 61,
 	words: "abort abs abstract accept access aliased all and array at begin body case constant " +
 		"declare delay delta digits do else elsif end entry exception exit for function " +
 		"generic goto if in interface is limited loop mod new not of or others out overriding " +
@@ -438,8 +438,8 @@ var adaLang = &Language{
 }
 
 var cobolLang = &Language{
-	name:     "cobol",
-	extFiles: ".cob .cbl .cpy",
+	name:   "cobol",
+	extIdx: 62,
 	words: "accept add after all and are assign at before by call close comp compute " +
 		"configuration continue copy data delete delimited display divide division else end " +
 		"end-add end-call end-compute end-divide end-evaluate end-if end-multiply end-perform " +
@@ -458,18 +458,18 @@ var cobolLang = &Language{
 }
 
 var forthLang = &Language{
-	name:     "forth",
-	extFiles: ".fth .4th .forth",
-	words:    "|||true false",
-	lineCmt:  cmtBackslash,
-	block:    blkForth,
-	strRule:  strSet7,
-	flags:    lfNoCase | lfHyphen,
+	name:    "forth",
+	extIdx:  63,
+	words:   "|||true false",
+	lineCmt: cmtBackslash,
+	block:   blkForth,
+	strRule: strSet7,
+	flags:   lfNoCase | lfHyphen,
 }
 
 var prologLang = &Language{
-	name:     "prolog",
-	extFiles: ".pro .prolog",
+	name:   "prolog",
+	extIdx: 64,
 	words: "assert asserta assertz bagof call catch cut discontiguous div dynamic " +
 		"ensure_loaded fail findall forall format halt include initialization is " +
 		"meta_predicate mod module multifile nl not once op public read rem repeat retract " +
@@ -482,8 +482,8 @@ var prologLang = &Language{
 }
 
 var schemeLang = &Language{
-	name:     "scheme",
-	extFiles: ".scm .ss .sld",
+	name:   "scheme",
+	extIdx: 65,
 	words: "and begin case case-lambda cond cond-expand define define-library " +
 		"define-record-type define-syntax define-values delay delay-force do else export guard " +
 		"if import include include-ci lambda let let* let-syntax let-values letrec letrec* " +
@@ -499,9 +499,9 @@ var schemeLang = &Language{
 }
 
 var racketLang = &Language{
-	name:     "racket",
-	extFiles: ".rkt .rktl",
-	base:     schemeLang,
+	name:   "racket",
+	extIdx: 66,
+	base:   schemeLang,
 	words: "all-defined-out all-from-out class contract-out error except-in for for* hash " +
 		"local match match-let module new only-in prefix-in provide raise rename-in require " +
 		"send struct super-new values void with-handlers|exact? hash? inexact? struct? void?",
@@ -513,8 +513,8 @@ var racketLang = &Language{
 }
 
 var fennelLang = &Language{
-	name:     "fennel",
-	extFiles: ".fnl",
+	name:   "fennel",
+	extIdx: 67,
 	words: "accumulate and band bnot bor bxor case case-try collect comment do doto each " +
 		"eval-compiler fn for global hashfn icollect if import-macros include lambda length " +
 		"let local lshift lua macro macrodebug macros match match-try not or partial " +
@@ -527,8 +527,8 @@ var fennelLang = &Language{
 }
 
 var janetLang = &Language{
-	name:     "janet",
-	extFiles: ".janet",
+	name:   "janet",
+	extIdx: 68,
 	words: "and break case catch cond corofn def defglobal defmacro defn defer do each eachk " +
 		"eachp eachy error fiber fn for forever generate if if-let if-not if-with import label " +
 		"let loop match or prompt quasiquote quote repeat seq set short-fn splice try unless " +
@@ -540,8 +540,8 @@ var janetLang = &Language{
 }
 
 var hareLang = &Language{
-	name:     "hare",
-	extFiles: ".ha",
+	name:   "hare",
+	extIdx: 69,
 	words: "abort align alloc append as assert break case const continue def defer delete " +
 		"else enum export fn for free if insert is len let match nullable offset return static " +
 		"struct switch type union use vaarg vaend vastart yield|bool f32 f64 i8 i16 i32 i64 " +
@@ -554,8 +554,8 @@ var hareLang = &Language{
 }
 
 var cairoLang = &Language{
-	name:     "cairo",
-	extFiles: ".cairo",
+	name:   "cairo",
+	extIdx: 70,
 	words: "as break const continue else enum extern fn if impl in let loop match mod move mut " +
 		"nopanic of pub ref return static struct super trait type use where while|Array " +
 		"Box ByteArray Nullable Option Result Self Span bool felt252 i8 i16 i32 i64 i128 u8 " +
@@ -569,8 +569,8 @@ var cairoLang = &Language{
 }
 
 var moveLang = &Language{
-	name:     "move",
-	extFiles: ".move",
+	name:   "move",
+	extIdx: 71,
 	words: "abort acquires as break const continue copy drop else enum entry friend fun has " +
 		"if inline key let loop macro match module move mut native package phantom public " +
 		"return script spec store struct type use while|address bool signer u8 u16 u32 u64 " +
@@ -584,8 +584,8 @@ var moveLang = &Language{
 }
 
 var hackLang = &Language{
-	name:     "hack",
-	extFiles: ".hack .hhi",
+	name:   "hack",
+	extIdx: 72,
 	words: "abstract as async await break case catch class clone concurrent const continue " +
 		"ctx default do echo else elseif enum file final finally fn for foreach function if " +
 		"implements inout instanceof interface is list match module namespace new newtype " +
@@ -600,8 +600,8 @@ var hackLang = &Language{
 }
 
 var haxeLang = &Language{
-	name:     "haxe",
-	extFiles: ".hx .hxml",
+	name:   "haxe",
+	extIdx: 73,
 	words: "abstract break case cast catch class continue default do dynamic else enum " +
 		"extends extern final for function if implements import in inline interface macro new " +
 		"operator overload override package private public return static switch " +
@@ -616,8 +616,8 @@ var haxeLang = &Language{
 }
 
 var rescriptLang = &Language{
-	name:     "rescript",
-	extFiles: ".res .resi",
+	name:   "rescript",
+	extIdx: 74,
 	words: "and as assert async await catch constraint do downto else exception external for " +
 		"if in include lazy let module mutable of open private rec switch then to try type " +
 		"unpack when while with|array bigint bool char exn float int list option promise ref " +
@@ -630,8 +630,8 @@ var rescriptLang = &Language{
 }
 
 var valaLang = &Language{
-	name:     "vala",
-	extFiles: ".vala .vapi",
+	name:   "vala",
+	extIdx: 75,
 	words: "abstract as async base break case catch class const construct continue default " +
 		"delegate delete do dynamic else ensures enum errordomain extern finally for foreach " +
 		"get global if in inline interface internal is lock namespace new out override owned " +

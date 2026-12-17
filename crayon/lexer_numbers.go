@@ -1,7 +1,5 @@
 package crayon
 
-import "unicode/utf8"
-
 // scanNumber scans a numeric literal: decimal, hexadecimal, binary, octal, or
 // a float with a fraction and an exponent. lits adds language-specific endings
 // (Erlang bases, Verilog sizes, C++14 digit separators, CSS units), and
@@ -41,6 +39,14 @@ func scanNumber(src string, i int, lits literalFlags, numSuffix bool) int {
 	return j
 }
 
+const (
+	cssUnits = " px rem em ex ch lh rlh vh vw vmin vmax svh svw lvh lvw dvh dvw " +
+		"vi vb cqw cqh cqi cqb cqmin cqmax cm mm in pt pc q s ms fr deg rad grad turn " +
+		"hz khz dpi dpcm dppx x "
+	numSuffixExact = " u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 n i r "
+	numSuffixFold  = " u l ll ul lu ull llu f d m z uz zu j "
+)
+
 // scanCSSUnit absorbs a standard CSS unit suffix (px, rem, em, vh, vw, ms, s,
 // deg, fr, ch, etc.) case-insensitively immediately following a numeric literal.
 func scanCSSUnit(src string, j int) int {
@@ -59,14 +65,7 @@ func scanCSSUnit(src string, j int) int {
 	for idx := range uLen {
 		buf[idx] = lowerASCII(src[j+idx])
 	}
-	switch string(buf[:uLen]) {
-	case "px", "rem", "em", "ex", "ch", "lh", "rlh",
-		"vh", "vw", "vmin", "vmax", "svh", "svw", "lvh", "lvw", "dvh", "dvw",
-		"vi", "vb", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax",
-		"cm", "mm", "in", "pt", "pc", "q",
-		"s", "ms", "fr",
-		"deg", "rad", "grad", "turn",
-		"hz", "khz", "dpi", "dpcm", "dppx", "x":
+	if wordInList(cssUnits, string(buf[:uLen])) {
 		return k
 	}
 	return j
@@ -84,18 +83,14 @@ func scanNumSuffix(src string, j int) int {
 	if sLen == 0 || sLen > 8 {
 		return j
 	}
-	switch src[j:k] {
-	case "u8", "u16", "u32", "u64", "u128", "usize",
-		"i8", "i16", "i32", "i64", "i128", "isize",
-		"f32", "f64", "n", "i", "r":
+	if wordInList(numSuffixExact, src[j:k]) {
 		return k
 	}
 	var buf [8]byte
 	for idx := range sLen {
 		buf[idx] = lowerASCII(src[j+idx])
 	}
-	switch string(buf[:sLen]) {
-	case "u", "l", "ll", "ul", "lu", "ull", "llu", "f", "d", "m", "z", "uz", "zu", "j":
+	if wordInList(numSuffixFold, string(buf[:sLen])) {
 		return k
 	}
 	return j
@@ -271,7 +266,7 @@ func scanChar(src string, i int) int {
 	if src[j] == '\\' {
 		j += escapeLen(src, j, n, '\\')
 	} else {
-		_, w := utf8.DecodeRuneInString(src[j:])
+		w := decodeRuneWidth(src[j:])
 		j += w
 	}
 	if j >= n || src[j] != '\'' {
@@ -294,7 +289,7 @@ func scanDollarLit(src string, i int) int {
 		}
 		return j + escapeLen(src, j, n, '\\')
 	}
-	_, w := utf8.DecodeRuneInString(src[j:])
+	w := decodeRuneWidth(src[j:])
 	return j + w
 }
 

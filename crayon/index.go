@@ -230,7 +230,7 @@ func IndexDocument(lang *Language, src string) *Index {
 	b := NewIndexBuilderCap(lang, strings.Count(trimmed, "\n")+1)
 	line := 1
 	for {
-		nl := strings.IndexByte(trimmed, '\n')
+		nl := strIndexByte(trimmed, '\n')
 		if nl < 0 {
 			b.Add(strings.TrimSuffix(trimmed, "\r"), line)
 			break

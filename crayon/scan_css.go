@@ -1,8 +1,6 @@
 package crayon
 
 import (
-	"strings"
-
 	"samouly.fun/twig/crayon/internal/slab"
 )
 
@@ -18,7 +16,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 	origSt := st
 	if st != 0 {
 		if st.inBlock() && !st.doc() && !st.raw() && !st.inString() && !st.isInterp() {
-			if k := strings.Index(src, "*/"); k >= 0 {
+			if k := strIndex(src, "*/"); k >= 0 {
 				dst = pushSpan(dst, 0, k+2, Comment)
 				i = k + 2
 				st = 0
@@ -82,7 +80,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				if p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/") {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
 				}
-				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
+				if k := strIndex(src[i+2:], "*/"); k >= 0 {
 					end = i + 2 + k + 2
 					cls = Comment
 					goto emit

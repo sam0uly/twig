@@ -448,7 +448,6 @@ type prepared struct {
 	dispatch     [256]uint8
 	wordLenMask  [64]uint16
 	fastTab      []uint64
-	fastMask     uint64
 	wordTab      []uint32
 	wordBase     string
 	flags        uint64
@@ -457,7 +456,6 @@ type prepared struct {
 	docFirst     asciiSet
 	rawFirst     asciiSet
 	lits         literalFlags
-	wordMask     uint32
 	rawMask      uint16
 	hd           heredocKind
 	atPrefix     atKind
@@ -512,7 +510,7 @@ func (l *Language) buildPrepared() *prepared {
 	p.l = l
 	flags := uint64(l.flags)
 	noCase := flags&pfNoCase != 0
-	p.fastTab, p.fastMask, p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
+	p.fastTab, p.wordTab, p.wordBase, p.wordLenMask = buildWordTable(l)
 	lineCmts := l.lineCmts()
 	p.lc = lineCmts
 	for _, m := range lineCmts {
@@ -918,6 +916,8 @@ func (l *Language) buildPrepared() *prepared {
 // wordHash computes a fast inline hash for short identifier lookups without
 // calling into the runtime's map hash. Folding the upper bits down ensures all
 // four sampled bytes and the length mix into the low mask bits.
+//
+//go:noinline
 func wordHash(s string) uint32 {
 	n := len(s)
 	h := uint32(s[0]) | uint32(s[n-1])<<8 | uint32(n)<<16
@@ -967,7 +967,7 @@ func slotWord(base string, ctx []ctxRule, slot uint32) string {
 // length bitmask. Fast-scan case-sensitive languages pack 1..7-byte words
 // directly into fastTab ([]uint64) so lookups compare inline without touching
 // wordBase, keeping only 8+-byte words in wordTab.
-func buildWordTable(l *Language) ([]uint64, uint64, []uint32, uint32, string, [64]uint16) {
+func buildWordTable(l *Language) ([]uint64, []uint32, string, [64]uint16) {
 	var lenMask [64]uint16
 	noCase := l.hasFlag(lfNoCase)
 	ctx := l.ctxRules()
@@ -1016,7 +1016,7 @@ func buildWordTable(l *Language) ([]uint64, uint64, []uint32, uint32, string, [6
 		}
 	}
 	if nShort == 0 && nLong == 0 {
-		return nil, 0, nil, 0, "", lenMask
+		return nil, nil, "", lenMask
 	}
 
 	// Build a single contiguous wordBase string. Zero allocation in the common
@@ -1164,7 +1164,7 @@ func buildWordTable(l *Language) ([]uint64, uint64, []uint32, uint32, string, [6
 		}
 		setMask(w[0], len(w))
 	}
-	return fastTab, fastMask, tab, mask, wordBase, lenMask
+	return fastTab, tab, wordBase, lenMask
 }
 
 func isTypeDeclWord(w string) bool {

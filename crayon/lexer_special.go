@@ -1,10 +1,5 @@
 package crayon
 
-import (
-	"strings"
-	"unicode/utf8"
-)
-
 //go:noinline
 func (l *Language) emitScannedString(
 	dst []Span, src string, tokStart, bodyStart, end int, rule *stringRule,
@@ -183,7 +178,7 @@ func (l *Language) resumeOpenState(dst []Span, p *prepared, src string, st scanS
 				}
 				i = end
 				st &^= stateOpenMask
-			} else if k := strings.Index(src, bp[1]); k >= 0 {
+			} else if k := strIndex(src, bp[1]); k >= 0 {
 				end := k + len(bp[1])
 				dst = appendDocLine(dst, src, 0, end, class, p.docTag, maxEmit)
 				i = end
@@ -564,7 +559,7 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 				end, cls = i+1+escapeLen(src, i+1, n, '\\'), String
 				break
 			}
-			_, w := utf8.DecodeRuneInString(src[i+1:])
+			w := decodeRuneWidth(src[i+1:])
 			e := i + 1 + w
 			if e == n || !isIdentCont(src[e]) {
 				end, cls = e, String

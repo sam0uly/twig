@@ -1,9 +1,6 @@
 package crayon
 
 import (
-	"strings"
-	"unicode/utf8"
-
 	"samouly.fun/twig/crayon/internal/slab"
 )
 
@@ -166,7 +163,7 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 		if !hasPrintf {
 			seg := from
 			for j := bodyStart; j < bodyEnd; {
-				k := strings.IndexByte(src[j:bodyEnd], esc)
+				k := strIndexByte(src[j:bodyEnd], esc)
 				if k < 0 {
 					break
 				}
@@ -209,7 +206,7 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 			case '\\':
 				escN = 3
 				if j+3 < bodyEnd {
-					_, w := utf8.DecodeRuneInString(src[j+3 : bodyEnd])
+					w := decodeRuneWidth(src[j+3 : bodyEnd])
 					escN = 3 + w
 				}
 			}
@@ -426,7 +423,7 @@ func appendShellBrace(dst []Span, l *Language, src string, start, close, depth i
 	}
 	// Scan remainder without letting '#' open a shell comment.
 	for k < close {
-		hash := strings.IndexByte(src[k:close], '#')
+		hash := strIndexByte(src[k:close], '#')
 		if hash < 0 {
 			dst = appendChildDepth(dst, l, src, k, close, depth+1)
 			break
@@ -695,7 +692,7 @@ func escapeLen(src string, j, limit int, esc byte) int {
 			}
 		}
 	}
-	if _, w := utf8.DecodeRuneInString(src[j+1 : limit]); w > 1 {
+	if w := decodeRuneWidth(src[j+1 : limit]); w > 1 {
 		return 1 + w
 	}
 	return 2
@@ -799,7 +796,7 @@ func scanInterpCloseCore(src string, from, limit, depth int, openCh, closeCh byt
 			break
 		}
 		if flags&sicHasCBlock != 0 && c == '/' && k+1 < limit && src[k+1] == '*' {
-			if end := strings.Index(src[k+2:limit], "*/"); end >= 0 {
+			if end := strIndex(src[k+2:limit], "*/"); end >= 0 {
 				k = k + 2 + end + 1
 				continue
 			}
@@ -974,7 +971,7 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 		hasPrintf := lits&litPrintf != 0
 		hasBraceFmt := lits&litBraceFmt != 0
 		if esc == 0 && !hasPrintf && !hasBraceFmt {
-			if k := strings.IndexByte(src[i:], quote); k >= 0 {
+			if k := strIndexByte(src[i:], quote); k >= 0 {
 				return i + k + 1, true, false
 			}
 			return n, false, false
@@ -1038,7 +1035,7 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 					case '\\':
 						special = true
 						if j+3 < n {
-							_, w := utf8.DecodeRuneInString(src[j+3:])
+							w := decodeRuneWidth(src[j+3:])
 							j += 3 + w
 						} else {
 							j += 3
@@ -1194,7 +1191,7 @@ func csharpRawQuotes(src string, j int) (body, count int) {
 	if q < 3 {
 		return 0, 0
 	}
-	if q >= 6 && q%2 == 0 && (k == n || strings.IndexByte(";,)} \t", src[k]) >= 0) {
+	if q >= 6 && q%2 == 0 && (k == n || strIndexByte(";,)} \t", src[k]) >= 0) {
 		half := min(q/2, 15)
 		return j + half, half
 	}

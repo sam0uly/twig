@@ -273,17 +273,18 @@ var (
 		{Open: "<%#", Close: "%>", Lang: nil},
 		{Open: "<%=", Close: "%>", Lang: elixirLang},
 		{Open: "<%", Close: "%>", Lang: elixirLang},
-		htmlEmbeds[0],
-		htmlEmbeds[1],
+		{Open: "<script", Close: "</script", Lang: javascriptLang},
+		{Open: "<style", Close: "</style", Lang: cssLang},
 	}
 	phpPageEmbeds = []embedRule{
 		{Open: "<?php", Close: "?>", Lang: phpLang},
 		{Open: "<?=", Close: "?>", Lang: phpLang},
-		htmlEmbeds[0],
-		htmlEmbeds[1],
+		{Open: "<script", Close: "</script", Lang: javascriptLang},
+		{Open: "<style", Close: "</style", Lang: cssLang},
 	}
 )
 
+//go:noinline
 func (l *Language) embeds() []embedRule {
 	switch l.embed {
 	case embEEx:
@@ -319,6 +320,7 @@ const (
 	ctxJs
 )
 
+//go:noinline
 func (l *Language) ctxRules() []ctxRule {
 	switch l.ctxRule {
 	case ctxJava:
@@ -329,10 +331,17 @@ func (l *Language) ctxRules() []ctxRule {
 	return nil
 }
 
-func (l *Language) lineCmts() [2]string     { return lineCmtPairs[l.lineCmt] }
-func (l *Language) docCmts() [2]string      { return docCmtPairs[l.docCmt] }
+//go:noinline
+func (l *Language) lineCmts() [2]string { return lineCmtPairs[l.lineCmt] }
+
+//go:noinline
+func (l *Language) docCmts() [2]string { return docCmtPairs[l.docCmt] }
+
+//go:noinline
 func (l *Language) blockPair() [2]string    { return blockPairs[l.block] }
 func (l *Language) blockAltPair() [2]string { return blockPairs[l.blockAlt] }
+
+//go:noinline
 func (l *Language) stringRules() []stringRule {
 	r := strRuleSpans[l.strRule]
 	return strRulePool[r[0]:r[1]]

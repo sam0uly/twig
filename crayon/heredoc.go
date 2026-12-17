@@ -1,7 +1,5 @@
 package crayon
 
-import "strings"
-
 // Here-document state and parsing for Shell, Ruby, Perl, PHP, and HCL.
 //
 // An opener is matched while scanning the line where "<<" or "<<<" appears in
@@ -228,7 +226,7 @@ func heredocBodyPlain(kind heredocKind, src string) bool {
 	default:
 		return true
 	}
-	return strings.IndexByte(src, trigger) < 0
+	return strIndexByte(src, trigger) < 0
 }
 
 // heredocInterp returns the interpolation syntax active inside an unquoted

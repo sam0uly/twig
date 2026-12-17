@@ -2,7 +2,6 @@ package crayon
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"samouly.fun/twig/crayon/internal/slab"
 )
@@ -321,7 +320,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			attr := p.has(pfAttrs) && c == '#' && i+1 < n && src[i+1] == '['
 			cssURL := lits&litCSS != 0 && c == '/' && i > 0 && src[i-1] == ':'
 			if !attr && !cssURL && lineCommentAt(p.l.lineCmts(), src, i, p.has(pfHashSpace), p.has(pfVars)) {
-				if lits&litGo != 0 && i == first && (strings.HasPrefix(src[i:], "//go:") || strings.HasPrefix(src[i:], "//+build")) {
+				if lits&litGo != 0 && i == first && (strHasPrefix(src[i:], "//go:") || strHasPrefix(src[i:], "//+build")) {
 					if i <= maxEmit {
 						dirEnd := i
 						for dirEnd < n && !isSpaceByte(src[dirEnd]) && src[dirEnd] != '\r' {
@@ -617,7 +616,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 		}
 		if l == iniLang && c == '[' && i == first {
-			if closeAt := strings.IndexByte(src[i+1:], ']'); closeAt > 0 {
+			if closeAt := strIndexByte(src[i+1:], ']'); closeAt > 0 {
 				closePos := i + 1 + closeAt
 				rest := closePos + 1
 				for rest < n && (isSpaceByte(src[rest]) || src[rest] == '\r') {
@@ -640,7 +639,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 		}
 		if l == ocamlLang && c == '{' && i+1 < n && src[i+1] == '|' {
-			if k := strings.Index(src[i+2:], "|}"); k >= 0 {
+			if k := strIndex(src[i+2:], "|}"); k >= 0 {
 				end := i + 2 + k + 2
 				dst = emitCold(dst, i, end, String, maxEmit)
 				i = end
@@ -1013,12 +1012,12 @@ func (l *Language) scanBlockOpen(p *prepared, dst []Span, src string, i int, c b
 			k++
 		}
 		if k+1 < n && src[k] == '\\' {
-			_, w := utf8.DecodeRuneInString(src[k+1:])
+			w := decodeRuneWidth(src[k+1:])
 			end := k + 1 + w
 			if isASCIILetter(src[k+1]) {
 				for end < n && (isIdentCont(src[end]) || src[end] == '-' || src[end] == '\\') {
 					if src[end] == '\\' && end+1 < n {
-						_, rw := utf8.DecodeRuneInString(src[end+1:])
+						rw := decodeRuneWidth(src[end+1:])
 						end += 1 + rw
 						continue
 					}
@@ -1030,7 +1029,7 @@ func (l *Language) scanBlockOpen(p *prepared, dst []Span, src string, i int, c b
 	}
 	if p.has(pfHasBlock) {
 		bp := p.l.blockPair()
-		if c == bp[0][0] && strings.HasPrefix(src[i:], bp[0]) {
+		if c == bp[0][0] && strHasPrefix(src[i:], bp[0]) {
 			open := i + len(bp[0])
 			class, doc := Comment, false
 			if p.has(pfDocBlock) && isDocBlock(src[i:], bp[0], bp[1]) {
@@ -1048,7 +1047,7 @@ func (l *Language) scanBlockOpen(p *prepared, dst []Span, src string, i int, c b
 				}
 				return dst, end, 0, true, false
 			}
-			if k := strings.Index(src[open:], bp[1]); k >= 0 {
+			if k := strIndex(src[open:], bp[1]); k >= 0 {
 				end := open + k + len(bp[1])
 				if i <= maxEmit {
 					dst = appendDocLine(dst, src, i, end, class, p.docTag, maxEmit)
@@ -1070,7 +1069,7 @@ func (l *Language) scanBlockOpen(p *prepared, dst []Span, src string, i int, c b
 	}
 	if p.has(pfHasBlockAlt) {
 		bap := p.l.blockAltPair()
-		if c == bap[0][0] && strings.HasPrefix(src[i:], bap[0]) {
+		if c == bap[0][0] && strHasPrefix(src[i:], bap[0]) {
 			open := i + len(bap[0])
 			if p.has(pfNestAlt) {
 				end, d := scanBlockNested(src, open, bap[0], bap[1], 1)
@@ -1080,7 +1079,7 @@ func (l *Language) scanBlockOpen(p *prepared, dst []Span, src string, i int, c b
 				}
 				return dst, end, 0, true, false
 			}
-			if k := strings.Index(src[open:], bap[1]); k >= 0 {
+			if k := strIndex(src[open:], bap[1]); k >= 0 {
 				end := open + k + len(bap[1])
 				return emitCold(dst, i, end, Comment, maxEmit), end, 0, true, false
 			}
@@ -1121,7 +1120,7 @@ func (l *Language) scanSpecialMisc(p *prepared, dst []Span, src string, i int, c
 	if lits&(litShell|litDocker) != 0 && c == '\\' && i+1 < n {
 		next := src[i+1]
 		if next != '\r' && next != '\n' {
-			_, w := utf8.DecodeRuneInString(src[i+1:])
+			w := decodeRuneWidth(src[i+1:])
 			if next == '\'' || next == '"' || next == '\\' || next == '$' || next == '`' || next == ' ' {
 				dst = emitCold(dst, i, i+1+w, Escape, maxEmit)
 			}
@@ -1140,7 +1139,7 @@ func (l *Language) scanSpecialMisc(p *prepared, dst []Span, src string, i int, c
 			}
 			return emitCold(dst, i, end, cls, maxEmit), end, 0, true, false
 		}
-		_, w := utf8.DecodeRuneInString(src[i+1:])
+		w := decodeRuneWidth(src[i+1:])
 		return emitCold(dst, i, i+1+w, Escape, maxEmit), i + 1 + w, 0, true, false
 	}
 	if lits&litRust != 0 && c == 'r' && i+2 < n && src[i+1] == '#' && isIdentStart(src[i+2]) {
@@ -1343,6 +1342,8 @@ func exprCarry(fragment string, st scanState) scanState {
 // dotStartsFloat reports whether '.' at src[i] (already known to precede a
 // digit) opens a fractional literal like ".5" rather than a range ("0..10",
 // "..10") or tuple/semver segment ("pair.0", "0.8.0").
+//
+//go:noinline
 func dotStartsFloat(src string, i int) bool {
 	if i == 0 {
 		return true
@@ -1353,8 +1354,10 @@ func dotStartsFloat(src string, i int) bool {
 
 // startsLineWord reports whether src begins at column 0 with word followed by
 // EOL or whitespace (used for Ruby =begin/=end and Perl =cut).
+//
+//go:noinline
 func startsLineWord(src, word string) bool {
-	if !strings.HasPrefix(src, word) {
+	if !strHasPrefix(src, word) {
 		return false
 	}
 	if len(src) == len(word) {
@@ -1402,14 +1405,14 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 	inHunk := st&stateExpr != 0
 	switch clean[0] {
 	case '@':
-		if strings.HasPrefix(clean, "@@ ") || strings.HasPrefix(clean, "@@@ ") {
+		if strHasPrefix(clean, "@@ ") || strHasPrefix(clean, "@@@ ") {
 			openLen := 3
 			closeMark := " @@"
 			if clean[2] == '@' {
 				openLen = 4
 				closeMark = " @@@"
 			}
-			if end := strings.Index(clean[openLen:], closeMark); end >= 0 {
+			if end := strIndex(clean[openLen:], closeMark); end >= 0 {
 				hdrEnd := openLen + end + len(closeMark)
 				dst = emitCold(dst, 0, hdrEnd, Attribute, maxEmit)
 				rest := hdrEnd
@@ -1433,7 +1436,7 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			altSide = "--- /dev/null"
 		}
 		isHdr := len(clean) >= 3 && clean[:3] == mark && (len(clean) == 3 || clean[3] == ' ' || clean[3] == '\t')
-		if isHdr && (!inHunk || strings.HasPrefix(clean, side) || strings.HasPrefix(clean, altSide) || strings.IndexByte(clean, '\t') >= 0) {
+		if isHdr && (!inHunk || strHasPrefix(clean, side) || strHasPrefix(clean, altSide) || strIndexByte(clean, '\t') >= 0) {
 			if len(clean) > 4 {
 				pStart := 3
 				for pStart < len(clean) && isSpaceByte(clean[pStart]) {
@@ -1450,7 +1453,7 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			return emitCold(dst, 0, n, Function, maxEmit), st
 		}
 	case '\\':
-		if strings.HasPrefix(clean, `\ `) {
+		if strHasPrefix(clean, `\ `) {
 			return emitCold(dst, 0, n, Comment, maxEmit), st
 		}
 	case 'G':
@@ -1458,7 +1461,7 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			return emitCold(dst, 0, n, Keyword, maxEmit), 0
 		}
 	case 'i':
-		if strings.HasPrefix(clean, "index ") {
+		if strHasPrefix(clean, "index ") {
 			j := 6
 			for j < len(clean) && isSpaceByte(clean[j]) {
 				j++
@@ -1490,7 +1493,7 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 			return emitCold(dst, 0, n, Keyword, maxEmit), 0
 		}
 	case 'd':
-		if strings.HasPrefix(clean, "diff ") {
+		if strHasPrefix(clean, "diff ") {
 			dst = emitCold(dst, 0, 4, Function, maxEmit)
 			j := 4
 			for j < len(clean) {
@@ -1513,7 +1516,7 @@ func lineDiff(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanSt
 		}
 	default:
 		for _, pfx := range diffHdrPrefixes {
-			if strings.HasPrefix(clean, pfx) {
+			if strHasPrefix(clean, pfx) {
 				return emitCold(dst, 0, n, Keyword, maxEmit), 0
 			}
 		}
@@ -1692,7 +1695,7 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 		return dst, false
 	}
 	if src[first] == '[' && l == hurlLang {
-		if closeAt := strings.IndexByte(src[first+1:end], ']'); closeAt >= 0 {
+		if closeAt := strIndexByte(src[first+1:end], ']'); closeAt >= 0 {
 			dst = emitCold(dst, first, first+1+closeAt+1, Key, maxEmit)
 			return dst, true
 		}
@@ -2408,7 +2411,7 @@ func inTypeList(src string, pos int, bareBracket bool) bool {
 
 // hasWordBefore reports whether word appears as a standalone identifier in s.
 func hasWordBefore(s, word string) bool {
-	idx := strings.Index(s, word)
+	idx := strIndex(s, word)
 	for idx >= 0 {
 		beforeOK := idx == 0 || !isIdentCont(s[idx-1])
 		after := idx + len(word)
@@ -2416,7 +2419,7 @@ func hasWordBefore(s, word string) bool {
 		if beforeOK && afterOK {
 			return true
 		}
-		next := strings.Index(s[after:], word)
+		next := strIndex(s[after:], word)
 		if next < 0 {
 			return false
 		}
@@ -2592,7 +2595,7 @@ func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 			if after < n && (src[after] == ',' || src[after] == '}') {
 				return false
 			}
-			if strings.IndexByte(src[k+1:close], ':') >= 0 && strings.IndexByte(src[k+1:close], ';') < 0 {
+			if strIndexByte(src[k+1:close], ':') >= 0 && strIndexByte(src[k+1:close], ';') < 0 {
 				return false
 			}
 		}
@@ -2610,7 +2613,7 @@ func isSwitchDefault(src string, start, end, first int, braceDepth uint8) bool {
 				tail--
 			}
 			if tail > wEnd && src[tail-1] == ';' {
-				if strings.IndexByte(src[wEnd:tail], '(') >= 0 || strings.IndexByte(src[wEnd:tail], '=') >= 0 {
+				if strIndexByte(src[wEnd:tail], '(') >= 0 || strIndexByte(src[wEnd:tail], '=') >= 0 {
 					return true
 				}
 			}
@@ -2761,7 +2764,7 @@ func isDocBlock(src, open, close string) bool {
 	default:
 		return false
 	}
-	return !strings.HasPrefix(src[len(open):], close)
+	return !strHasPrefix(src[len(open):], close)
 }
 
 // docMarkerAt reports whether one of the doc-comment markers starts at i,
@@ -3117,7 +3120,7 @@ func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
 		j++
 	}
 	if j < n && src[j] == '<' {
-		if k := strings.IndexByte(src[j:], '>'); k >= 0 {
+		if k := strIndexByte(src[j:], '>'); k >= 0 {
 			if emit {
 				dst = pushSpan(dst, j, j+k+1, String)
 			}
@@ -3171,13 +3174,13 @@ func scanBlockNested(src string, i int, open, close string, depth int) (int, int
 	}
 	for i < n {
 		switch {
-		case strings.HasPrefix(src[i:], close):
+		case strHasPrefix(src[i:], close):
 			d--
 			i += len(close)
 			if d == 0 {
 				return i, 0
 			}
-		case strings.HasPrefix(src[i:], open):
+		case strHasPrefix(src[i:], open):
 			if d+1 >= 7 {
 				return n, 7
 			}
