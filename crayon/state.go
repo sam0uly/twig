@@ -339,11 +339,53 @@ const (
 	wsTagLenM  = uint32(0x1f)<<wsTagShift | uint32(0x1f)<<wsLenShift
 )
 
+// Bit layout for each 64-bit slot in prepared.fastTab (0 marks an empty slot),
+// holding case-sensitive 1..7-byte keywords inline so lookup needs no string
+// slice or memequal call:
+//
+//	bits 0..55  (56 bits): up to 7 word bytes packed little-endian, zero-padded
+//	bits 56..60 (5 bits):  Class (1..22, or 31 = ctxSentinel)
+//	bit  61     (1 bit):   fastTypeDecl (1 if word can introduce a lowercase type name)
+const (
+	fastKeyMask  = uint64(0x00ffffffffffffff)
+	fastFibMul   = uint64(0x9e3779b185ebca87)
+	fastClsShift = 56
+	fastTypeDecl = uint64(1) << 61
+)
+
+var fastLenMask = [8]uint64{
+	0,
+	0x00000000000000ff,
+	0x000000000000ffff,
+	0x0000000000ffffff,
+	0x00000000ffffffff,
+	0x000000ffffffffff,
+	0x0000ffffffffffff,
+	0x00ffffffffffffff,
+}
+
+func wordLenBit(n int) uint16 {
+	if n > 15 {
+		n = 15
+	}
+	return uint16(1) << uint(n)
+}
+
+func packWord7(s string) uint64 {
+	var k uint64
+	for i := len(s) - 1; i >= 0; i-- {
+		k = (k << 8) | uint64(s[i])
+	}
+	return k
+}
+
 // prepared holds precomputed lookup tables for a [Language], built lazily on
 // first use so unused languages allocate no memory at startup.
 type prepared struct {
-	dispatch    [128]uint8
-	wordLenMask [32]uint32
+	dispatch    [256]uint8
+	wordLenMask [64]uint16
+	fastTab     []uint64
+	fastMask    uint64
 	wordTab     []uint32
 	wordBase    string
 	flags       uint64
@@ -396,7 +438,7 @@ func (l *Language) buildPrepared() {
 	if noCase {
 		flags |= pfNoCase
 	}
-	p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
+	p.fastTab, p.fastMask, p.wordTab, p.wordMask, p.wordBase, p.wordLenMask = buildWordTable(l)
 	lineCmts := l.lineCmts()
 	for _, m := range lineCmts {
 		if m != "" {
@@ -620,9 +662,9 @@ func (l *Language) buildPrepared() {
 	}
 	p.flags = flags
 
-	// Build the per-language 128-byte ASCII fast dispatch table so normal
-	// identifiers, whitespace, digits, punctuation, and operators jump
-	// straight to their handler in one table load.
+	// Build the per-language 256-byte fast dispatch table so normal
+	// identifiers (including non-ASCII bytes 128..255), whitespace, digits,
+	// punctuation, and operators jump straight to their handler in one load.
 	for c := range 128 {
 		b := byte(c)
 		switch {
@@ -639,6 +681,9 @@ func (l *Language) buildPrepared() {
 		default:
 			p.dispatch[c] = dispOther
 		}
+	}
+	for c := 128; c < 256; c++ {
+		p.dispatch[c] = dispIdent
 	}
 	setDisp := func(c byte) {
 		if c < 128 {
@@ -805,13 +850,15 @@ func slotWord(base string, ctx []ctxRule, slot uint32) string {
 
 // buildWordTable indexes the language's '|'-delimited reserved-word string
 // (plus any inherited base language words) and contextual entries into a
-// compact open-addressed []uint32 table (no GC pointers) and a 32-entry
-// first-byte length bitmask. When !noCase and l.base == nil, wordBase points
-// directly to l.words with zero string allocation.
-func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
-	var lenMask [32]uint32
+// compact open-addressed table (no GC pointers) and a 64-entry first-byte
+// length bitmask. Fast-scan case-sensitive languages pack 1..7-byte words
+// directly into fastTab ([]uint64) so lookups compare inline without touching
+// wordBase, keeping only 8+-byte words in wordTab.
+func buildWordTable(l *Language) ([]uint64, uint64, []uint32, uint32, string, [64]uint16) {
+	var lenMask [64]uint16
 	noCase := l.hasFlag(lfNoCase)
 	ctx := l.ctxRules()
+	useFast := !noCase && (l.fastScan == fsCode || l.fastScan == fsJS || l.fastScan == fsShell)
 
 	// Collect word sources in inheritance order (base first, then l so l overrides).
 	var srcs [2]string
@@ -825,22 +872,38 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 		nsrc++
 	}
 
-	n := 0
+	nShort, nLong := 0, 0
 	for si := range nsrc {
 		s := srcs[si]
-		inWord := false
-		for i := range len(s) {
+		for i := 0; i < len(s); {
 			c := s[i]
 			if c == ' ' || c == '|' || c == '\t' || c == '\n' {
-				inWord = false
-			} else if !inWord {
-				inWord = true
-				n++
+				i++
+				continue
+			}
+			start := i
+			for i < len(s) && s[i] != ' ' && s[i] != '|' && s[i] != '\t' && s[i] != '\n' {
+				i++
+			}
+			if useFast && i-start <= 7 {
+				nShort++
+			} else {
+				nLong++
 			}
 		}
 	}
-	if n == 0 && len(ctx) == 0 {
-		return nil, 0, "", lenMask
+	for k := range ctx {
+		if len(ctx[k].word) == 0 || len(ctx[k].word) > 31 {
+			continue
+		}
+		if useFast && len(ctx[k].word) <= 7 {
+			nShort++
+		} else {
+			nLong++
+		}
+	}
+	if nShort == 0 && nLong == 0 {
+		return nil, 0, nil, 0, "", lenMask
 	}
 
 	// Build a single contiguous wordBase string. Zero allocation in the common
@@ -849,7 +912,7 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 	var srcOffsets [2]int
 	if !noCase && nsrc == 1 {
 		wordBase = srcs[0]
-	} else {
+	} else if nsrc > 0 {
 		total := 0
 		for si := range nsrc {
 			total += len(srcs[si])
@@ -870,13 +933,54 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 		wordBase = b.String()
 	}
 
-	size := uint32(8)
-	need := uint32(n*2 + 1 + len(ctx))
-	for size < need {
-		size <<= 1
+	var fastTab []uint64
+	var fastMask uint64
+	if nShort > 0 {
+		fsize := uint64(8)
+		fneed := uint64(nShort*2 + 1)
+		for fsize < fneed {
+			fsize <<= 1
+		}
+		fastMask = fsize - 1
+		fastTab = make([]uint64, fsize)
 	}
-	mask := size - 1
-	tab := make([]uint32, size)
+
+	var tab []uint32
+	var mask uint32
+	if nLong > 0 {
+		size := uint32(8)
+		need := uint32(nLong*2 + 1)
+		for size < need {
+			size <<= 1
+		}
+		mask = size - 1
+		tab = make([]uint32, size)
+	}
+
+	setMask := func(ch byte, ln int) {
+		bit := wordLenBit(ln)
+		lenMask[ch&63] |= bit
+		if noCase && isASCIILetter(ch) {
+			lo := lowerASCII(ch)
+			lenMask[lo&63] |= bit
+			lenMask[(lo-32)&63] |= bit
+		}
+	}
+
+	insertFast := func(w string, cls Class, isDecl bool) {
+		key := packWord7(w)
+		packed := key | uint64(cls)<<fastClsShift
+		if isDecl {
+			packed |= fastTypeDecl
+		}
+		for slot := ((key * fastFibMul) >> 54) & fastMask; ; slot = (slot + 1) & fastMask {
+			e := fastTab[slot]
+			if e == 0 || e&fastKeyMask == key {
+				fastTab[slot] = packed
+				return
+			}
+		}
+	}
 
 	for si := range nsrc {
 		s := srcs[si]
@@ -903,20 +1007,25 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 			}
 			off := baseOff + start
 			w := wordBase[off : off+ln]
-			h := wordHash(w)
 			cls := wordSectionClass[sec]
-			packed := uint32(cls) | uint32(ln)<<wsLenShift | uint32(off)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
-			if (cls == Keyword || (l == pythonLang && w == "type")) && isTypeDeclWord(w) {
-				packed |= wsTypeDecl
-			}
-			for slot := h & mask; ; slot = (slot + 1) & mask {
-				e := tab[slot]
-				if e == 0 || slotWord(wordBase, ctx, e) == w {
-					tab[slot] = packed
-					break
+			isDecl := (cls == Keyword || (l == pythonLang && w == "type")) && isTypeDeclWord(w)
+			if useFast && ln <= 7 {
+				insertFast(w, cls, isDecl)
+			} else {
+				h := wordHash(w)
+				packed := uint32(cls) | uint32(ln)<<wsLenShift | uint32(off)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+				if isDecl {
+					packed |= wsTypeDecl
+				}
+				for slot := h & mask; ; slot = (slot + 1) & mask {
+					e := tab[slot]
+					if e == 0 || slotWord(wordBase, ctx, e) == w {
+						tab[slot] = packed
+						break
+					}
 				}
 			}
-			lenMask[w[0]&31] |= uint32(1) << ln
+			setMask(w[0], ln)
 		}
 	}
 	for k := range ctx {
@@ -924,21 +1033,25 @@ func buildWordTable(l *Language) ([]uint32, uint32, string, [32]uint32) {
 		if w == "" || len(w) > 31 {
 			continue
 		}
-		h := wordHash(w)
-		if noCase {
-			h = wordHashFold(w)
-		}
-		packed := uint32(ctxSentinel) | uint32(len(w))<<wsLenShift | uint32(k)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
-		for slot := h & mask; ; slot = (slot + 1) & mask {
-			e := tab[slot]
-			if e == 0 || slotWord(wordBase, ctx, e) == w {
-				tab[slot] = packed
-				break
+		if useFast && len(w) <= 7 {
+			insertFast(w, ctxSentinel, false)
+		} else {
+			h := wordHash(w)
+			if noCase {
+				h = wordHashFold(w)
+			}
+			packed := uint32(ctxSentinel) | uint32(len(w))<<wsLenShift | uint32(k)<<wsOffShift | (h>>wsTagShift)<<wsTagShift
+			for slot := h & mask; ; slot = (slot + 1) & mask {
+				e := tab[slot]
+				if e == 0 || slotWord(wordBase, ctx, e) == w {
+					tab[slot] = packed
+					break
+				}
 			}
 		}
-		lenMask[w[0]&31] |= uint32(1) << len(w)
+		setMask(w[0], len(w))
 	}
-	return tab, mask, wordBase, lenMask
+	return fastTab, fastMask, tab, mask, wordBase, lenMask
 }
 
 func isTypeDeclWord(w string) bool {
@@ -948,14 +1061,35 @@ func isTypeDeclWord(w string) bool {
 	return wordInList(" class data default enum impl interface namespace newtype protocol record struct trait type union ", w)
 }
 
+// lookupFastProbe continues linear probing fastTab from (slot+1)&fastMask
+// after a first-slot collision.
+//
+//go:noinline
+func (p *prepared) lookupFastProbe(key, start uint64) (Class, bool, bool) {
+	ftab := p.fastTab
+	fmask := uint64(len(ftab) - 1)
+	for slot := (start + 1) & fmask; ; slot = (slot + 1) & fmask {
+		e := ftab[slot]
+		if e == 0 {
+			return Plain, false, false
+		}
+		if e&fastKeyMask == key {
+			return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
+		}
+	}
+}
+
 // lookupWordProbe continues probing wordTab from (h+1)&mask after a first-slot
 // hash collision or handles a ctxSentinel match on the first slot.
 //
 //go:noinline
 func (p *prepared) lookupWordProbe(word string, h uint32) (Class, bool, bool) {
-	n := len(word)
 	tab := p.wordTab
-	mask := p.wordMask
+	if len(tab) == 0 {
+		return Plain, false, false
+	}
+	n := len(word)
+	mask := uint32(len(tab) - 1)
 	base := p.wordBase
 	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
 	for slot := h & mask; ; slot = (slot + 1) & mask {
@@ -979,116 +1113,69 @@ func (p *prepared) lookupWordProbe(word string, h uint32) (Class, bool, bool) {
 	}
 }
 
-// lookupWordFast probes a case-sensitive language's wordTab directly, returning
-// (class, isTypeDecl, hit). Contextual entries return (ctxSentinel, false, true).
+// lookupWordFast probes a case-sensitive language's word table directly,
+// returning (class, isTypeDecl, hit). Contextual entries return (ctxSentinel, false, true).
 func (p *prepared) lookupWordFast(word string) (Class, bool, bool) {
 	n := len(word)
-	h := wordHash(word)
-	tab := p.wordTab
-	mask := p.wordMask
-	base := p.wordBase
-	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
-	for slot := h & mask; ; slot = (slot + 1) & mask {
-		e := tab[slot]
+	if n <= 7 && len(p.fastTab) > 0 {
+		key := packWord7(word)
+		ftab := p.fastTab
+		fmask := uint64(len(ftab) - 1)
+		slot := ((key * fastFibMul) >> 54) & fmask
+		e := ftab[slot]
 		if e == 0 {
 			return Plain, false, false
 		}
-		if e&wsTagLenM == tagLen {
-			cls := Class(e & 0x1f)
-			off := (e >> wsOffShift) & wsOffMask
-			if cls == ctxSentinel {
-				if p.l.ctxRules()[off].word == word {
-					return ctxSentinel, false, true
-				}
-				continue
-			}
-			if base[off:off+uint32(n)] == word {
-				return cls, e&wsTypeDecl != 0, true
-			}
+		if e&fastKeyMask == key {
+			return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
 		}
+		return p.lookupFastProbe(key, slot)
 	}
+	if len(p.wordTab) == 0 {
+		return Plain, false, false
+	}
+	return p.lookupWordProbe(word, wordHash(word))
 }
 
-// lookupWord looks up word in p.wordTab using the per-first-byte length bitmask
-// to reject non-keywords without hashing. Contextual entries count as misses.
+// lookupWord looks up word in p's word tables using the per-first-byte length
+// bitmask to reject non-keywords without hashing. Contextual entries count as misses.
 func (p *prepared) lookupWord(word string) (Class, bool) {
 	n := len(word)
-	if n == 0 || n > 31 || p.wordLenMask[word[0]&31]&(uint32(1)<<uint(n)) == 0 {
+	if n == 0 || n > 31 || p.wordLenMask[word[0]&63]&wordLenBit(n) == 0 {
 		return Plain, false
 	}
 	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
-	h := wordHash(word)
-	tab := p.wordTab
-	mask := p.wordMask
-	base := p.wordBase
-	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
-	for slot := h & mask; ; slot = (slot + 1) & mask {
-		e := tab[slot]
-		if e == 0 {
-			return Plain, false
-		}
-		if e&wsTagLenM == tagLen {
-			cls := Class(e & 0x1f)
-			off := (e >> wsOffShift) & wsOffMask
-			if cls == ctxSentinel {
-				if p.l.ctxRules()[off].word == word {
-					return Plain, false
-				}
-				continue
-			}
-			if base[off:off+uint32(n)] == word {
-				return cls, true
-			}
-		}
+	cls, _, hit := p.lookupWordFast(word)
+	if !hit || cls == ctxSentinel {
+		return Plain, false
 	}
+	return cls, true
 }
 
 // lookupWordCtx is like lookupWord, except contextual keyword entries return
 // (ctxSentinel, true) so positional rules can classify them.
 func (p *prepared) lookupWordCtx(word string) (Class, bool) {
 	n := len(word)
-	if n == 0 || n > 31 || p.wordLenMask[word[0]&31]&(uint32(1)<<uint(n)) == 0 {
+	if n == 0 || n > 31 || p.wordLenMask[word[0]&63]&wordLenBit(n) == 0 {
 		return Plain, false
 	}
 	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
-	h := wordHash(word)
-	tab := p.wordTab
-	mask := p.wordMask
-	base := p.wordBase
-	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
-	for slot := h & mask; ; slot = (slot + 1) & mask {
-		e := tab[slot]
-		if e == 0 {
-			return Plain, false
-		}
-		if e&wsTagLenM == tagLen {
-			cls := Class(e & 0x1f)
-			off := (e >> wsOffShift) & wsOffMask
-			if cls == ctxSentinel {
-				if p.l.ctxRules()[off].word == word {
-					return ctxSentinel, true
-				}
-				continue
-			}
-			if base[off:off+uint32(n)] == word {
-				return cls, true
-			}
-		}
-	}
+	cls, _, hit := p.lookupWordFast(word)
+	return cls, hit
 }
 
 func (p *prepared) lookupWordNoCase(word string) (Class, bool) {
 	n := len(word)
-	if n > 31 {
+	tab := p.wordTab
+	if n > 31 || len(tab) == 0 {
 		return Plain, false
 	}
 	h := wordHashFold(word)
-	tab := p.wordTab
-	mask := p.wordMask
+	mask := uint32(len(tab) - 1)
 	base := p.wordBase
 	tagLen := (h>>wsTagShift)<<wsTagShift | uint32(n)<<wsLenShift
 	for slot := h & mask; ; slot = (slot + 1) & mask {

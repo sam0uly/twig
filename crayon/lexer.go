@@ -172,11 +172,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 
 	for i < n {
 		c := src[i]
-		dc := uint8(dispIdent)
-		if c < 128 {
-			dc = disp[c]
-		}
-		switch dc {
+		switch disp[c] {
 		case dispSpace:
 			i++
 			for i < n && (src[i] == ' ' || src[i] == '\t') {
@@ -216,7 +212,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					end++
 				}
 				ln := end - i
-				if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
+				if ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
 					if cls, isDecl, ok := p.lookupWordFast(src[i:end]); ok {
 						if cls == ctxSentinel {
 							goto classifyFastSlow
@@ -761,7 +757,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 				for end < n {
 					nb := src[end]
-					if nb < 128 && disp[nb] == dispOp {
+					if disp[nb] == dispOp {
 						if lits&litJS != 0 && (nb == '?' || nb == ':') {
 							break
 						}
@@ -1883,7 +1879,7 @@ func isDotType(l *Language, p *prepared, src string, start, end, first int, brac
 			prevStart--
 		}
 		prevWord := src[prevStart:prevEnd]
-		if len(prevWord) <= 31 && p.wordLenMask[prevWord[0]&31]&(uint32(1)<<uint(len(prevWord))) != 0 {
+		if len(prevWord) <= 31 && p.wordLenMask[prevWord[0]&63]&wordLenBit(len(prevWord)) != 0 {
 			if cls, ok := p.lookupWord(prevWord); ok && cls == Keyword {
 				return wordInList(dotTypeKeywords, prevWord)
 			}

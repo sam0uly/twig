@@ -126,9 +126,10 @@ var solidityLang = &Language{
 		"int256 string uint uint8 uint32 uint64 uint128 uint256||true false",
 	lineCmt: cmtSlash,
 	docCmt:  docTripleSlash,
-	block:   blkC,
-	strRule: strSet3,
-	flags:   lfDocBlock | lfHints,
+	block:    blkC,
+	strRule:  strSet3,
+	fastScan: fsCode,
+	flags:    lfDocBlock | lfHints,
 }
 
 // dLang is D. /* */ block comments do not nest, while /+ +/ comments nest
@@ -279,6 +280,7 @@ var gleamLang = &Language{
 	lineCmt:  cmtSlash,
 	docCmt:   docQuadSlash,
 	strRule:  strSet2,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfHints,
 }
@@ -295,6 +297,7 @@ var odinLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet1,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfHints | lfNest | lfNumSuffix,
 }
@@ -311,6 +314,7 @@ var mojoLang = &Language{
 		"float int self str|Ellipsis None NotImplemented|False True",
 	lineCmt:  cmtHash,
 	strRule:  strSet8,
+	fastScan: fsCode,
 	rawMask:  1 << rawPython,
 	literals: litPrintf,
 	atPrefix: atDecorator,
@@ -331,10 +335,11 @@ var glslLang = &Language{
 		"uvec4 vec2 vec3 vec4 void|gl_FragColor gl_FragCoord gl_GlobalInvocationID " +
 		"gl_InstanceID gl_LocalInvocationID gl_Position gl_VertexID gl_WorkGroupID " +
 		"gl_WorkGroupSize|true false",
-	lineCmt: cmtSlash,
-	block:   blkC,
-	strRule: strSet7,
-	flags:   lfHints | lfPreproc | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet7,
+	fastScan: fsCode,
+	flags:    lfHints | lfPreproc | lfNumSuffix,
 }
 
 var wgslLang = &Language{
@@ -349,6 +354,7 @@ var wgslLang = &Language{
 		"vec3 vec3f vec3i vec3u vec4 vec4f vec4i vec4u workgroup||true false",
 	lineCmt:  cmtSlash,
 	block:    blkC,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfHints | lfNest | lfNumSuffix,
 }
@@ -369,10 +375,11 @@ var hlslLang = &Language{
 		"bool2 bool3 bool4 double double2 double3 double4 dword float float2 float2x2 float3 " +
 		"float3x3 float4 float4x4 half half2 half3 half4 int int2 int3 int4 matrix " +
 		"min16float sampler string uint uint2 uint3 uint4 vector void||true false",
-	lineCmt: cmtSlash,
-	block:   blkC,
-	strRule: strSet7,
-	flags:   lfHints | lfPreproc | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet7,
+	fastScan: fsCode,
+	flags:    lfHints | lfPreproc | lfNumSuffix,
 }
 
 var vhdlLang = &Language{

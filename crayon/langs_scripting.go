@@ -40,6 +40,7 @@ var javaLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet4,
+	fastScan: fsCode,
 	ctxRule:  ctxJava,
 	literals: litPrintf | litJava,
 	atPrefix: atDecorator,
@@ -59,12 +60,13 @@ var csharpLang = &Language{
 		"void volatile when where while with|bool byte char decimal double dynamic float int " +
 		"long nint nuint object sbyte short string uint ulong ushort Int32 Int64 Double " +
 		"String Boolean Object List Dictionary HashSet Task|null|true false",
-	lineCmt: cmtSlash,
-	docCmt:  docTripleSlash,
-	block:   blkC,
-	strRule: strSet3,
-	rawMask: 1<<rawCSharpVerbatim | 1<<rawCSharpRaw,
-	flags:   lfDocBlock | lfHints | lfInterp | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	docCmt:   docTripleSlash,
+	block:    blkC,
+	strRule:  strSet3,
+	fastScan: fsCode,
+	rawMask:  1<<rawCSharpVerbatim | 1<<rawCSharpRaw,
+	flags:    lfDocBlock | lfHints | lfInterp | lfNumSuffix,
 }
 
 var rubyLang = &Language{
@@ -122,6 +124,7 @@ var kotlinLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet13,
+	fastScan: fsCode,
 	literals: litRawTriple,
 	atPrefix: atDecorator,
 	flags:    lfDocBlock | lfHints | lfNest | lfNumSuffix,
@@ -142,6 +145,7 @@ var swiftLang = &Language{
 	docCmt:   docTripleSlash,
 	block:    blkC,
 	strRule:  strSet14,
+	fastScan: fsCode,
 	rawMask:  1 << rawSwift,
 	atPrefix: atDecorator,
 	flags:    lfDocBlock | lfHints | lfNest | lfNumSuffix,
@@ -177,6 +181,7 @@ var dartLang = &Language{
 	docCmt:   docTripleSlash,
 	block:    blkC,
 	strRule:  strSet15,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfDocBlock | lfHints | lfNest,
 }

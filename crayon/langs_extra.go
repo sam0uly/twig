@@ -37,6 +37,7 @@ var fishLang = &Language{
 		"set_color source status string test time trap type ulimit umask wait",
 	lineCmt:  cmtHash,
 	strRule:  strSet12,
+	fastScan: fsShell,
 	literals: litShell,
 	flags:    lfVars | lfHashSpace,
 }
@@ -110,6 +111,7 @@ var starlarkLang = &Language{
 	words:    "load",
 	lineCmt:  cmtHash,
 	strRule:  strSet8,
+	fastScan: fsCode,
 	rawMask:  1 << rawPython,
 	flags:    lfHints,
 }
@@ -134,6 +136,7 @@ var gitconfigLang = &Language{
 	base:     iniLang,
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
+	fastScan: fsTOML,
 	literals: litTOML,
 	keySep:   '=',
 	flags:    lfHyphen,
@@ -168,6 +171,7 @@ var editorconfigLang = &Language{
 	words:    "||unset|",
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
+	fastScan: fsTOML,
 	literals: litTOML,
 	keySep:   '=',
 	flags:    lfHyphen,
@@ -300,9 +304,10 @@ var mesonLang = &Language{
 		"error executable files find_program get_option include_directories install_data " +
 		"install_headers install_man join_paths library message option project shared_library " +
 		"static_library subdir summary test warning",
-	lineCmt: cmtHash,
-	strRule: strSet8,
-	flags:   lfHints,
+	lineCmt:  cmtHash,
+	strRule:  strSet8,
+	fastScan: fsCode,
+	flags:    lfHints,
 }
 
 var ninjaLang = &Language{
@@ -345,9 +350,10 @@ var capnpLang = &Language{
 	words: "annotation const enum extends group import in interface struct union using|AnyList " +
 		"AnyPointer AnyStruct Bool Data Float32 Float64 Int8 Int16 Int32 Int64 List Text UInt8 " +
 		"UInt16 UInt32 UInt64 Void||true false",
-	lineCmt: cmtHash,
-	strRule: strSet7,
-	flags:   lfHints,
+	lineCmt:  cmtHash,
+	strRule:  strSet7,
+	fastScan: fsCode,
+	flags:    lfHints,
 }
 
 var textprotoLang = &Language{
@@ -382,6 +388,7 @@ var pklLang = &Language{
 	docCmt:   docTripleSlash,
 	block:    blkC,
 	strRule:  strSet14,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfHints,
 }
@@ -539,9 +546,10 @@ var hareLang = &Language{
 		"struct switch type union use vaarg vaend vastart yield|bool f32 f64 i8 i16 i32 i64 " +
 		"int never opaque rune size str u8 u16 u32 u64 uint uintptr valist void|null|" +
 		"true false",
-	lineCmt: cmtSlash,
-	strRule: strSet1,
-	flags:   lfHints | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	strRule:  strSet1,
+	fastScan: fsCode,
+	flags:    lfHints | lfNumSuffix,
 }
 
 var cairoLang = &Language{
@@ -554,6 +562,7 @@ var cairoLang = &Language{
 	lineCmt:  cmtSlash,
 	docCmt:   docRust,
 	strRule:  strSet3,
+	fastScan: fsCode,
 	literals: litRust,
 	flags:    lfHints | lfNumSuffix,
 }
@@ -565,11 +574,12 @@ var moveLang = &Language{
 		"if inline key let loop macro match module move mut native package phantom public " +
 		"return script spec store struct type use while|address bool signer u8 u16 u32 u64 " +
 		"u128 u256 vector||true false",
-	lineCmt: cmtSlash,
-	docCmt:  docTripleSlash,
-	block:   blkC,
-	strRule: strSet7,
-	flags:   lfHints | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	docCmt:   docTripleSlash,
+	block:    blkC,
+	strRule:  strSet7,
+	fastScan: fsCode,
+	flags:    lfHints | lfNumSuffix,
 }
 
 var hackLang = &Language{
@@ -599,6 +609,7 @@ var haxeLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
+	fastScan: fsCode,
 	atPrefix: atDecorator,
 	flags:    lfDocBlock | lfHints | lfNumSuffix,
 }
@@ -628,8 +639,9 @@ var valaLang = &Language{
 		"volatile weak while yield|bool char double float int int8 int16 int32 int64 long " +
 		"short size_t ssize_t string uchar uint uint8 uint16 uint32 uint64 ulong unichar " +
 		"ushort|null|true false",
-	lineCmt: cmtSlash,
-	block:   blkC,
-	strRule: strSet4,
-	flags:   lfDocBlock | lfHints | lfNumSuffix,
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet4,
+	fastScan: fsCode,
+	flags:    lfDocBlock | lfHints | lfNumSuffix,
 }

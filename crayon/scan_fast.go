@@ -20,9 +20,30 @@ const (
 	fsMarkdown
 )
 
-// mdPlain marks ASCII bytes that never start a Markdown inline construct
-// (everything except `, \, *, _, and \r) so prose runs skip in one tight loop.
-var mdPlain = [128]bool{
+// Stop-byte bitmask flags for single-pass quoted string scanning.
+const (
+	smDbl       uint8 = 1 << 0
+	smSgl       uint8 = 1 << 1
+	smBackslash uint8 = 1 << 2
+	smPercent   uint8 = 1 << 3
+	smBrace     uint8 = 1 << 4
+	smDollar    uint8 = 1 << 5
+)
+
+var strStop = [256]uint8{
+	'"':  smDbl,
+	'\'': smSgl,
+	'\\': smBackslash,
+	'%':  smPercent,
+	'{':  smBrace,
+	'}':  smBrace,
+	'$':  smDollar,
+}
+
+// mdPlain marks bytes that never start a Markdown inline construct (everything
+// except `, \, *, _, and \r) so prose runs skip in one tight loop without an
+// ASCII range check.
+var mdPlain = [256]bool{
 	0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true,
 	8: true, '\t': true, 10: true, 11: true, 12: true, 14: true, 15: true,
 	16: true, 17: true, 18: true, 19: true, 20: true, 21: true, 22: true, 23: true,
@@ -39,6 +60,22 @@ var mdPlain = [128]bool{
 	'i': true, 'j': true, 'k': true, 'l': true, 'm': true, 'n': true, 'o': true, 'p': true,
 	'q': true, 'r': true, 's': true, 't': true, 'u': true, 'v': true, 'w': true, 'x': true,
 	'y': true, 'z': true, '{': true, '|': true, '}': true, '~': true, 127: true,
+	128: true, 129: true, 130: true, 131: true, 132: true, 133: true, 134: true, 135: true,
+	136: true, 137: true, 138: true, 139: true, 140: true, 141: true, 142: true, 143: true,
+	144: true, 145: true, 146: true, 147: true, 148: true, 149: true, 150: true, 151: true,
+	152: true, 153: true, 154: true, 155: true, 156: true, 157: true, 158: true, 159: true,
+	160: true, 161: true, 162: true, 163: true, 164: true, 165: true, 166: true, 167: true,
+	168: true, 169: true, 170: true, 171: true, 172: true, 173: true, 174: true, 175: true,
+	176: true, 177: true, 178: true, 179: true, 180: true, 181: true, 182: true, 183: true,
+	184: true, 185: true, 186: true, 187: true, 188: true, 189: true, 190: true, 191: true,
+	192: true, 193: true, 194: true, 195: true, 196: true, 197: true, 198: true, 199: true,
+	200: true, 201: true, 202: true, 203: true, 204: true, 205: true, 206: true, 207: true,
+	208: true, 209: true, 210: true, 211: true, 212: true, 213: true, 214: true, 215: true,
+	216: true, 217: true, 218: true, 219: true, 220: true, 221: true, 222: true, 223: true,
+	224: true, 225: true, 226: true, 227: true, 228: true, 229: true, 230: true, 231: true,
+	232: true, 233: true, 234: true, 235: true, 236: true, 237: true, 238: true, 239: true,
+	240: true, 241: true, 242: true, 243: true, 244: true, 245: true, 246: true, 247: true,
+	248: true, 249: true, 250: true, 251: true, 252: true, 253: true, 254: true, 255: true,
 }
 
 func (s *Scanner) scanFast(dst []Span, src string, kind uint8) ([]Span, scanState) {
@@ -61,23 +98,21 @@ func (s *Scanner) scanFast(dst []Span, src string, kind uint8) ([]Span, scanStat
 	return s.lang.lineJSPrepared(s.p, dst, src, 0, s.st, &s.dels, &s.hd, 0, slab.TokenMax)
 }
 
-// scanFastQuoted scans a single-line quoted string starting at src[i] (where
-// src[i] == q) in one pass, splitting backslash escapes, printf verbs, and
-// Rust format braces without double-scanning.
+// scanFastQuoted finishes scanning a single-line quoted string starting at
+// src[seg] (where src[seg] == q) from the first interesting byte at src[j],
+// splitting backslash escapes, printf verbs, and Rust format braces in one pass.
 //
 //go:noinline
-func scanFastQuoted(dst []Span, src string, i int, q byte, lits literalFlags, allowPyKey bool) ([]Span, int, bool) {
+func scanFastQuoted(dst []Span, src string, seg, j int, q byte, lits literalFlags, allowPyKey bool) ([]Span, int, bool) {
 	n := len(src)
-	seg := i
-	j := i + 1
 	hasPrintf := lits&litPrintf != 0
 	hasBrace := lits&litBraceFmt != 0
-	for j < n {
+	for uint(j) < uint(n) {
 		b := src[j]
 		if b == q {
 			end := j + 1
 			if seg < end {
-				dst = pushSpan(dst, seg, end, String)
+				dst = append(dst, Span{int32(seg), int32(end), String})
 			}
 			return dst, end, true
 		}
@@ -95,9 +130,9 @@ func scanFastQuoted(dst []Span, src string, i int, q byte, lits literalFlags, al
 		}
 		if el > 0 {
 			if seg < j {
-				dst = pushSpan(dst, seg, j, String)
+				dst = append(dst, Span{int32(seg), int32(j), String})
 			}
-			dst = pushSpan(dst, j, j+el, Escape)
+			dst = append(dst, Span{int32(j), int32(j + el), Escape})
 			j += el
 			seg = j
 			continue
@@ -191,67 +226,67 @@ func scanFastInterp(l *Language, p *prepared, dst []Span, src string, start, bod
 func scanFastNum(src string, i int, lits literalFlags, numSuffix bool) int {
 	n := len(src)
 	end := i + 1
-	if src[i] == '0' && end < n {
+	if uint(i) < uint(n) && src[i] == '0' && uint(end) < uint(n) {
 		switch src[end] {
 		case 'x', 'X':
 			end++
-			for end < n && (charClass[src[end]]&ccHex != 0 || src[end] == '_') {
+			for uint(end) < uint(n) && (charClass[src[end]]&ccHex != 0 || src[end] == '_') {
 				end++
 			}
-			if end < n && (src[end] == '.' || src[end] == 'p' || src[end] == 'P' || (numSuffix && identContTable[src[end]])) {
+			if uint(end) < uint(n) && (src[end] == '.' || src[end] == 'p' || src[end] == 'P' || (numSuffix && identContTable[src[end]])) {
 				return scanNumber(src, i, lits, numSuffix)
 			}
 			return end
 		case 'b', 'B':
 			end++
-			for end < n && (src[end] == '0' || src[end] == '1' || src[end] == '_') {
+			for uint(end) < uint(n) && (src[end] == '0' || src[end] == '1' || src[end] == '_') {
 				end++
 			}
-			if end < n && numSuffix && identContTable[src[end]] {
+			if uint(end) < uint(n) && numSuffix && identContTable[src[end]] {
 				return scanNumber(src, i, lits, numSuffix)
 			}
 			return end
 		case 'o', 'O':
 			end++
-			for end < n && ((src[end] >= '0' && src[end] <= '7') || src[end] == '_') {
+			for uint(end) < uint(n) && ((src[end] >= '0' && src[end] <= '7') || src[end] == '_') {
 				end++
 			}
-			if end < n && numSuffix && identContTable[src[end]] {
+			if uint(end) < uint(n) && numSuffix && identContTable[src[end]] {
 				return scanNumber(src, i, lits, numSuffix)
 			}
 			return end
 		}
 	}
-	for end < n && (isDigit(src[end]) || src[end] == '_') {
+	for uint(end) < uint(n) && (isDigit(src[end]) || src[end] == '_') {
 		end++
 	}
-	if end < n && src[end] == '.' && end+1 < n && isDigit(src[end+1]) {
+	if uint(end+1) < uint(n) && src[end] == '.' && isDigit(src[end+1]) {
 		end += 2
-		for end < n && (isDigit(src[end]) || src[end] == '_') {
+		for uint(end) < uint(n) && (isDigit(src[end]) || src[end] == '_') {
 			end++
 		}
 	}
-	if end < n && (src[end] == 'e' || src[end] == 'E') {
+	if uint(end) < uint(n) && (src[end] == 'e' || src[end] == 'E') {
 		k := end + 1
-		if k < n && (src[k] == '+' || src[k] == '-') {
+		if uint(k) < uint(n) && (src[k] == '+' || src[k] == '-') {
 			k++
 		}
-		if k < n && isDigit(src[k]) {
+		if uint(k) < uint(n) && isDigit(src[k]) {
 			end = k + 1
-			for end < n && (isDigit(src[end]) || src[end] == '_') {
+			for uint(end) < uint(n) && (isDigit(src[end]) || src[end] == '_') {
 				end++
 			}
 		}
 	}
-	if end < n && ((numSuffix && identContTable[src[end]]) || src[end] == '\'') {
+	if uint(end) < uint(n) && ((numSuffix && identContTable[src[end]]) || src[end] == '\'') {
 		return scanNumber(src, i, lits, numSuffix)
 	}
 	return end
 }
 
-// lineCodeFast is a minimal, register-resident single-line scanner for Go,
-// Rust, Python, C, C++, and other non-JS/non-JSX languages using a single
-// inline append tail to stay both fast and compact.
+// lineCodeFast is a register-resident single-line scanner for Go, Rust, Python,
+// C, C++, and other C/hash-style languages using packed uint64 keyword lookup,
+// single-pass string scanning, and a direct-write output buffer.
 func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	n := len(src)
 	i := 0
@@ -318,11 +353,18 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 	}
 
 	first := 0
-	for first < n && (src[first] == ' ' || src[first] == '\t') {
-		first++
+	if uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+		if first+8 <= n && src[first] == ' ' {
+			first = skipSpacesLong(src, first)
+		} else {
+			first++
+			for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+				first++
+			}
+		}
 	}
 	if i == 0 {
-		if first >= n || src[first] == '\r' {
+		if uint(first) >= uint(n) || src[first] == '\r' {
 			return dst, 0
 		}
 		if p.has(pfPreproc) && src[first] == '#' {
@@ -331,87 +373,103 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		i = first
 	}
 
-	baseLen := len(dst)
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
+
 	disp := &p.dispatch
-	tab := p.wordTab
-	wmask := p.wordMask
-	wbase := p.wordBase
+	ftab := p.fastTab
+	fmask := uint64(len(ftab) - 1)
 	lits := p.lits
 	numSuffix := p.has(pfNumSuffix)
 	hasRaw := p.has(pfHasRaw)
 	plainHooks := p.has(pfPlainHooks)
+	strMask := smDbl | smBackslash
+	if lits&litPrintf != 0 {
+		strMask |= smPercent
+	}
+	if lits&litBraceFmt != 0 {
+		strMask |= smBrace
+	}
 	maybeTypeDecl := false
 
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
-		dc := uint8(dispIdent)
-		if c < 128 {
-			dc = disp[c]
-		}
-		switch dc {
+		switch disp[c] {
 		case dispSpace:
 			i++
-			for i < n && (src[i] == ' ' || src[i] == '\t') {
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 				i++
 			}
 			continue
 		case dispIdent:
 			end = i + 1
-			for end < n && identContTable[src[end]] {
+			for uint(end) < uint(n) && identContTable[src[end]] {
 				end++
 			}
 			ln := end - i
-			if ln <= 3 && end < n {
+			if ln <= 3 && uint(end) < uint(n) {
 				nb := src[end]
 				if (nb == '"' || nb == '\'' || nb == '#') &&
 					((hasRaw && p.rawFirst.has(c)) || (lits&litRust != 0 && c == 'r' && nb == '#')) {
 					if p.has(pfRawPython) && ln == 1 && (c == 'f' || c == 'F') && (nb == '"' || nb == '\'') &&
 						!(end+2 < n && src[end+1] == nb && src[end+2] == nb) {
-						if dst2, end2, _, ok := scanFastInterp(l, p, dst, src, i, end+1, nb, false); ok {
-							dst = dst2
+						if dst2, end2, _, ok := scanFastInterp(l, p, out[:pos], src, i, end+1, nb, false); ok {
+							out = dst2[:cap(dst2)]
+							pos = len(dst2)
 							maybeTypeDecl = false
 							i = end2
 							continue
 						}
 					}
-					return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
 			}
 			prevDecl := maybeTypeDecl
 			maybeTypeDecl = false
 
-			if lits&litRust != 0 && end < n && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
+			if lits&litRust != 0 && uint(end) < uint(n) && src[end] == '!' && (end+1 >= n || src[end+1] != '=') {
 				end++
 				cls = Function
 				goto emit
 			}
 
-			if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
-				w := src[i:end]
-				h := wordHash(w)
-				tagLen := (h>>wsTagShift)<<wsTagShift | uint32(ln)<<wsLenShift
-				e := tab[h&wmask]
-				if e != 0 {
-					if e&wsTagLenM == tagLen && e&0x1f != uint32(ctxSentinel) {
-						off := (e >> wsOffShift) & wsOffMask
-						if wbase[off:off+uint32(ln)] == w {
-							maybeTypeDecl = e&wsTypeDecl != 0
-							cls = Class(e & 0x1f)
-							goto emit
+			if ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
+				var isDecl, hit bool
+				if ln <= 7 && len(ftab) > 0 {
+					var key uint64
+					if i+8 <= n {
+						s8 := src[i : i+8]
+						key = (uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
+							uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56) & fastLenMask[ln]
+					} else {
+						key = packWord7(src[i:end])
+					}
+					slot := ((key * fastFibMul) >> 54) & fmask
+					e := ftab[slot]
+					if e != 0 {
+						if e&fastKeyMask == key {
+							cls = Class((e >> fastClsShift) & 0x1f)
+							isDecl = e&fastTypeDecl != 0
+							hit = true
+						} else {
+							cls, isDecl, hit = p.lookupFastProbe(key, slot)
 						}
 					}
-					if c2, isDecl, hit := p.lookupWordProbe(w, h); hit && c2 != ctxSentinel {
-						maybeTypeDecl = isDecl
-						cls = c2
-						goto emit
-					}
+				} else if len(p.wordTab) > 0 {
+					w := src[i:end]
+					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
+				}
+				if hit && cls != ctxSentinel {
+					maybeTypeDecl = isDecl
+					goto emit
 				}
 			}
 
 			if !prevDecl && !plainHooks {
-				if end < n && src[end] == '(' {
+				if uint(end) < uint(n) && src[end] == '(' {
 					if c >= 'A' && c <= 'Z' && prevWordIs(src, i, "new") {
 						cls = Type
 					} else {
@@ -419,22 +477,53 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					}
 					goto emit
 				}
-				if c >= 'a' && c <= 'z' && (lits&litRust == 0 || ((i == 0 || src[i-1] != '.') && (end >= n || src[end] != ':'))) {
-					if end == n {
-						i = end
-						continue
-					}
-					nb := src[end]
-					if nb != '<' && nb != '[' && nb != ' ' && nb != '\t' {
-						i = end
-						continue
-					}
-					if (nb == ' ' || nb == '\t') && (end+1 < n && src[end+1] != '(' && src[end+1] != ' ' && src[end+1] != '\t') {
-						i = end
-						continue
+				if c >= 'a' && c <= 'z' {
+					if lits&litRust != 0 && i > 0 && src[i-1] == '.' {
+						if uint(end) >= uint(n) || (src[end] != ':' && src[end] != '<' && src[end] != '[' && src[end] != ' ' && src[end] != '\t') {
+							cls = Property
+							goto emit
+						}
+					} else if lits&litRust != 0 && uint(end) < uint(n) && src[end] == ':' && (end+1 >= n || src[end+1] != ':') {
+						if i == first {
+							cls = Property
+							goto emit
+						}
+					} else {
+						if uint(end) >= uint(n) {
+							i = end
+							continue
+						}
+						nb := src[end]
+						if nb == ' ' || nb == '\t' {
+							k := end + 1
+							for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+								k++
+							}
+							if uint(k) >= uint(n) || src[k] != '(' {
+								i = end
+								continue
+							}
+						} else if nb != '<' && nb != '[' && (lits&litRust == 0 || nb != ':' || end+2 >= n || src[end+1] != ':' || src[end+2] != '<') {
+							i = end
+							continue
+						}
 					}
 				} else if c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.') {
-					if end == n || (src[end] != '<' && src[end] != '[' && src[end] != ' ' && src[end] != '\t') {
+					if uint(end) >= uint(n) {
+						cls = Type
+						goto emit
+					}
+					nb := src[end]
+					if nb == ' ' || nb == '\t' {
+						k := end + 1
+						for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+							k++
+						}
+						if uint(k) >= uint(n) || src[k] != '(' {
+							cls = Type
+							goto emit
+						}
+					} else if nb != '<' && nb != '[' {
 						cls = Type
 						goto emit
 					}
@@ -449,7 +538,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 		case dispPunct:
 			maybeTypeDecl = false
-			if c == '.' && i+1 < n && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
+			if c == '.' && uint(i+1) < uint(n) && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
 				end = scanNumber(src, i, lits, numSuffix)
 				cls = Number
 				goto emit
@@ -461,9 +550,9 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		case dispOp:
 			maybeTypeDecl = false
 			end = i + 1
-			for end < n {
+			for uint(end) < uint(n) {
 				nb := src[end]
-				if nb < 128 && disp[nb] == dispOp {
+				if disp[nb] == dispOp {
 					end++
 					continue
 				}
@@ -483,22 +572,24 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			goto emit
 
 		case dispSlash:
-			if i+1 < n && src[i+1] == '/' {
-				if p.docFirst.has('/') && i+2 < n && (src[i+2] == '/' || (lits&litRust != 0 && src[i+2] == '!')) {
-					cls = Doc
-					if i+3 < n && src[i+2] == '/' && src[i+3] == '/' {
-						cls = Comment
+			if uint(i+1) < uint(n) && src[i+1] == '/' {
+				cls = Comment
+				if p.docFirst.has('/') && uint(i+2) < uint(n) && (src[i+2] == '/' || (lits&litRust != 0 && src[i+2] == '!')) {
+					if l.docCmt == docQuadSlash || i+3 >= n || src[i+2] != '/' || src[i+3] != '/' {
+						cls = Doc
 					}
-					return append(dst, Span{int32(i), int32(n), cls}), 0
+				} else if lits&litGo != 0 && i == first && uint(i+2) < uint(n) && (src[i+2] == 'g' || src[i+2] == '+') {
+					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
-				if lits&litGo != 0 && i == first && i+2 < n && (src[i+2] == 'g' || src[i+2] == '+') {
-					return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+				if uint(pos) < uint(len(out)) {
+					out[pos] = Span{int32(i), int32(n), cls}
+					return out[:pos+1], 0
 				}
-				return append(dst, Span{int32(i), int32(n), Comment}), 0
+				return append(out[:pos], Span{int32(i), int32(n), cls}), 0
 			}
-			if i+1 < n && src[i+1] == '*' {
+			if uint(i+1) < uint(n) && src[i+1] == '*' {
 				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Index(src[i+2:], "/*") >= 0) {
-					return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
 				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
 					maybeTypeDecl = false
@@ -506,7 +597,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					cls = Comment
 					goto emit
 				}
-				dst = pushSpan(dst, i, n, Comment)
+				dst = pushSpan(out[:pos], i, n, Comment)
 				if p.has(pfNest) {
 					return dst, blockState(false, 1)
 				}
@@ -514,17 +605,21 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			}
 			maybeTypeDecl = false
 			end = i + 1
-			for end < n && src[end] < 128 && disp[src[end]] == dispOp {
+			for uint(end) < uint(n) && disp[src[end]] == dispOp {
 				end++
 			}
 			cls = Operator
 			goto emit
 
 		case dispHash:
-			if p.docFirst.has('#') && i+1 < n && src[i+1] == '#' {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+			if p.docFirst.has('#') && uint(i+1) < uint(n) && src[i+1] == '#' {
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
-			return append(dst, Span{int32(i), int32(n), Comment}), 0
+			if uint(pos) < uint(len(out)) {
+				out[pos] = Span{int32(i), int32(n), Comment}
+				return out[:pos+1], 0
+			}
+			return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
 
 		case dispQuote:
 			maybeTypeDecl = false
@@ -535,27 +630,34 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = String
 						goto emit
 					}
-					return pushSpan(dst, i, n, String), stringState(int(p.quoteDbl)-1, true)
+					return pushSpan(out[:pos], i, n, String), stringState(int(p.quoteDbl)-1, true)
 				}
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
-			if k := strings.IndexByte(src[i+1:], '"'); k >= 0 {
-				body := src[i+1 : i+1+k]
-				if strings.IndexByte(body, '\\') < 0 &&
-					(lits&litPrintf == 0 || strings.IndexByte(body, '%') < 0) &&
-					(lits&litBraceFmt == 0 || (strings.IndexByte(body, '{') < 0 && strings.IndexByte(body, '}') < 0)) {
-					end = i + k + 2
+			j := i + 1
+			if strMask == smDbl|smBackslash && j+16 <= n {
+				j = scanQuoteBackslashLong(src, j, '"')
+			} else {
+				for uint(j) < uint(n) && strStop[src[j]]&strMask == 0 {
+					j++
+				}
+			}
+			if uint(j) < uint(n) {
+				if src[j] == '"' {
+					end = j + 1
 					cls = String
 					goto emit
 				}
 				var closed bool
-				dst, end, closed = scanFastQuoted(dst, src, i, '"', lits, p.has(pfRawPython))
+				dst2, end2, closed := scanFastQuoted(out[:pos], src, i, j, '"', lits, p.has(pfRawPython))
 				if closed {
-					i = end
+					out = dst2[:cap(dst2)]
+					pos = len(dst2)
+					i = end2
 					continue
 				}
 			}
-			return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 
 		case dispOther:
 			maybeTypeDecl = false
@@ -564,6 +666,14 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 		default:
 			maybeTypeDecl = false
+			if c == '@' && p.atPrefix == atDecorator && uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
+				end = i + 2
+				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '.') {
+					end++
+				}
+				cls = Tag
+				goto emit
+			}
 			if c == '`' && p.quoteTick != 0 {
 				rule := &l.stringRules()[p.quoteTick-1]
 				if rule.Escape == 0 && rule.MultiLine && !rule.Repeat && rule.Interp == interpNone {
@@ -572,14 +682,14 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = String
 						goto emit
 					}
-					return pushSpan(dst, i, n, String), stringState(int(p.quoteTick)-1, false)
+					return pushSpan(out[:pos], i, n, String), stringState(int(p.quoteTick)-1, false)
 				}
 			}
 			if c == '\'' {
 				if lits&litRust != 0 {
-					if i+1 < n && isIdentStart(src[i+1]) {
+					if uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
 						end = i + 2
-						for end < n && identContTable[src[end]] {
+						for uint(end) < uint(n) && identContTable[src[end]] {
 							end++
 						}
 						if end >= n || src[end] != '\'' {
@@ -591,37 +701,52 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						cls = String
 						goto emit
 					}
-					return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
 				if p.quoteSgl != 0 && !(i+2 < n && src[i+1] == '\'' && src[i+2] == '\'') {
-					if k := strings.IndexByte(src[i+1:], '\''); k >= 0 {
-						body := src[i+1 : i+1+k]
-						if strings.IndexByte(body, '\\') < 0 && (lits&litPrintf == 0 || strings.IndexByte(body, '%') < 0) {
-							end = i + k + 2
+					sglMask := smSgl | smBackslash
+					if lits&litPrintf != 0 {
+						sglMask |= smPercent
+					}
+					j := i + 1
+					for uint(j) < uint(n) && strStop[src[j]]&sglMask == 0 {
+						j++
+					}
+					if uint(j) < uint(n) {
+						if src[j] == '\'' {
+							end = j + 1
 							cls = String
 							goto emit
 						}
-						var closed bool
-						dst, end, closed = scanFastQuoted(dst, src, i, '\'', lits, p.has(pfRawPython))
+						dst2, end2, closed := scanFastQuoted(out[:pos], src, i, j, '\'', lits, p.has(pfRawPython))
 						if closed {
-							i = end
+							out = dst2[:cap(dst2)]
+							pos = len(dst2)
+							i = end2
 							continue
 						}
 					}
 				}
 			}
-			return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 		}
 	emit:
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, 0
+	return out[:pos], 0
 }
 
 // lineJSFast is a dedicated, register-resident single-line scanner for
-// JavaScript, TypeScript, and TSX (when in modeJS), using a single inline
-// append tail.
+// JavaScript, TypeScript, and TSX (when in modeJS), using packed uint64
+// keyword lookup, single-pass string scanning, and a direct-write buffer.
 func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	n := len(src)
 	jsx := l.hasFlag(lfJSX)
@@ -669,21 +794,30 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 	}
 
 	first := 0
-	for first < n && (src[first] == ' ' || src[first] == '\t') {
-		first++
+	if uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+		if first+8 <= n && src[first] == ' ' {
+			first = skipSpacesLong(src, first)
+		} else {
+			first++
+			for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+				first++
+			}
+		}
 	}
 	if i == 0 {
-		if first >= n || src[first] == '\r' {
+		if uint(first) >= uint(n) || src[first] == '\r' {
 			return dst, st & stateExpr
 		}
 		i = first
 	}
 
-	baseLen := len(dst)
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
+
 	disp := &p.dispatch
-	tab := p.wordTab
-	wmask := p.wordMask
-	wbase := p.wordBase
+	ftab := p.fastTab
+	fmask := uint64(len(ftab) - 1)
 
 	var braceDepth uint8
 	maybeTypeDecl := false
@@ -694,22 +828,18 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
-		dc := uint8(dispIdent)
-		if c < 128 {
-			dc = disp[c]
-		}
-		switch dc {
+		switch disp[c] {
 		case dispSpace:
 			i++
-			for i < n && (src[i] == ' ' || src[i] == '\t') {
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 				i++
 			}
 			continue
 		case dispIdent:
 			end = i + 1
-			for end < n && identContTable[src[end]] {
+			for uint(end) < uint(n) && identContTable[src[end]] {
 				end++
 			}
 			ln := end - i
@@ -719,25 +849,31 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			exprKnown = true
 			exprVal = 0
 
-			if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
-				w := src[i:end]
-				h := wordHash(w)
-				tagLen := (h>>wsTagShift)<<wsTagShift | uint32(ln)<<wsLenShift
-				e := tab[h&wmask]
+			if ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
 				var isDecl, hit bool
-				if e != 0 {
-					if e&wsTagLenM == tagLen && e&0x1f != uint32(ctxSentinel) {
-						off := (e >> wsOffShift) & wsOffMask
-						if wbase[off:off+uint32(ln)] == w {
-							cls = Class(e & 0x1f)
-							isDecl = e&wsTypeDecl != 0
+				if ln <= 7 && len(ftab) > 0 {
+					var key uint64
+					if i+8 <= n {
+						s8 := src[i : i+8]
+						key = (uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
+							uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56) & fastLenMask[ln]
+					} else {
+						key = packWord7(src[i:end])
+					}
+					slot := ((key * fastFibMul) >> 54) & fmask
+					e := ftab[slot]
+					if e != 0 {
+						if e&fastKeyMask == key {
+							cls = Class((e >> fastClsShift) & 0x1f)
+							isDecl = e&fastTypeDecl != 0
 							hit = true
 						} else {
-							cls, isDecl, hit = p.lookupWordProbe(w, h)
+							cls, isDecl, hit = p.lookupFastProbe(key, slot)
 						}
-					} else {
-						cls, isDecl, hit = p.lookupWordProbe(w, h)
 					}
+				} else if len(p.wordTab) > 0 {
+					w := src[i:end]
+					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
 				}
 				if hit {
 					if cls == ctxSentinel {
@@ -750,10 +886,10 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 						}
 					} else {
 						if cls == Keyword {
-							if w == "case" {
+							if ln == 4 && src[i:end] == "case" {
 								afterCase = true
-							} else if !afterCase && end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') {
-								if (w != "default" || !isSwitchDefault(src, i, end, first, braceDepth)) && keyFollowsSep(src, end, ':', litJS) {
+							} else if !afterCase && uint(end) < uint(n) && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') {
+								if (ln != 7 || src[i:end] != "default" || !isSwitchDefault(src, i, end, first, braceDepth)) && keyFollowsSep(src, end, ':', litJS) {
 									cls = Key
 								}
 							}
@@ -768,7 +904,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			}
 
 			if !prevDecl {
-				if end < n && src[end] == '(' {
+				if uint(end) < uint(n) && src[end] == '(' {
 					if c >= 'A' && c <= 'Z' && prevWordIs(src, i, "new") {
 						cls = Type
 					} else {
@@ -778,12 +914,26 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				}
 				if c >= 'a' && c <= 'z' {
 					if i > 0 && src[i-1] == '.' && (i < 2 || (src[i-2] != '.' && src[i-2] != '?')) {
-						if end == n || (src[end] != '?' && src[end] != '<' && src[end] != '[' && src[end] != '`' && src[end] != '=' && src[end] != ' ' && src[end] != '\t') {
+						if uint(end) >= uint(n) {
+							cls = Property
+							goto emit
+						}
+						nb := src[end]
+						if nb == ' ' || nb == '\t' {
+							k := end + 1
+							for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+								k++
+							}
+							if uint(k) >= uint(n) || (src[k] != '(' && src[k] != ':' && src[k] != '=' && src[k] != '`') {
+								cls = Property
+								goto emit
+							}
+						} else if nb != '?' && nb != '<' && nb != '[' && nb != '`' && nb != '=' {
 							cls = Property
 							goto emit
 						}
 					} else {
-						if end == n {
+						if uint(end) >= uint(n) {
 							i = end
 							continue
 						}
@@ -796,14 +946,14 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 							i = end
 							continue
 						}
-						if (nb == ' ' || nb == '\t') && end+1 < n {
+						if (nb == ' ' || nb == '\t') && uint(end+1) < uint(n) {
 							nb2 := src[end+1]
 							if nb2 == '=' {
 								k := end + 2
-								for k < n && (src[k] == ' ' || src[k] == '\t') {
+								for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
 									k++
 								}
-								if k >= n || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
+								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
 									i = end
 									continue
 								}
@@ -815,11 +965,25 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 					}
 				} else if c >= 'A' && c <= 'Z' && ln >= 2 {
 					if src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.') {
-						if end == n || (src[end] != '<' && src[end] != '[' && src[end] != '?' && src[end] != ':' && src[end] != '=' && src[end] != '`' && src[end] != ' ' && src[end] != '\t') {
+						if uint(end) >= uint(n) {
 							cls = Type
 							goto emit
 						}
-					} else if src[i+1] >= 'A' && src[i+1] <= 'Z' && (end == n || (src[end] != ':' && src[end] != '?' && src[end] != '=' && src[end] != '`')) {
+						nb := src[end]
+						if nb == ' ' || nb == '\t' {
+							k := end + 1
+							for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+								k++
+							}
+							if uint(k) >= uint(n) || (src[k] != '(' && src[k] != ':' && src[k] != '?' && src[k] != '=' && src[k] != '`') {
+								cls = Type
+								goto emit
+							}
+						} else if nb != '<' && nb != '[' && nb != '?' && nb != ':' && nb != '=' && nb != '`' {
+							cls = Type
+							goto emit
+						}
+					} else if src[i+1] >= 'A' && src[i+1] <= 'Z' && (uint(end) >= uint(n) || (src[end] != ':' && src[end] != '?' && src[end] != '=' && src[end] != '`')) {
 						shouted := true
 						for k := i + 2; k < end; k++ {
 							ch := src[k]
@@ -837,19 +1001,19 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			}
 
 			cls = l.classify(p, src, i, end, first, braceDepth)
-			if cls == Plain && end < n {
+			if cls == Plain && uint(end) < uint(n) {
 				nb := src[end]
 				if nb == '=' || nb == '`' || nb == ' ' || nb == '\t' {
 					j := end
-					for j < n && (src[j] == ' ' || src[j] == '\t') {
+					for uint(j) < uint(n) && (src[j] == ' ' || src[j] == '\t') {
 						j++
 					}
-					if j < n && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
+					if uint(j) < uint(n) && (src[j] == '=' || src[j] == '`') && jsFuncDecl(src, end) {
 						cls = Function
 					}
 				}
 			}
-			if !afterCase && (cls == Plain || cls == Type) && end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
+			if !afterCase && (cls == Plain || cls == Type) && uint(end) < uint(n) && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
 				cls = Key
 			}
 			if cls != Plain {
@@ -861,7 +1025,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 		case dispPunct:
 			maybeTypeDecl = false
 			hasToken = true
-			if c == '.' && i+1 < n && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
+			if c == '.' && uint(i+1) < uint(n) && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
 				end = scanNumber(src, i, litJS, true)
 				exprKnown = true
 				exprVal = 0
@@ -898,23 +1062,23 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			maybeTypeDecl = false
 			hasToken = true
 			if c == '?' && (i+1 >= n || (src[i+1] != '?' && src[i+1] != '.' && src[i+1] != ']' && src[i+1] != ',')) {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
 			end = i + 1
 			if c == '?' {
-				if end < n && src[end] == '?' {
+				if uint(end) < uint(n) && src[end] == '?' {
 					end++
-					if end < n && src[end] == '=' {
+					if uint(end) < uint(n) && src[end] == '=' {
 						end++
 					}
 				}
 			} else if c == ':' {
 				afterCase = false
-				if end < n && (src[end] == ':' || src[end] == '=') {
+				if uint(end) < uint(n) && (src[end] == ':' || src[end] == '=') {
 					end++
 				}
 			} else {
-				for end < n && src[end] < 128 && disp[src[end]] == dispOp && src[end] != '?' && src[end] != ':' {
+				for uint(end) < uint(n) && disp[src[end]] == dispOp && src[end] != '?' && src[end] != ':' {
 					end++
 				}
 			}
@@ -940,23 +1104,32 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 			hasToken = true
 			exprKnown = true
 			exprVal = 0
-			if k := strings.IndexByte(src[i+1:], '"'); k >= 0 {
-				if strings.IndexByte(src[i+1:i+1+k], '\\') < 0 {
-					end = i + k + 2
+			j := i + 1
+			if j+16 <= n {
+				j = scanQuoteBackslashLong(src, j, '"')
+			} else {
+				for uint(j) < uint(n) && strStop[src[j]]&(smDbl|smBackslash) == 0 {
+					j++
+				}
+			}
+			if uint(j) < uint(n) {
+				if src[j] == '"' {
+					end = j + 1
 					cls = String
-					if !afterCase && end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
+					if !afterCase && uint(end) < uint(n) && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
 						cls = Key
 					}
 					goto emit
 				}
-				var closed bool
-				dst, end, closed = scanFastQuoted(dst, src, i, '"', 0, false)
+				dst2, end2, closed := scanFastQuoted(out[:pos], src, i, j, '"', 0, false)
 				if closed {
-					i = end
+					out = dst2[:cap(dst2)]
+					pos = len(dst2)
+					i = end2
 					continue
 				}
 			}
-			return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 
 		case dispOther:
 			maybeTypeDecl = false
@@ -966,8 +1139,13 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 		default:
 			maybeTypeDecl = false
 			if c == '/' {
-				if i+1 < n && src[i+1] == '/' {
-					dst = pushSpan(dst, i, n, Comment)
+				if uint(i+1) < uint(n) && src[i+1] == '/' {
+					if uint(pos) < uint(len(out)) {
+						out[pos] = Span{int32(i), int32(n), Comment}
+						dst = out[:pos+1]
+					} else {
+						dst = append(out[:pos], Span{int32(i), int32(n), Comment})
+					}
 					if !hasToken {
 						return dst, st & stateExpr
 					}
@@ -976,16 +1154,16 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 					}
 					return dst, exprCarry(src[:i], st)
 				}
-				if i+1 < n && src[i+1] == '*' {
+				if uint(i+1) < uint(n) && src[i+1] == '*' {
 					if isDocBlock(src[i:], "/*", "*/") {
-						return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+						return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 					}
 					if k := strings.Index(src[i+2:], "*/"); k >= 0 {
 						end = i + 2 + k + 2
 						cls = Comment
 						goto emit
 					}
-					dst = pushSpan(dst, i, n, Comment)
+					dst = pushSpan(out[:pos], i, n, Comment)
 					ret := stateBlock
 					if !hasToken {
 						ret |= st & stateExpr
@@ -996,7 +1174,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 					}
 					return dst, ret
 				}
-				if i+1 < n && src[i+1] != '=' && ((exprKnown && exprVal != 0) || (!exprKnown && exprOKAt(src, i, st))) {
+				if uint(i+1) < uint(n) && src[i+1] != '=' && ((exprKnown && exprVal != 0) || (!exprKnown && exprOKAt(src, i, st))) {
 					if reEnd, ok := scanRegex(src, i+1); ok {
 						hasToken = true
 						exprKnown = true
@@ -1010,7 +1188,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				exprKnown = true
 				exprVal = stateExpr
 				end = i + 1
-				if end < n && src[end] == '=' {
+				if uint(end) < uint(n) && src[end] == '=' {
 					end++
 				}
 				cls = Operator
@@ -1020,37 +1198,47 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				hasToken = true
 				exprKnown = true
 				exprVal = 0
-				if k := strings.IndexByte(src[i+1:], '\''); k >= 0 {
-					if strings.IndexByte(src[i+1:i+1+k], '\\') < 0 {
-						end = i + k + 2
+				j := i + 1
+				if j+16 <= n {
+					j = scanQuoteBackslashLong(src, j, '\'')
+				} else {
+					for uint(j) < uint(n) && strStop[src[j]]&(smSgl|smBackslash) == 0 {
+						j++
+					}
+				}
+				if uint(j) < uint(n) {
+					if src[j] == '\'' {
+						end = j + 1
 						cls = String
-						if !afterCase && end < n && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
+						if !afterCase && uint(end) < uint(n) && (src[end] == ':' || src[end] == '?' || src[end] == ' ' || src[end] == '\t') && keyFollowsSep(src, end, ':', litJS) {
 							cls = Key
 						}
 						goto emit
 					}
-					var closed bool
-					dst, end, closed = scanFastQuoted(dst, src, i, '\'', 0, false)
+					dst2, end2, closed := scanFastQuoted(out[:pos], src, i, j, '\'', 0, false)
 					if closed {
-						i = end
+						out = dst2[:cap(dst2)]
+						pos = len(dst2)
+						i = end2
 						continue
 					}
 				}
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
 			if c == '`' {
 				hasToken = true
 				exprKnown = true
 				exprVal = 0
-				if dst2, end2, closed, ok := scanFastInterp(l, p, dst, src, i, i+1, '`', true); ok {
-					dst = dst2
+				if dst2, end2, closed, ok := scanFastInterp(l, p, out[:pos], src, i, i+1, '`', true); ok {
 					if !closed {
-						return dst, stringState(int(p.quoteTick)-1, false)
+						return dst2, stringState(int(p.quoteTick)-1, false)
 					}
+					out = dst2[:cap(dst2)]
+					pos = len(dst2)
 					i = end2
 					continue
 				}
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
 			if jsx && (c == '{' || c == '}') {
 				hasToken = true
@@ -1075,60 +1263,86 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				exprKnown = true
 				exprVal = stateExpr
 				end = i + 1
-				for end < n && (src[end] == '<' || (src[end] < 128 && disp[src[end]] == dispOp && src[end] != '?' && src[end] != ':')) {
+				for uint(end) < uint(n) && (src[end] == '<' || (disp[src[end]] == dispOp && src[end] != '?' && src[end] != ':')) {
 					end++
 				}
 				cls = Operator
 				goto emit
 			}
-			return l.lineJSPrepared(p, dst[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 		}
 	emit:
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
 
 	if !hasToken {
-		return dst, st & stateExpr
+		return out[:pos], st & stateExpr
 	}
 	if exprKnown {
-		return dst, exprVal
+		return out[:pos], exprVal
 	}
-	return dst, exprCarry(src, st)
+	return out[:pos], exprCarry(src, st)
 }
 
-// lineJSONFast scans JSON and JSONC lines using SIMD strings.IndexByte and a
-// single inline append tail.
+// lineJSONFast scans JSON and JSONC lines using single-pass string scanning
+// and a direct-write output buffer.
 func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	if st != 0 {
 		return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 	}
 	n := len(src)
-	baseLen := len(dst)
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
 	i := 0
+	if uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
+		if i+8 <= n && src[i] == ' ' {
+			i = skipSpacesLong(src, i)
+		} else {
+			i++
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
+				i++
+			}
+		}
+	}
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
 		switch c {
 		case ' ', '\t', '\r':
 			i++
-			for i < n && (src[i] == ' ' || src[i] == '\t') {
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 				i++
 			}
 			continue
 		case '"':
-			k := strings.IndexByte(src[i+1:], '"')
-			if k < 0 || strings.IndexByte(src[i+1:i+1+k], '\\') >= 0 {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			j := i + 1
+			if j+16 <= n {
+				j = scanQuoteBackslashLong(src, j, '"')
+			} else {
+				for uint(j) < uint(n) && strStop[src[j]]&(smDbl|smBackslash) == 0 {
+					j++
+				}
 			}
-			end = i + k + 2
-			j := end
-			for j < n && (src[j] == ' ' || src[j] == '\t') {
-				j++
+			if uint(j) >= uint(n) || src[j] != '"' {
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			}
+			end = j + 1
+			k := end
+			for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+				k++
 			}
 			cls = String
-			if j < n && src[j] == ':' {
+			if uint(k) < uint(n) && src[k] == ':' {
 				cls = Key
 			}
 		case '{', '}', '[', ']', ',':
@@ -1139,7 +1353,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			cls = Operator
 		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 			end = i + 1
-			for end < n && (isDigit(src[end]) || src[end] == '.' || src[end] == 'e' || src[end] == 'E' || src[end] == '+' || src[end] == '-') {
+			for uint(end) < uint(n) && (isDigit(src[end]) || src[end] == '.' || src[end] == 'e' || src[end] == 'E' || src[end] == '+' || src[end] == '-') {
 				end++
 			}
 			cls = Number
@@ -1149,7 +1363,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				cls = Boolean
 				break
 			}
-			for i < n && identContTable[src[i]] {
+			for uint(i) < uint(n) && identContTable[src[i]] {
 				i++
 			}
 			continue
@@ -1159,7 +1373,7 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				cls = Boolean
 				break
 			}
-			for i < n && identContTable[src[i]] {
+			for uint(i) < uint(n) && identContTable[src[i]] {
 				i++
 			}
 			continue
@@ -1169,28 +1383,32 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				cls = Constant
 				break
 			}
-			for i < n && identContTable[src[i]] {
+			for uint(i) < uint(n) && identContTable[src[i]] {
 				i++
 			}
 			continue
 		case '/':
-			if i+1 < n && src[i+1] == '/' {
-				return append(dst, Span{int32(i), int32(n), Comment}), 0
+			if uint(i+1) < uint(n) && src[i+1] == '/' {
+				if uint(pos) < uint(len(out)) {
+					out[pos] = Span{int32(i), int32(n), Comment}
+					return out[:pos+1], 0
+				}
+				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
 			}
-			if i+1 < n && src[i+1] == '*' {
+			if uint(i+1) < uint(n) && src[i+1] == '*' {
 				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
 					end = i + 2 + k + 2
 					cls = Comment
 					break
 				}
-				return pushSpan(dst, i, n, Comment), stateBlock
+				return pushSpan(out[:pos], i, n, Comment), stateBlock
 			}
 			end = i + 1
 			cls = Operator
 		default:
 			if isIdentStart(c) {
 				i++
-				for i < n && identContTable[src[i]] {
+				for uint(i) < uint(n) && identContTable[src[i]] {
 					i++
 				}
 				continue
@@ -1208,20 +1426,35 @@ func lineJSONFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			i++
 			continue
 		}
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, 0
+	return out[:pos], 0
 }
 
-// lineYAMLFast scans YAML lines directly using a single inline append tail.
+// lineYAMLFast scans YAML lines directly using single-pass string scanning
+// and a direct-write output buffer.
 func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	n := len(src)
 	if st != 0 {
 		if st.inBlockScalar() {
 			first := 0
-			for first < n && (src[first] == ' ' || src[first] == '\t') {
-				first++
+			if uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+				if first+8 <= n && src[first] == ' ' {
+					first = skipSpacesLong(src, first)
+				} else {
+					first++
+					for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+						first++
+					}
+				}
 			}
 			if first == n || src[first] == '\r' {
 				return dst, st
@@ -1234,26 +1467,46 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		}
 	}
 	first := 0
-	for first < n && (src[first] == ' ' || src[first] == '\t') {
-		first++
+	if uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+		if first+8 <= n && src[first] == ' ' {
+			first = skipSpacesLong(src, first)
+		} else {
+			first++
+			for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
+				first++
+			}
+		}
 	}
-	if first >= n || src[first] == '\r' {
+	if uint(first) >= uint(n) || src[first] == '\r' {
 		return dst, 0
 	}
-	baseLen := len(dst)
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
 	i := first
 	c0 := src[i]
 	if c0 == '#' {
-		return append(dst, Span{int32(i), int32(n), Comment}), 0
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(n), Comment}
+			return out[:pos+1], 0
+		}
+		return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
 	}
 	if i+3 <= n && ((c0 == '-' && src[i:i+3] == "---") || (c0 == '.' && src[i:i+3] == "...")) &&
 		(i+3 == n || isSpaceByte(src[i+3]) || src[i+3] == '\r') {
-		dst = pushSpan(dst, i, i+3, Punct)
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(i + 3), Punct}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(i + 3), Punct})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i += 3
 	}
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
@@ -1262,16 +1515,27 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		switch c {
 		case '#':
 			if i == first || isSpaceByte(src[i-1]) {
-				return append(dst, Span{int32(i), int32(n), Comment}), 0
+				if uint(pos) < uint(len(out)) {
+					out[pos] = Span{int32(i), int32(n), Comment}
+					return out[:pos+1], 0
+				}
+				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
 			}
 			i++
 			continue
 		case '"':
-			k := strings.IndexByte(src[i+1:], '"')
-			if k < 0 || strings.IndexByte(src[i+1:i+1+k], '\\') >= 0 {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			j := i + 1
+			if j+16 <= n {
+				j = scanQuoteBackslashLong(src, j, '"')
+			} else {
+				for uint(j) < uint(n) && strStop[src[j]]&(smDbl|smBackslash) == 0 {
+					j++
+				}
 			}
-			end = i + k + 2
+			if uint(j) >= uint(n) || src[j] != '"' {
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			}
+			end = j + 1
 			cls = String
 			if keyFollowsYAML(src, end) {
 				cls = Key
@@ -1284,25 +1548,28 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					continue
 				}
 			}
-			k := strings.IndexByte(src[i+1:], '\'')
-			if k < 0 || (i+k+2 < n && src[i+k+2] == '\'') {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			j := i + 1
+			for uint(j) < uint(n) && src[j] != '\'' {
+				j++
 			}
-			end = i + k + 2
+			if uint(j) >= uint(n) || (j+1 < n && src[j+1] == '\'') {
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			}
+			end = j + 1
 			cls = String
 			if keyFollowsYAML(src, end) {
 				cls = Key
 			}
 		case '|', '>':
 			if afterYAMLValueStart(src, i) {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
 			}
 			end = i + 1
 			cls = Operator
 		case '&', '*':
-			if i+1 < n && isIdentStart(src[i+1]) {
+			if uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
 				end = i + 2
-				for end < n && (identContTable[src[end]] || src[end] == '-') {
+				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '-') {
 					end++
 				}
 				cls = Tag
@@ -1311,9 +1578,9 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			end = i + 1
 			cls = Operator
 		case '!':
-			if i+1 < n && !isSpaceByte(src[i+1]) && src[i+1] != '\r' {
+			if uint(i+1) < uint(n) && !isSpaceByte(src[i+1]) && src[i+1] != '\r' {
 				end = i + 1
-				for end < n && !isSpaceByte(src[end]) && src[end] != ',' && src[end] != ']' && src[end] != '}' && src[end] != '\r' {
+				for uint(end) < uint(n) && !isSpaceByte(src[end]) && src[end] != ',' && src[end] != ']' && src[end] != '}' && src[end] != '\r' {
 					end++
 				}
 				cls = Tag
@@ -1326,7 +1593,7 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			cls = Punct
 		case ':', '-':
 			end = i + 1
-			for end < n && isOp(src[end]) && src[end] != '#' && src[end] != '&' && src[end] != '*' && src[end] != '!' && src[end] != '|' && src[end] != '>' {
+			for uint(end) < uint(n) && isOp(src[end]) && src[end] != '#' && src[end] != '&' && src[end] != '*' && src[end] != '!' && src[end] != '|' && src[end] != '>' {
 				end++
 			}
 			cls = Operator
@@ -1336,22 +1603,45 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		default:
 			if isIdentStart(c) {
 				end = i + 1
-				for end < n && (identContTable[src[end]] || src[end] == '-') {
+				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '-') {
 					end++
 				}
 				cls = String
-				if end < n && (src[end] == ':' || src[end] == ' ' || src[end] == '\t') && keyFollowsYAML(src, end) {
+				if uint(end) < uint(n) && src[end] == ':' && (end+1 == n || src[end+1] == ' ' || src[end+1] == '\t' || src[end+1] == '\r') {
 					cls = Key
-				} else if end < n && yamlScalarCont(src, end) {
+				} else if uint(end) < uint(n) && (src[end] == ':' || src[end] == ' ' || src[end] == '\t') && keyFollowsYAML(src, end) {
+					cls = Key
+				} else if uint(end) < uint(n) && yamlScalarCont(src, end) {
 					end = scanYAMLScalarTail(src, end)
-				} else if end-i <= 5 && p.wordLenMask[c&31]&(uint32(1)<<uint(end-i)) != 0 {
-					if c2, ok := p.lookupWord(src[i:end]); ok {
-						cls = c2
+				} else {
+					switch end - i {
+					case 2:
+						w := src[i:end]
+						if w == "on" || w == "no" {
+							cls = Constant
+						}
+					case 3:
+						w := src[i:end]
+						if w == "yes" || w == "off" {
+							cls = Constant
+						}
+					case 4:
+						w := src[i:end]
+						if w == "true" || w == "True" || w == "TRUE" {
+							cls = Boolean
+						} else if w == "null" {
+							cls = Constant
+						}
+					case 5:
+						w := src[i:end]
+						if w == "false" || w == "False" || w == "FALSE" {
+							cls = Boolean
+						}
 					}
 				}
 				break
 			}
-			if c == '.' && i+1 < n && (src[i+1] == '/' || src[i+1] == '.') {
+			if c == '.' && uint(i+1) < uint(n) && (src[i+1] == '/' || src[i+1] == '.') {
 				end = scanYAMLScalarTail(src, i+1)
 				cls = String
 				break
@@ -1369,56 +1659,94 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			i++
 			continue
 		}
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, 0
+	return out[:pos], 0
 }
 
-// lineTOMLFast scans TOML lines directly using a single inline append tail.
+// lineTOMLFast scans TOML and INI-family lines directly using single-pass
+// string scanning and a direct-write output buffer.
 func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string) ([]Span, scanState) {
 	if st != 0 {
 		return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 	}
 	n := len(src)
-	baseLen := len(dst)
 	i := 0
-	for i < n && (src[i] == ' ' || src[i] == '\t') {
+	for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 		i++
 	}
-	if i >= n || src[i] == '\r' {
+	if uint(i) >= uint(n) || src[i] == '\r' {
 		return dst, 0
 	}
-	if src[i] == '#' {
+	semiCmt := p.lcFirst.has(';')
+	if src[i] == '#' || (semiCmt && src[i] == ';') {
+		if len(dst) < cap(dst) {
+			out := dst[:len(dst)+1]
+			out[len(dst)] = Span{int32(i), int32(n), Comment}
+			return out, 0
+		}
 		return append(dst, Span{int32(i), int32(n), Comment}), 0
 	}
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
 	if src[i] == '[' {
 		openEnd := i + 1
-		dbl := openEnd < n && src[openEnd] == '['
+		dbl := uint(openEnd) < uint(n) && src[openEnd] == '['
 		if dbl {
 			openEnd++
 		}
-		if closeAt := strings.IndexByte(src[openEnd:], ']'); closeAt >= 0 {
-			closeAt += openEnd
+		closeAt := openEnd
+		hasQuote := false
+		for uint(closeAt) < uint(n) {
+			b := src[closeAt]
+			if b == ']' {
+				break
+			}
+			if b == '"' || b == '\'' {
+				hasQuote = true
+				break
+			}
+			closeAt++
+		}
+		if !hasQuote && uint(closeAt) < uint(n) {
 			closeEnd := closeAt + 1
-			ok := !dbl || (closeEnd < n && src[closeEnd] == ']')
+			ok := !dbl || (uint(closeEnd) < uint(n) && src[closeEnd] == ']')
 			if dbl && ok {
 				closeEnd++
 			}
-			if ok && strings.IndexByte(src[openEnd:closeAt], '"') < 0 && strings.IndexByte(src[openEnd:closeAt], '\'') < 0 {
+			if ok {
 				rest := closeEnd
-				for rest < n && (src[rest] == ' ' || src[rest] == '\t' || src[rest] == '\r') {
+				for uint(rest) < uint(n) && (src[rest] == ' ' || src[rest] == '\t' || src[rest] == '\r') {
 					rest++
 				}
-				if rest == n || src[rest] == '#' {
-					dst = append(dst, Span{int32(i), int32(openEnd), Punct})
+				if rest == n || src[rest] == '#' || (semiCmt && src[rest] == ';') {
+					pushOut := func(a, b int, cl Class) {
+						if uint(pos) < uint(len(out)) {
+							out[pos] = Span{int32(a), int32(b), cl}
+							pos++
+						} else {
+							dst = append(out[:pos], Span{int32(a), int32(b), cl})
+							out = dst[:cap(dst)]
+							pos = len(dst)
+						}
+					}
+					pushOut(i, openEnd, Punct)
 					for k := openEnd; k < closeAt; {
 						if src[k] == ' ' || src[k] == '\t' {
 							k++
 							continue
 						}
 						if src[k] == '.' {
-							dst = append(dst, Span{int32(k), int32(k + 1), Punct})
+							pushOut(k, k+1, Punct)
 							k++
 							continue
 						}
@@ -1426,23 +1754,26 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 						for k < closeAt && src[k] != '.' && src[k] != ' ' && src[k] != '\t' {
 							k++
 						}
-						dst = append(dst, Span{int32(s0), int32(k), Key})
+						pushOut(s0, k, Key)
 					}
-					dst = append(dst, Span{int32(closeAt), int32(closeEnd), Punct})
+					pushOut(closeAt, closeEnd, Punct)
 					if rest < n {
-						dst = append(dst, Span{int32(rest), int32(n), Comment})
+						pushOut(rest, n, Comment)
 					}
-					return dst, 0
+					return out[:pos], 0
 				}
 			}
 		}
-		if end, ok := scanTOMLSection(&dst, src, i); ok {
+		dst2 := out[:pos]
+		if end, ok := scanTOMLSection(&dst2, src, i); ok {
+			out = dst2[:cap(dst2)]
+			pos = len(dst2)
 			i = end
 		}
 	}
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
@@ -1450,22 +1781,49 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		}
 		switch c {
 		case '#':
-			return append(dst, Span{int32(i), int32(n), Comment}), 0
+			if uint(pos) < uint(len(out)) {
+				out[pos] = Span{int32(i), int32(n), Comment}
+				return out[:pos+1], 0
+			}
+			return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+		case ';':
+			if semiCmt {
+				if uint(pos) < uint(len(out)) {
+					out[pos] = Span{int32(i), int32(n), Comment}
+					return out[:pos+1], 0
+				}
+				return append(out[:pos], Span{int32(i), int32(n), Comment}), 0
+			}
+			end = i + 1
+			cls = Punct
 		case '"', '\'':
 			if i+2 < n && src[i+1] == c && src[i+2] == c {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
 			}
-			k := strings.IndexByte(src[i+1:], c)
-			if k < 0 || (c == '"' && strings.IndexByte(src[i+1:i+1+k], '\\') >= 0) {
-				return l.lineJSPrepared(p, dst[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			j := i + 1
+			if c == '"' {
+				if j+16 <= n {
+					j = scanQuoteBackslashLong(src, j, '"')
+				} else {
+					for uint(j) < uint(n) && strStop[src[j]]&(smDbl|smBackslash) == 0 {
+						j++
+					}
+				}
+			} else {
+				for uint(j) < uint(n) && src[j] != '\'' {
+					j++
+				}
 			}
-			end = i + k + 2
+			if uint(j) >= uint(n) || src[j] != c {
+				return l.lineJSPrepared(p, out[:baseLen], src, 0, 0, dels, nil, 0, slab.TokenMax)
+			}
+			end = j + 1
 			cls = String
-			j := end
-			for j < n && (src[j] == ' ' || src[j] == '\t') {
-				j++
+			k := end
+			for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+				k++
 			}
-			if j < n && src[j] == '=' && (j+1 >= n || src[j+1] != '=') {
+			if uint(k) < uint(n) && src[k] == '=' && (k+1 >= n || src[k+1] != '=') {
 				cls = Key
 			}
 		case '{', '}', '[', ']', ',', '.':
@@ -1480,20 +1838,27 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		default:
 			if isIdentStart(c) {
 				end = i + 1
-				for end < n && (identContTable[src[end]] || src[end] == '-') {
+				for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '-') {
 					end++
 				}
 				j := end
-				for j < n && (src[j] == ' ' || src[j] == '\t') {
+				for uint(j) < uint(n) && (src[j] == ' ' || src[j] == '\t') {
 					j++
 				}
-				if j < n && src[j] == '=' && (j+1 >= n || src[j+1] != '=') {
+				if uint(j) < uint(n) && src[j] == '=' && (j+1 >= n || src[j+1] != '=') {
 					cls = Key
 					break
 				}
-				if (c == 't' && end-i == 4 && src[i:end] == "true") || (c == 'f' && end-i == 5 && src[i:end] == "false") {
+				ln := end - i
+				if (c == 't' && ln == 4 && src[i:end] == "true") || (c == 'f' && ln == 5 && src[i:end] == "false") {
 					cls = Boolean
 					break
+				}
+				if semiCmt && ln <= 5 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
+					if c2, ok := p.lookupWord(src[i:end]); ok {
+						cls = c2
+						break
+					}
 				}
 				i = end
 				continue
@@ -1511,38 +1876,51 @@ func lineTOMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			i++
 			continue
 		}
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, 0
+	return out[:pos], 0
 }
 
-// lineShellFast scans POSIX/Bash shell lines directly using a single inline
-// append tail.
+// lineShellFast scans POSIX/Bash/Fish shell lines directly using packed uint64
+// keyword lookup, single-pass string scanning, and a direct-write buffer.
 func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanState, dels *[]string, hds **heredocSet) ([]Span, scanState) {
 	if st != 0 {
 		return l.scanLine(dst, src, st, dels, hds, slab.TokenMax)
 	}
 	n := len(src)
 	first := 0
-	for first < n && (src[first] == ' ' || src[first] == '\t') {
+	for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
 		first++
 	}
-	if first >= n || src[first] == '\r' {
+	if uint(first) >= uint(n) || src[first] == '\r' {
 		return dst, 0
 	}
 	if src[first] == '#' {
+		if len(dst) < cap(dst) {
+			out := dst[:len(dst)+1]
+			out[len(dst)] = Span{int32(first), int32(n), Comment}
+			return out, 0
+		}
 		return append(dst, Span{int32(first), int32(n), Comment}), 0
 	}
-	baseLen := len(dst)
+	out := dst[:cap(dst)]
+	pos := len(dst)
+	baseLen := pos
 	var retSt scanState
-	tab := p.wordTab
-	wmask := p.wordMask
-	wbase := p.wordBase
+	ftab := p.fastTab
+	fmask := uint64(len(ftab) - 1)
 	i := first
 	var end int
 	var cls Class
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
@@ -1551,22 +1929,39 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 		switch c {
 		case '#':
 			if i == first || isSpaceByte(src[i-1]) || src[i-1] == ';' || src[i-1] == '|' || src[i-1] == '&' {
-				return append(dst, Span{int32(i), int32(n), Comment}), retSt
+				if uint(pos) < uint(len(out)) {
+					out[pos] = Span{int32(i), int32(n), Comment}
+					return out[:pos+1], retSt
+				}
+				return append(out[:pos], Span{int32(i), int32(n), Comment}), retSt
 			}
 			i++
 			continue
-		case '\'', '"':
-			k := strings.IndexByte(src[i+1:], c)
-			if k < 0 || (c == '"' && (strings.IndexByte(src[i+1:i+1+k], '\\') >= 0 || strings.IndexByte(src[i+1:i+1+k], '$') >= 0)) {
-				return l.scanLine(dst[:baseLen], src, 0, dels, hds, slab.TokenMax)
+		case '\'':
+			j := i + 1
+			for uint(j) < uint(n) && src[j] != '\'' {
+				j++
 			}
-			end = i + k + 2
+			if uint(j) >= uint(n) {
+				return l.scanLine(out[:baseLen], src, 0, dels, hds, slab.TokenMax)
+			}
+			end = j + 1
+			cls = String
+		case '"':
+			j := i + 1
+			for uint(j) < uint(n) && strStop[src[j]]&(smDbl|smBackslash|smDollar) == 0 {
+				j++
+			}
+			if uint(j) >= uint(n) || src[j] != '"' {
+				return l.scanLine(out[:baseLen], src, 0, dels, hds, slab.TokenMax)
+			}
+			end = j + 1
 			cls = String
 		case '$':
-			if i+1 < n {
+			if uint(i+1) < uint(n) {
 				nc := src[i+1]
 				if nc == '{' || nc == '\'' {
-					return l.scanLine(dst[:baseLen], src, 0, dels, hds, slab.TokenMax)
+					return l.scanLine(out[:baseLen], src, 0, dels, hds, slab.TokenMax)
 				}
 				if end = scanVar(src, i, false); end > 0 {
 					cls = Constant
@@ -1576,14 +1971,16 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 			i++
 			continue
 		case '<':
-			if i+1 < n && src[i+1] == '<' {
+			if uint(i+1) < uint(n) && src[i+1] == '<' && p.hd == hdShell {
 				if word, fl, opEnd, strStart, strEnd, ok := parseHeredoc(hdShell, src, i); ok && hds != nil {
 					if *hds == nil {
 						*hds = new(heredocSet)
 					}
 					if slot := (*hds).open(word, fl); slot >= 0 {
-						dst = pushSpan(dst, i, opEnd, Operator)
-						dst = pushSpan(dst, strStart, strEnd, String)
+						dst2 := pushSpan(out[:pos], i, opEnd, Operator)
+						dst2 = pushSpan(dst2, strStart, strEnd, String)
+						out = dst2[:cap(dst2)]
+						pos = len(dst2)
 						retSt |= stateHeredoc
 						i = strEnd
 						continue
@@ -1591,15 +1988,15 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 				}
 			}
 			end = i + 1
-			for end < n && isOp(src[end]) {
+			for uint(end) < uint(n) && isOp(src[end]) {
 				end++
 			}
 			cls = Operator
 		case '\\':
-			if i+1 < n && src[i+1] != '\r' && src[i+1] != '\n' {
+			if uint(i+1) < uint(n) && src[i+1] != '\r' && src[i+1] != '\n' {
 				next := src[i+1]
 				if next >= 128 {
-					return l.scanLine(dst[:baseLen], src, 0, dels, hds, slab.TokenMax)
+					return l.scanLine(out[:baseLen], src, 0, dels, hds, slab.TokenMax)
 				}
 				if next == '\'' || next == '"' || next == '\\' || next == '$' || next == '`' || next == ' ' {
 					end = i + 2
@@ -1617,30 +2014,39 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 		default:
 			if charClass[c]&ccIdentStart != 0 {
 				end = i + 1
-				for end < n && identContTable[src[end]] {
+				for uint(end) < uint(n) && identContTable[src[end]] {
 					end++
 				}
 				ln := end - i
 				cls = Plain
-				if ln <= 31 && p.wordLenMask[c&31]&(uint32(1)<<uint(ln)) != 0 {
-					w := src[i:end]
-					h := wordHash(w)
-					tagLen := (h>>wsTagShift)<<wsTagShift | uint32(ln)<<wsLenShift
-					e := tab[h&wmask]
-					if e != 0 {
-						if e&wsTagLenM == tagLen && e&0x1f != uint32(ctxSentinel) {
-							off := (e >> wsOffShift) & wsOffMask
-							if wbase[off:off+uint32(ln)] == w {
-								cls = Class(e & 0x1f)
-							} else {
-								cls, _, _ = p.lookupWordProbe(w, h)
-							}
+				if ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
+					if ln <= 7 && len(ftab) > 0 {
+						var key uint64
+						if i+8 <= n {
+							s8 := src[i : i+8]
+							key = (uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
+								uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56) & fastLenMask[ln]
 						} else {
-							cls, _, _ = p.lookupWordProbe(w, h)
+							key = packWord7(src[i:end])
 						}
+						slot := ((key * fastFibMul) >> 54) & fmask
+						e := ftab[slot]
+						if e != 0 {
+							if e&fastKeyMask == key {
+								cls = Class((e >> fastClsShift) & 0x1f)
+							} else {
+								cls, _, _ = p.lookupFastProbe(key, slot)
+							}
+						}
+					} else if len(p.wordTab) > 0 {
+						w := src[i:end]
+						cls, _, _ = p.lookupWordProbe(w, wordHash(w))
+					}
+					if cls == ctxSentinel {
+						cls = Plain
 					}
 				}
-				if cls == Plain && end < n {
+				if cls == Plain && uint(end) < uint(n) {
 					if src[end] == '=' && (end+1 >= n || src[end+1] != '=') &&
 						(i == first || isSpaceByte(src[i-1]) || src[i-1] == ';' || src[i-1] == '&' || src[i-1] == '|') {
 						cls = Key
@@ -1661,7 +2067,7 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 			}
 			if charClass[c]&ccOp != 0 {
 				end = i + 1
-				for end < n && charClass[src[end]]&ccOp != 0 {
+				for uint(end) < uint(n) && charClass[src[end]]&ccOp != 0 {
 					end++
 				}
 				cls = Operator
@@ -1670,46 +2076,67 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 			i++
 			continue
 		}
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, retSt
+	return out[:pos], retSt
 }
 
 // lineMarkdownFast scans non-fenced Markdown lines without entering the embed
-// host scanner, using mdPlain and a single inline append tail.
+// host scanner, using 8-byte SWAR / 32-byte SIMD prose skipping and a
+// direct-write output buffer.
 func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 	n := len(src)
 	first := 0
-	for first < n && (src[first] == ' ' || src[first] == '\t') {
+	for uint(first) < uint(n) && (src[first] == ' ' || src[first] == '\t') {
 		first++
 	}
-	if first >= n || src[first] == '\r' {
+	if uint(first) >= uint(n) || src[first] == '\r' {
 		return dst, 0
 	}
 	if src[first] == '#' {
+		if len(dst) < cap(dst) {
+			out := dst[:len(dst)+1]
+			out[len(dst)] = Span{int32(first), int32(n), Keyword}
+			return out, 0
+		}
 		return append(dst, Span{int32(first), int32(n), Keyword}), 0
 	}
+	out := dst[:cap(dst)]
+	pos := len(dst)
 	i := first
 	if c0 := src[i]; c0 == '>' || ((c0 == '-' || c0 == '+' || c0 == '*') && i+1 < n && isSpaceByte(src[i+1])) {
-		dst = append(dst, Span{int32(i), int32(i + 1), Operator})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(i + 1), Operator}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(i + 1), Operator})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i++
 	}
 	var end int
 	var cls Class
-	for i < n {
-		for i < n && src[i] < 128 && mdPlain[src[i]] {
-			i++
+	for uint(i) < uint(n) {
+		if i+8 <= n {
+			i = skipMDPlainLong(src, i)
+		} else {
+			for uint(i) < uint(n) && mdPlain[src[i]] {
+				i++
+			}
 		}
-		if i >= n {
+		if uint(i) >= uint(n) {
 			break
 		}
-		c := src[i]
-		if c >= 128 || c == '\r' {
-			i++
-			continue
-		}
-		switch c {
+		switch src[i] {
 		case '`':
 			if end = scanMarkdownCode(src, i); end > 0 {
 				cls = String
@@ -1736,8 +2163,15 @@ func lineMarkdownFast(dst []Span, src string) ([]Span, scanState) {
 			i++
 			continue
 		}
-		dst = append(dst, Span{int32(i), int32(end), cls})
+		if uint(pos) < uint(len(out)) {
+			out[pos] = Span{int32(i), int32(end), cls}
+			pos++
+		} else {
+			dst = append(out[:pos], Span{int32(i), int32(end), cls})
+			out = dst[:cap(dst)]
+			pos = len(dst)
+		}
 		i = end
 	}
-	return dst, 0
+	return out[:pos], 0
 }
