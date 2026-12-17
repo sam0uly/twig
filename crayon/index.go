@@ -1,6 +1,10 @@
 package crayon
 
-import "samouly.fun/twig/crayon/internal/slab"
+import (
+	"strings"
+
+	"samouly.fun/twig/crayon/internal/slab"
+)
 
 // Index holds packed [Token] slices for a single source document keyed by
 // 1-based line number.
@@ -90,6 +94,9 @@ func (b *IndexBuilder) Add(src string, line int) {
 		return
 	}
 	b.buf = b.s.ScanLine(b.buf[:0], src)
+	if line <= 0 || line > slab.MaxLine {
+		return
+	}
 	b.idx.side.Set(line, emitSpans(&b.idx.store, b.buf))
 }
 
@@ -219,10 +226,18 @@ func IndexDocument(lang *Language, src string) *Index {
 	if src == "" {
 		return NewIndexBuilder(lang).Build()
 	}
-	lines := splitLines(src)
-	b := NewIndexBuilderCap(lang, len(lines))
-	for i, line := range lines {
-		b.Add(line, i+1)
+	trimmed := strings.TrimSuffix(src, "\n")
+	b := NewIndexBuilderCap(lang, strings.Count(trimmed, "\n")+1)
+	line := 1
+	for {
+		nl := strings.IndexByte(trimmed, '\n')
+		if nl < 0 {
+			b.Add(strings.TrimSuffix(trimmed, "\r"), line)
+			break
+		}
+		b.Add(strings.TrimSuffix(trimmed[:nl], "\r"), line)
+		line++
+		trimmed = trimmed[nl+1:]
 	}
 	return b.Build()
 }

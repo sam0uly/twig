@@ -1,5 +1,7 @@
 package crayon
 
+import "strings"
+
 // Here-document state and parsing for Shell, Ruby, Perl, PHP, and HCL.
 //
 // An opener is matched while scanning the line where "<<" or "<<<" appears in
@@ -197,7 +199,7 @@ func (h *heredocSet) line(dst []Span, lang *Language, src string, st scanState, 
 		return dst, nextSt
 	}
 	if len(src) > 0 && 0 <= maxEmit {
-		if s.flags&heredocFlagQuoted == 0 && lang != nil {
+		if s.flags&heredocFlagQuoted == 0 && lang != nil && !heredocBodyPlain(lang.heredoc, src) {
 			if ik := heredocInterp(lang.heredoc); ik != interpNone {
 				rule := &heredocEscRule
 				if lang.heredoc == hdHCL {
@@ -210,6 +212,23 @@ func (h *heredocSet) line(dst []Span, lang *Language, src string, st scanState, 
 		dst = pushSpan(dst, 0, len(src), String)
 	}
 	return dst, st
+}
+
+// heredocBodyPlain reports whether src contains no byte that can start an
+// interpolation inside an unquoted heredoc body of kind, allowing the body to
+// be emitted as one String span without the general string scanner. It scans
+// src once for the kind's single trigger byte.
+func heredocBodyPlain(kind heredocKind, src string) bool {
+	var trigger byte
+	switch kind {
+	case hdShell, hdPerl, hdPHP, hdHCL:
+		trigger = '$'
+	case hdRuby:
+		trigger = '#'
+	default:
+		return true
+	}
+	return strings.IndexByte(src, trigger) < 0
 }
 
 // heredocInterp returns the interpolation syntax active inside an unquoted

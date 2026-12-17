@@ -91,7 +91,7 @@ func (b *Builder) SetCursors(old, new crayon.Cursor) {
 	}
 	b.old.SetCursor(old)
 	b.new.SetCursor(new)
-	b.synced = b.old.Cursor().Equal(b.new.Cursor())
+	b.synced = b.old.EqualState(b.new)
 }
 
 // SeedMidFile seeds mid-file scanner assumptions when starting a build after
@@ -141,7 +141,7 @@ func (b *Builder) Context(src string, oldLine, newLine int) {
 	if b == nil || b.idx == nil {
 		return
 	}
-	if !b.synced && b.old.Cursor().Equal(b.new.Cursor()) {
+	if !b.synced && b.old.EqualState(b.new) {
 		b.synced = true
 	}
 	if b.synced {
@@ -222,7 +222,7 @@ func (b *Builder) SkipContext(src string) {
 	if b == nil {
 		return
 	}
-	if !b.synced && b.old.Cursor().Equal(b.new.Cursor()) {
+	if !b.synced && b.old.EqualState(b.new) {
 		b.synced = true
 	}
 	if b.synced {

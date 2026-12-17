@@ -29,9 +29,9 @@ var (
 //go:noinline
 func skipSpacesLong(src string, i int) int {
 	n := len(src)
-	if hasAVX2 && i+32 <= n {
+	if hasAVX2 && i >= 0 && i <= n-32 {
 		var buf [32]byte
-		for i+32 <= n {
+		for i >= 0 && i <= n-32 {
 			copy(buf[:], src[i:i+32])
 			v := archsimd.LoadUint8x32Array(&buf)
 			m := ^v.Equal(vSpace32).Or(v.Equal(vTab32)).ToBits()
@@ -42,7 +42,7 @@ func skipSpacesLong(src string, i int) int {
 			return i + bits.TrailingZeros32(m)
 		}
 	}
-	for i+8 <= n {
+	for i >= 0 && i <= n-8 {
 		s8 := src[i : i+8]
 		w := uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
 			uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56
@@ -54,7 +54,7 @@ func skipSpacesLong(src string, i int) int {
 		i += bits.TrailingZeros64(diff) >> 3
 		break
 	}
-	for i < n && (src[i] == ' ' || src[i] == '\t') {
+	for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 		i++
 	}
 	return i
@@ -65,9 +65,9 @@ func skipSpacesLong(src string, i int) int {
 // 8-byte SWAR for shorter runs.
 func skipMDPlainLong(src string, i int) int {
 	n := len(src)
-	if hasAVX2 && i+32 <= n {
+	if hasAVX2 && i >= 0 && i <= n-32 {
 		var buf [32]byte
-		for i+32 <= n {
+		for i >= 0 && i <= n-32 {
 			copy(buf[:], src[i:i+32])
 			v := archsimd.LoadUint8x32Array(&buf)
 			m := v.Equal(vTick32).
@@ -82,7 +82,7 @@ func skipMDPlainLong(src string, i int) int {
 			return i + bits.TrailingZeros32(m)
 		}
 	}
-	for i+8 <= n {
+	for i >= 0 && i <= n-8 {
 		s8 := src[i : i+8]
 		w := uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
 			uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56
@@ -99,7 +99,7 @@ func skipMDPlainLong(src string, i int) int {
 		}
 		return i + bits.TrailingZeros64(m)>>3
 	}
-	for i < n && mdPlain[src[i]] {
+	for uint(i) < uint(n) && mdPlain[src[i]] {
 		i++
 	}
 	return i
@@ -111,10 +111,10 @@ func skipMDPlainLong(src string, i int) int {
 //go:noinline
 func scanQuoteBackslashLong(src string, i int, q byte) int {
 	n := len(src)
-	if hasAVX2 && i+32 <= n {
+	if hasAVX2 && i >= 0 && i <= n-32 {
 		vq := archsimd.BroadcastUint8x32(q)
 		var buf [32]byte
-		for i+32 <= n {
+		for i >= 0 && i <= n-32 {
 			copy(buf[:], src[i:i+32])
 			v := archsimd.LoadUint8x32Array(&buf)
 			m := v.Equal(vq).Or(v.Equal(vSlash32)).ToBits()
@@ -126,7 +126,7 @@ func scanQuoteBackslashLong(src string, i int, q byte) int {
 		}
 	}
 	qb := uint64(q) * swarLo
-	for i+8 <= n {
+	for i >= 0 && i <= n-8 {
 		s8 := src[i : i+8]
 		w := uint64(s8[0]) | uint64(s8[1])<<8 | uint64(s8[2])<<16 | uint64(s8[3])<<24 |
 			uint64(s8[4])<<32 | uint64(s8[5])<<40 | uint64(s8[6])<<48 | uint64(s8[7])<<56
@@ -139,7 +139,7 @@ func scanQuoteBackslashLong(src string, i int, q byte) int {
 		}
 		return i + bits.TrailingZeros64(m)>>3
 	}
-	for i < n && src[i] != q && src[i] != '\\' {
+	for uint(i) < uint(n) && src[i] != q && src[i] != '\\' {
 		i++
 	}
 	return i

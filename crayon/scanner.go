@@ -82,7 +82,7 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 		if s.in.depth == 0 && s.st.inHeredoc() && s.hd != nil && s.hd.n > 0 {
 			slot := &s.hd.slots[s.hd.q[0]]
 			if end, closed := slot.closeEnd(line); !closed {
-				if slot.flags&heredocFlagQuoted != 0 || (s.lang.heredoc == hdShell && strings.IndexByte(line, '$') < 0 && strings.IndexByte(line, '\\') < 0) {
+				if slot.flags&heredocFlagQuoted != 0 || heredocBodyPlain(s.lang.heredoc, line) {
 					if len(line) > 0 {
 						dst = append(dst, Span{0, int32(len(line)), String})
 					}
@@ -120,29 +120,48 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 					if !s.seenHost && first < len(line) && line[first] != '\r' {
 						s.seenHost = true
 					}
-					dst, s.st = lineMarkdownFast(dst, line)
+					dst = lineMarkdownFast(dst, line)
 					return dst
 				}
 			} else if s.lang.embed == embNone {
 				if !s.seenHost && !isBlankLine(line) {
 					s.seenHost = true
 				}
-				if fs == fsCode {
+				switch fs {
+				case fsCode:
 					dst, s.st = lineCodeFast(s.lang, s.p, dst, line, s.st, &s.dels)
 					if s.st&^stateExpr != 0 {
 						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
 					}
 					return dst
-				}
-				if fs == fsJS && (!s.lang.hasFlag(lfJSX) || s.st.mode() == modeJS) {
-					dst, s.st = lineJSFast(s.lang, s.p, dst, line, s.st, &s.dels)
-					if s.st&^stateExpr != 0 {
+				case fsJS:
+					if !s.lang.hasFlag(lfJSX) || s.st.mode() == modeJS {
+						dst, s.st = lineJSFast(s.lang, s.p, dst, line, s.st, &s.dels)
+						if s.st&^stateExpr != 0 {
+							s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+						}
+						return dst
+					}
+				case fsJSON:
+					dst, s.st = lineJSONFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 || (s.hd != nil && s.hd.n > 0) {
 						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
 					}
 					return dst
-				}
-				if fs != fsNone && fs != fsJS {
-					dst, s.st = s.scanFast(dst, line, fs)
+				case fsYAML:
+					dst, s.st = lineYAMLFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 || (s.hd != nil && s.hd.n > 0) {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				case fsTOML:
+					dst, s.st = lineTOMLFast(s.lang, s.p, dst, line, s.st, &s.dels)
+					if s.st&^stateExpr != 0 || (s.hd != nil && s.hd.n > 0) {
+						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+					}
+					return dst
+				case fsShell:
+					dst, s.st = lineShellFast(s.lang, s.p, dst, line, s.st, &s.dels, &s.hd)
 					if s.st&^stateExpr != 0 || (s.hd != nil && s.hd.n > 0) {
 						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
 					}
@@ -169,8 +188,8 @@ func (s *Scanner) SkipLine(line string) {
 		return
 	}
 	s.noEmit = true
-	s.buf, s.st = s.scan(s.buf[:0], line, s.st, &s.in, &s.hd, &s.seenHost)
-	s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+	out := s.ScanLine(s.buf[:0], line)
+	s.buf = out[:0]
 	s.noEmit = false
 }
 
@@ -219,7 +238,7 @@ func (s *Scanner) Reset() {
 	s.seenHost = false
 	s.degraded = false
 	s.in.reset()
-	if s.hd != nil {
+	if s.hd != nil && (s.hd.n != 0 || s.hd.used != 0 || s.hd.overflow) {
 		*s.hd = heredocSet{}
 	}
 	s.dels = s.dels[:0]

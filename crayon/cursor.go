@@ -39,6 +39,29 @@ func (c Cursor) Equal(other Cursor) bool {
 		embedStackEqual(&c.embed, &other.embed)
 }
 
+// EqualState reports whether s and other have the same scanner state without
+// building [Cursor] values on the common path. Degraded scanners and scanners
+// for different languages never compare equal, matching [Cursor.Equal].
+func (s *Scanner) EqualState(other *Scanner) bool {
+	if s == nil || other == nil {
+		return s == other
+	}
+	if s.degraded || other.degraded || s.lang != other.lang {
+		return false
+	}
+	if s.st == other.st && s.seenHost == other.seenHost &&
+		!s.st.raw() && !s.st.inHeredoc() &&
+		s.in.depth == 0 && other.in.depth == 0 &&
+		!s.in.overflow && !other.in.overflow &&
+		(s.hd == nil || s.hd.n == 0 && !s.hd.overflow) &&
+		(other.hd == nil || other.hd.n == 0 && !other.hd.overflow) &&
+		len(s.dels) <= 31 && len(other.dels) <= 31 &&
+		!stateIsSaturated(s.st) {
+		return true
+	}
+	return s.Cursor().Equal(other.Cursor())
+}
+
 func jsxReturnFramesSaturated(st scanState) bool {
 	frames := [2]scanState{(st & stateJSXFrame0) >> 44, (st & stateJSXFrame1) >> 54}
 	for _, frame := range frames {
