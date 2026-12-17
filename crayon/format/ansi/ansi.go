@@ -4,6 +4,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/crayon/theme"
@@ -46,6 +47,7 @@ type Formatter struct {
 	lineNumOpen string
 	classOpen   [crayon.ClassCount]string
 	resetSeq    string
+	closeSeq    string
 }
 
 var defaultFormatter = New(Options{})
@@ -69,15 +71,47 @@ func New(opts Options) *Formatter {
 		return f
 	}
 	f.resetSeq = "\x1b[0m"
+
+	var buf [1536]byte
+	out := buf[:0]
+	var bgStart, bgEnd, lineStart, lineEnd, closeStart, closeEnd int
 	if opts.Background && th.Background().Set {
-		f.bgOpen = "\x1b[" + colorSGR(th.Background(), true, opts.Profile) + "m"
+		bgStart = len(out)
+		out = append(out, "\x1b["...)
+		out = appendColorSGR(out, th.Background(), true, opts.Profile)
+		out = append(out, 'm')
+		bgEnd = len(out)
 	}
 	if opts.LineNumbers {
+		lineStart = len(out)
 		gutter := theme.Style{Foreground: th.Style(crayon.Comment).Foreground, Faint: true}
-		f.lineNumOpen = buildSGR(gutter, opts.Profile)
+		out = appendSGR(out, gutter, opts.Profile)
+		lineEnd = len(out)
+	}
+	if bgEnd > bgStart {
+		closeStart = len(out)
+		out = append(out, "\x1b[0m"...)
+		out = append(out, out[bgStart:bgEnd]...)
+		closeEnd = len(out)
+	}
+	var off [crayon.ClassCount + 1]int
+	for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
+		off[cls] = len(out)
+		out = appendSGR(out, th.Style(cls), opts.Profile)
+	}
+	off[crayon.ClassCount] = len(out)
+
+	blob := string(out)
+	f.closeSeq = f.resetSeq
+	if bgEnd > bgStart {
+		f.bgOpen = blob[bgStart:bgEnd]
+		f.closeSeq = blob[closeStart:closeEnd]
+	}
+	if lineEnd > lineStart {
+		f.lineNumOpen = blob[lineStart:lineEnd]
 	}
 	for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
-		f.classOpen[cls] = buildSGR(th.Style(cls), opts.Profile)
+		f.classOpen[cls] = blob[off[cls]:off[cls+1]]
 	}
 	return f
 }
@@ -89,20 +123,26 @@ func (f *Formatter) effective() *Formatter {
 	return f
 }
 
-func colorSGR(c theme.Color, bg bool, prof Profile) string {
+func appendColorSGR(dst []byte, c theme.Color, bg bool, prof Profile) []byte {
 	switch prof {
 	case TrueColor:
-		prefix := "38;2;"
 		if bg {
-			prefix = "48;2;"
+			dst = append(dst, "48;2;"...)
+		} else {
+			dst = append(dst, "38;2;"...)
 		}
-		return prefix + strconv.Itoa(int(c.R)) + ";" + strconv.Itoa(int(c.G)) + ";" + strconv.Itoa(int(c.B))
+		dst = strconv.AppendInt(dst, int64(c.R), 10)
+		dst = append(dst, ';')
+		dst = strconv.AppendInt(dst, int64(c.G), 10)
+		dst = append(dst, ';')
+		dst = strconv.AppendInt(dst, int64(c.B), 10)
 	case ANSI256:
-		prefix := "38;5;"
 		if bg {
-			prefix = "48;5;"
+			dst = append(dst, "48;5;"...)
+		} else {
+			dst = append(dst, "38;5;"...)
 		}
-		return prefix + strconv.Itoa(int(rgbTo256(c.R, c.G, c.B)))
+		dst = strconv.AppendInt(dst, int64(rgbTo256(c.R, c.G, c.B)), 10)
 	case ANSI16:
 		idx := int(rgbTo16(c.R, c.G, c.B))
 		base := 30
@@ -113,55 +153,83 @@ func colorSGR(c theme.Color, bg bool, prof Profile) string {
 		if bg {
 			base += 10
 		}
-		return strconv.Itoa(base + idx)
-	default:
-		return ""
+		dst = strconv.AppendInt(dst, int64(base+idx), 10)
 	}
+	return dst
 }
 
-func buildSGR(st theme.Style, prof Profile) string {
+func appendSGR(dst []byte, st theme.Style, prof Profile) []byte {
 	if prof == NoColor || st.IsZero() {
-		return ""
+		return dst
 	}
-	var b strings.Builder
-	b.WriteString("\x1b[")
+	hasColor := prof == TrueColor || prof == ANSI256 || prof == ANSI16
+	hasFlags := st.Bold || st.Faint || st.Italic || st.Underline || st.Strikethrough
+	if !hasFlags && (!hasColor || (!st.Foreground.Set && !st.Background.Set)) {
+		return dst
+	}
+	dst = append(dst, "\x1b["...)
 	wrote := false
-	addCode := func(code string) {
-		if code == "" {
-			return
-		}
-		if wrote {
-			b.WriteByte(';')
-		}
-		b.WriteString(code)
+	if st.Bold {
+		dst = append(dst, '1')
 		wrote = true
 	}
-	if st.Bold {
-		addCode("1")
-	}
 	if st.Faint {
-		addCode("2")
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = append(dst, '2')
+		wrote = true
 	}
 	if st.Italic {
-		addCode("3")
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = append(dst, '3')
+		wrote = true
 	}
 	if st.Underline {
-		addCode("4")
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = append(dst, '4')
+		wrote = true
 	}
 	if st.Strikethrough {
-		addCode("9")
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = append(dst, '9')
+		wrote = true
 	}
-	if st.Foreground.Set {
-		addCode(colorSGR(st.Foreground, false, prof))
+	if st.Foreground.Set && hasColor {
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = appendColorSGR(dst, st.Foreground, false, prof)
+		wrote = true
 	}
-	if st.Background.Set {
-		addCode(colorSGR(st.Background, true, prof))
+	if st.Background.Set && hasColor {
+		if wrote {
+			dst = append(dst, ';')
+		}
+		dst = appendColorSGR(dst, st.Background, true, prof)
 	}
-	if !wrote {
-		return ""
-	}
-	b.WriteByte('m')
-	return b.String()
+	dst = append(dst, 'm')
+	return dst
+}
+
+type scratch struct {
+	buf   []byte
+	spans []crayon.Span
+}
+
+var scratchPool = sync.Pool{
+	New: func() any {
+		return &scratch{
+			buf:   make([]byte, 0, 4096),
+			spans: make([]crayon.Span, 0, 64),
+		}
+	},
 }
 
 // Format scans src using lang and writes ANSI-styled output to w. If lang is
@@ -172,10 +240,14 @@ func (f *Formatter) Format(w io.Writer, lang *crayon.Language, src string) error
 		return nil
 	}
 	f = f.effective()
-	var buf [4096]byte
-	out := buf[:0]
-	var spanArr [64]crayon.Span
-	spans := spanArr[:0]
+	s := scratchPool.Get().(*scratch)
+	out := s.buf[:0]
+	spans := s.spans[:0]
+	defer func() {
+		s.buf = out[:0]
+		s.spans = spans[:0]
+		scratchPool.Put(s)
+	}()
 	scanner := crayon.NewScanner(lang)
 
 	width := 0
@@ -185,9 +257,9 @@ func (f *Formatter) Format(w io.Writer, lang *crayon.Language, src string) error
 		width = digitWidth(lineNum + max(lines-1, 0))
 	}
 
-	closeSeq := f.resetSeq
-	if f.bgOpen != "" {
-		closeSeq = f.resetSeq + f.bgOpen
+	closeSeq := f.closeSeq
+	if closeSeq == "" {
+		closeSeq = f.resetSeq
 	}
 
 	pos := 0
@@ -253,12 +325,21 @@ func (f *Formatter) FormatLine(w io.Writer, line string, spans []crayon.Span) er
 		return nil
 	}
 	f = f.effective()
-	closeSeq := f.resetSeq
-	if f.bgOpen != "" {
-		closeSeq = f.resetSeq + f.bgOpen
+	s := scratchPool.Get().(*scratch)
+	out := f.appendLine(s.buf[:0], line, spans)
+	defer func() {
+		s.buf = out[:0]
+		scratchPool.Put(s)
+	}()
+	_, err := w.Write(out)
+	return err
+}
+
+func (f *Formatter) appendLine(out []byte, line string, spans []crayon.Span) []byte {
+	closeSeq := f.closeSeq
+	if closeSeq == "" {
+		closeSeq = f.resetSeq
 	}
-	var buf [256]byte
-	out := buf[:0]
 	if f.bgOpen != "" {
 		out = append(out, f.bgOpen...)
 	}
@@ -266,8 +347,7 @@ func (f *Formatter) FormatLine(w io.Writer, line string, spans []crayon.Span) er
 	if f.bgOpen != "" {
 		out = append(out, f.resetSeq...)
 	}
-	_, err := w.Write(out)
-	return err
+	return out
 }
 
 // FormatTokens writes a single tokenized source line (without trailing newline)
@@ -277,12 +357,20 @@ func (f *Formatter) FormatTokens(w io.Writer, line string, tokens []crayon.Token
 	if w == nil {
 		return nil
 	}
-	var spanArr [64]crayon.Span
-	spans := spanArr[:0]
+	f = f.effective()
+	s := scratchPool.Get().(*scratch)
+	spans := s.spans[:0]
 	for _, tok := range tokens {
 		spans = append(spans, tok.Span())
 	}
-	return f.FormatLine(w, line, spans)
+	out := f.appendLine(s.buf[:0], line, spans)
+	defer func() {
+		s.buf = out[:0]
+		s.spans = spans[:0]
+		scratchPool.Put(s)
+	}()
+	_, err := w.Write(out)
+	return err
 }
 
 // Format scans src using lang and th with [TrueColor] output and writes ANSI

@@ -4,6 +4,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/crayon/theme"
@@ -86,32 +87,73 @@ func New(opts Options) *Formatter {
 		lineNumbers: opts.LineNumbers,
 		startLine:   startLine,
 	}
+
+	var buf [4096]byte
+	out := buf[:0]
+	var preStart, preEnd, lineStart, lineEnd int
+	var off [crayon.ClassCount + 1]int
 	if opts.WithClasses {
-		f.preOpen = `<pre class="` + prefix + `pre"><code>`
-		f.lineNumOpen = `<span class="` + prefix + `ln">`
-		for cls := crayon.Keyword; cls < crayon.ClassCount; cls++ {
+		preStart = len(out)
+		out = append(out, `<pre class="`...)
+		out = append(out, prefix...)
+		out = append(out, `pre"><code>`...)
+		preEnd = len(out)
+
+		lineStart = len(out)
+		out = append(out, `<span class="`...)
+		out = append(out, prefix...)
+		out = append(out, `ln">`...)
+		lineEnd = len(out)
+
+		for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
+			off[cls] = len(out)
 			if suffix := classSuffixes[cls]; suffix != "" {
-				f.classOpen[cls] = `<span class="` + prefix + suffix + `">`
+				out = append(out, `<span class="`...)
+				out = append(out, prefix...)
+				out = append(out, suffix...)
+				out = append(out, `">`...)
 			}
 		}
-		return f
-	}
-	preStyle := buildBaseStyle(th)
-	if preStyle != "" {
-		f.preOpen = `<pre style="` + preStyle + `"><code>`
+		off[crayon.ClassCount] = len(out)
 	} else {
-		f.preOpen = `<pre><code>`
-	}
-	cmtFG := th.Style(crayon.Comment).Foreground
-	if cmtFG.Set {
-		f.lineNumOpen = `<span style="color:` + cmtFG.Hex() + `;user-select:none;">`
-	} else {
-		f.lineNumOpen = `<span style="user-select:none;">`
-	}
-	for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
-		if css := buildInlineStyle(th.Style(cls)); css != "" {
-			f.classOpen[cls] = `<span style="` + css + `">`
+		preStart = len(out)
+		if th.Background().Set || th.Foreground().Set {
+			out = append(out, `<pre style="`...)
+			out = appendBaseStyle(out, th)
+			out = append(out, `"><code>`...)
+		} else {
+			out = append(out, `<pre><code>`...)
 		}
+		preEnd = len(out)
+
+		lineStart = len(out)
+		out = append(out, `<span style="`...)
+		if cmtFG := th.Style(crayon.Comment).Foreground; cmtFG.Set {
+			out = append(out, "color:"...)
+			out = appendColorHex(out, cmtFG)
+			out = append(out, ';')
+		}
+		out = append(out, `user-select:none;">`...)
+		lineEnd = len(out)
+
+		for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
+			off[cls] = len(out)
+			st := th.Style(cls)
+			if st.IsZero() {
+				continue
+			}
+			out = append(out, `<span style="`...)
+			out = appendInlineStyle(out, st)
+			out = append(out, `">`...)
+		}
+		off[crayon.ClassCount] = len(out)
+	}
+
+	blob := string(out)
+	f.preOpen = blob[preStart:preEnd]
+	f.lineNumOpen = blob[lineStart:lineEnd]
+	for cls := crayon.Plain; cls < crayon.ClassCount; cls++ {
+		f.classOpen[cls] = blob[off[cls]:off[cls+1]]
 	}
 	return f
 }
@@ -127,67 +169,102 @@ func sanitizePrefix(p string) string {
 	if p == "" {
 		return defaultClassPrefix
 	}
-	var b strings.Builder
-	b.Grow(len(p))
-	for i := range len(p) {
+	valid := true
+	for i := 0; i < len(p); i++ {
 		c := p[i]
-		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '_' {
-			b.WriteByte(c)
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			valid = false
+			break
 		}
 	}
-	if b.Len() == 0 {
+	if valid {
+		return p
+	}
+	var buf [64]byte
+	out := buf[:0]
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '_' {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
 		return defaultClassPrefix
 	}
-	return b.String()
+	return string(out)
 }
 
-func buildBaseStyle(th *theme.Theme) string {
-	var b strings.Builder
+const hexDigits = "0123456789abcdef"
+
+func appendColorHex(dst []byte, c theme.Color) []byte {
+	if !c.Set {
+		return dst
+	}
+	return append(dst, '#',
+		hexDigits[c.R>>4], hexDigits[c.R&0x0f],
+		hexDigits[c.G>>4], hexDigits[c.G&0x0f],
+		hexDigits[c.B>>4], hexDigits[c.B&0x0f])
+}
+
+func appendBaseStyle(dst []byte, th *theme.Theme) []byte {
 	if bg := th.Background(); bg.Set {
-		b.WriteString("background-color:")
-		b.WriteString(bg.Hex())
-		b.WriteByte(';')
+		dst = append(dst, "background-color:"...)
+		dst = appendColorHex(dst, bg)
+		dst = append(dst, ';')
 	}
 	if fg := th.Foreground(); fg.Set {
-		b.WriteString("color:")
-		b.WriteString(fg.Hex())
-		b.WriteByte(';')
+		dst = append(dst, "color:"...)
+		dst = appendColorHex(dst, fg)
+		dst = append(dst, ';')
 	}
-	return b.String()
+	return dst
 }
 
-func buildInlineStyle(st theme.Style) string {
+func appendInlineStyle(dst []byte, st theme.Style) []byte {
 	if st.IsZero() {
-		return ""
+		return dst
 	}
-	var b strings.Builder
 	if st.Foreground.Set {
-		b.WriteString("color:")
-		b.WriteString(st.Foreground.Hex())
-		b.WriteByte(';')
+		dst = append(dst, "color:"...)
+		dst = appendColorHex(dst, st.Foreground)
+		dst = append(dst, ';')
 	}
 	if st.Background.Set {
-		b.WriteString("background-color:")
-		b.WriteString(st.Background.Hex())
-		b.WriteByte(';')
+		dst = append(dst, "background-color:"...)
+		dst = appendColorHex(dst, st.Background)
+		dst = append(dst, ';')
 	}
 	if st.Bold {
-		b.WriteString("font-weight:bold;")
+		dst = append(dst, "font-weight:bold;"...)
 	}
 	if st.Italic {
-		b.WriteString("font-style:italic;")
+		dst = append(dst, "font-style:italic;"...)
 	}
 	if st.Faint {
-		b.WriteString("opacity:0.75;")
+		dst = append(dst, "opacity:0.75;"...)
 	}
 	if st.Underline && st.Strikethrough {
-		b.WriteString("text-decoration:underline line-through;")
+		dst = append(dst, "text-decoration:underline line-through;"...)
 	} else if st.Underline {
-		b.WriteString("text-decoration:underline;")
+		dst = append(dst, "text-decoration:underline;"...)
 	} else if st.Strikethrough {
-		b.WriteString("text-decoration:line-through;")
+		dst = append(dst, "text-decoration:line-through;"...)
 	}
-	return b.String()
+	return dst
+}
+
+type scratch struct {
+	buf   []byte
+	spans []crayon.Span
+}
+
+var scratchPool = sync.Pool{
+	New: func() any {
+		return &scratch{
+			buf:   make([]byte, 0, 4096),
+			spans: make([]crayon.Span, 0, 64),
+		}
+	},
 }
 
 // Format scans src using lang and writes escaped HTML output to w. If lang is
@@ -201,14 +278,18 @@ func (f *Formatter) Format(w io.Writer, lang *crayon.Language, src string) error
 	if src == "" && !f.standalone {
 		return nil
 	}
-	var buf [4096]byte
-	out := buf[:0]
+	s := scratchPool.Get().(*scratch)
+	out := s.buf[:0]
+	spans := s.spans[:0]
+	defer func() {
+		s.buf = out[:0]
+		s.spans = spans[:0]
+		scratchPool.Put(s)
+	}()
 	if f.standalone {
 		out = append(out, f.preOpen...)
 	}
 
-	var spanArr [64]crayon.Span
-	spans := spanArr[:0]
 	scanner := crayon.NewScanner(lang)
 
 	width := 0
@@ -278,8 +359,12 @@ func (f *Formatter) FormatLine(w io.Writer, line string, spans []crayon.Span) er
 		return nil
 	}
 	f = f.effective()
-	var buf [512]byte
-	out := appendFormattedHTML(buf[:0], line, spans, &f.classOpen)
+	s := scratchPool.Get().(*scratch)
+	out := appendFormattedHTML(s.buf[:0], line, spans, &f.classOpen)
+	defer func() {
+		s.buf = out[:0]
+		scratchPool.Put(s)
+	}()
 	_, err := w.Write(out)
 	return err
 }
@@ -290,12 +375,20 @@ func (f *Formatter) FormatTokens(w io.Writer, line string, tokens []crayon.Token
 	if w == nil {
 		return nil
 	}
-	var spanArr [64]crayon.Span
-	spans := spanArr[:0]
+	f = f.effective()
+	s := scratchPool.Get().(*scratch)
+	spans := s.spans[:0]
 	for _, tok := range tokens {
 		spans = append(spans, tok.Span())
 	}
-	return f.FormatLine(w, line, spans)
+	out := appendFormattedHTML(s.buf[:0], line, spans, &f.classOpen)
+	defer func() {
+		s.buf = out[:0]
+		s.spans = spans[:0]
+		scratchPool.Put(s)
+	}()
+	_, err := w.Write(out)
+	return err
 }
 
 // CSS writes a CSS stylesheet matching f's theme and class prefix to w.
@@ -304,38 +397,43 @@ func (f *Formatter) CSS(w io.Writer) error {
 		return nil
 	}
 	f = f.effective()
-	var b strings.Builder
-	if base := buildBaseStyle(f.theme); base != "" {
-		b.WriteByte('.')
-		b.WriteString(f.prefix)
-		b.WriteString("pre { ")
-		b.WriteString(base)
-		b.WriteString(" }\n")
+	s := scratchPool.Get().(*scratch)
+	out := s.buf[:0]
+	defer func() {
+		s.buf = out[:0]
+		scratchPool.Put(s)
+	}()
+	if f.theme.Background().Set || f.theme.Foreground().Set {
+		out = append(out, '.')
+		out = append(out, f.prefix...)
+		out = append(out, "pre { "...)
+		out = appendBaseStyle(out, f.theme)
+		out = append(out, " }\n"...)
 	}
-	b.WriteByte('.')
-	b.WriteString(f.prefix)
-	b.WriteString("ln { ")
+	out = append(out, '.')
+	out = append(out, f.prefix...)
+	out = append(out, "ln { "...)
 	if cmt := f.theme.Style(crayon.Comment).Foreground; cmt.Set {
-		b.WriteString("color:")
-		b.WriteString(cmt.Hex())
-		b.WriteByte(';')
+		out = append(out, "color:"...)
+		out = appendColorHex(out, cmt)
+		out = append(out, ';')
 	}
-	b.WriteString("user-select:none; }\n")
+	out = append(out, "user-select:none; }\n"...)
 
 	for cls := crayon.Keyword; cls < crayon.ClassCount; cls++ {
 		suffix := classSuffixes[cls]
-		css := buildInlineStyle(f.theme.Style(cls))
-		if suffix == "" || css == "" {
+		st := f.theme.Style(cls)
+		if suffix == "" || st.IsZero() {
 			continue
 		}
-		b.WriteByte('.')
-		b.WriteString(f.prefix)
-		b.WriteString(suffix)
-		b.WriteString(" { ")
-		b.WriteString(css)
-		b.WriteString(" }\n")
+		out = append(out, '.')
+		out = append(out, f.prefix...)
+		out = append(out, suffix...)
+		out = append(out, " { "...)
+		out = appendInlineStyle(out, st)
+		out = append(out, " }\n"...)
 	}
-	_, err := io.WriteString(w, b.String())
+	_, err := w.Write(out)
 	return err
 }
 

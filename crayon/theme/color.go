@@ -48,15 +48,6 @@ func Hex(s string) (Color, bool) {
 	}
 }
 
-// mustHex parses a constant built-in theme color and panics if invalid.
-func mustHex(s string) Color {
-	c, ok := Hex(s)
-	if !ok {
-		panic("theme: invalid built-in hex color " + s)
-	}
-	return c
-}
-
 func hexNibble(b byte) (uint8, bool) {
 	switch {
 	case '0' <= b && b <= '9':

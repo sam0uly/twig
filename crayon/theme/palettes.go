@@ -7,363 +7,229 @@ import (
 	"samouly.fun/twig/crayon"
 )
 
-func fg(hex string) Style {
-	return Style{Foreground: mustHex(hex)}
+// packedItalic is ORed into the high byte of a packed style/color word to
+// record an italic foreground style.
+const packedItalic uint32 = 1 << 24
+
+// packedTheme is the static, compact representation of a built-in palette.
+// Each color word holds 0xRRGGBB in the low 24 bits and the italic flag in
+// the high byte. styles covers Keyword..Punct in class order; extended
+// classes inherit their Fallback style during expansion.
+type packedTheme struct {
+	name   string
+	bg, fg uint32
+	styles [14]uint32
 }
 
-func fgItalic(hex string) Style {
-	return Style{Foreground: mustHex(hex), Italic: true}
+func expandColor(v uint32) Color {
+	if v == 0 {
+		return Color{}
+	}
+	return RGB(uint8(v>>16), uint8(v>>8), uint8(v))
 }
+
+func expandStyle(v uint32) Style {
+	if v == 0 {
+		return Style{}
+	}
+	return Style{
+		Foreground: RGB(uint8(v>>16), uint8(v>>8), uint8(v)),
+		Italic:     v&packedItalic != 0,
+	}
+}
+
+var builtInThemes [15]Theme
 
 var (
 	// CharmTonePanther is the CharmTone dark syntax palette.
-	CharmTonePanther = New(Spec{
-		Name:       "charmtone-panther",
-		Background: mustHex("#201f26"),
-		Foreground: mustHex("#ecebf0"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#00a4ff"),
-			crayon.Type:     fg("#7272ff"),
-			crayon.Function: fg("#12c78f"),
-			crayon.String:   fg("#bf976f"),
-			crayon.Escape:   fg("#68ffd6"),
-			crayon.Number:   fg("#00ffb2"),
-			crayon.Constant: fg("#68ffd6"),
-			crayon.Boolean:  fg("#00a4ff"),
-			crayon.Key:      fg("#8b75ff"),
-			crayon.Tag:      fg("#d46eff"),
-			crayon.Comment:  fgItalic("#605f6b"),
-			crayon.Doc:      fgItalic("#605f6b"),
-			crayon.Operator: fg("#ff7f90"),
-			crayon.Punct:    fg("#e8fe96"),
-		},
-	})
+	CharmTonePanther = &builtInThemes[0]
 
 	// CharmToneTigraBlanca is the CharmTone light syntax palette.
-	CharmToneTigraBlanca = New(Spec{
-		Name:       "charmtone-tigra-blanca",
-		Background: mustHex("#f1f0f5"),
-		Foreground: mustHex("#4d4c57"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#4fbefe"),
-			crayon.Type:     fg("#719afc"),
-			crayon.Function: fg("#10b1ae"),
-			crayon.String:   fg("#ab2454"),
-			crayon.Escape:   fg("#12c78f"),
-			crayon.Number:   fg("#18463d"),
-			crayon.Constant: fg("#10b1ae"),
-			crayon.Boolean:  fg("#4fbefe"),
-			crayon.Key:      fg("#719afc"),
-			crayon.Tag:      fg("#e940b0"),
-			crayon.Comment:  fgItalic("#4d4c57"),
-			crayon.Doc:      fgItalic("#4d4c57"),
-			crayon.Operator: fg("#605f6b"),
-			crayon.Punct:    fg("#605f6b"),
-		},
-	})
+	CharmToneTigraBlanca = &builtInThemes[1]
 
 	// GitHubDark is the GitHub dark color palette.
-	GitHubDark = New(Spec{
-		Name:       "github-dark",
-		Background: mustHex("#0d1117"),
-		Foreground: mustHex("#e6edf3"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#ff7b72"),
-			crayon.Type:     fg("#ffa657"),
-			crayon.Function: fg("#d2a8ff"),
-			crayon.String:   fg("#a5d6ff"),
-			crayon.Escape:   fg("#79c0ff"),
-			crayon.Number:   fg("#79c0ff"),
-			crayon.Constant: fg("#79c0ff"),
-			crayon.Boolean:  fg("#79c0ff"),
-			crayon.Key:      fg("#79c0ff"),
-			crayon.Tag:      fg("#7ee787"),
-			crayon.Comment:  fgItalic("#8b949e"),
-			crayon.Doc:      fgItalic("#8b949e"),
-			crayon.Operator: fg("#ff7b72"),
-			crayon.Punct:    fg("#e6edf3"),
-		},
-	})
+	GitHubDark = &builtInThemes[2]
 
 	// GitHubLight is the GitHub light color palette.
-	GitHubLight = New(Spec{
-		Name:       "github-light",
-		Background: mustHex("#ffffff"),
-		Foreground: mustHex("#1f2328"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#cf222e"),
-			crayon.Type:     fg("#953800"),
-			crayon.Function: fg("#8250df"),
-			crayon.String:   fg("#0a3069"),
-			crayon.Escape:   fg("#0550ae"),
-			crayon.Number:   fg("#0550ae"),
-			crayon.Constant: fg("#0550ae"),
-			crayon.Boolean:  fg("#0550ae"),
-			crayon.Key:      fg("#0550ae"),
-			crayon.Tag:      fg("#116329"),
-			crayon.Comment:  fgItalic("#59636e"),
-			crayon.Doc:      fgItalic("#59636e"),
-			crayon.Operator: fg("#cf222e"),
-			crayon.Punct:    fg("#1f2328"),
-		},
-	})
+	GitHubLight = &builtInThemes[3]
 
 	// CatppuccinMocha is the Catppuccin Mocha dark color palette.
-	CatppuccinMocha = New(Spec{
-		Name:       "catppuccin-mocha",
-		Background: mustHex("#1e1e2e"),
-		Foreground: mustHex("#cdd6f4"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#cba6f7"),
-			crayon.Type:     fg("#f9e2af"),
-			crayon.Function: fg("#89b4fa"),
-			crayon.String:   fg("#a6e3a1"),
-			crayon.Escape:   fg("#f5c2e7"),
-			crayon.Number:   fg("#fab387"),
-			crayon.Constant: fg("#fab387"),
-			crayon.Boolean:  fg("#fab387"),
-			crayon.Key:      fg("#89b4fa"),
-			crayon.Tag:      fg("#cba6f7"),
-			crayon.Comment:  fgItalic("#6c7086"),
-			crayon.Doc:      fgItalic("#7f849c"),
-			crayon.Operator: fg("#89dceb"),
-			crayon.Punct:    fg("#9399b2"),
-		},
-	})
+	CatppuccinMocha = &builtInThemes[4]
 
 	// CatppuccinLatte is the Catppuccin Latte light color palette.
-	CatppuccinLatte = New(Spec{
-		Name:       "catppuccin-latte",
-		Background: mustHex("#eff1f5"),
-		Foreground: mustHex("#4c4f69"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#8839ef"),
-			crayon.Type:     fg("#df8e1d"),
-			crayon.Function: fg("#1e66f5"),
-			crayon.String:   fg("#40a02b"),
-			crayon.Escape:   fg("#ea76cb"),
-			crayon.Number:   fg("#fe640b"),
-			crayon.Constant: fg("#fe640b"),
-			crayon.Boolean:  fg("#fe640b"),
-			crayon.Key:      fg("#1e66f5"),
-			crayon.Tag:      fg("#8839ef"),
-			crayon.Comment:  fgItalic("#9ca0b0"),
-			crayon.Doc:      fgItalic("#7c7f93"),
-			crayon.Operator: fg("#04a5e5"),
-			crayon.Punct:    fg("#7c7f93"),
-		},
-	})
+	CatppuccinLatte = &builtInThemes[5]
 
 	// GruvboxDark is the Gruvbox dark color palette.
-	GruvboxDark = New(Spec{
-		Name:       "gruvbox-dark",
-		Background: mustHex("#282828"),
-		Foreground: mustHex("#ebdbb2"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#fb4934"),
-			crayon.Type:     fg("#fabd2f"),
-			crayon.Function: fg("#b8bb26"),
-			crayon.String:   fg("#b8bb26"),
-			crayon.Escape:   fg("#fe8019"),
-			crayon.Number:   fg("#d3869b"),
-			crayon.Constant: fg("#d3869b"),
-			crayon.Boolean:  fg("#d3869b"),
-			crayon.Key:      fg("#83a598"),
-			crayon.Tag:      fg("#8ec07c"),
-			crayon.Comment:  fgItalic("#928374"),
-			crayon.Doc:      fgItalic("#a89984"),
-			crayon.Operator: fg("#fe8019"),
-			crayon.Punct:    fg("#ebdbb2"),
-		},
-	})
+	GruvboxDark = &builtInThemes[6]
 
 	// GruvboxLight is the Gruvbox light color palette.
-	GruvboxLight = New(Spec{
-		Name:       "gruvbox-light",
-		Background: mustHex("#fbf1c7"),
-		Foreground: mustHex("#3c3836"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#9d0006"),
-			crayon.Type:     fg("#b57614"),
-			crayon.Function: fg("#79740e"),
-			crayon.String:   fg("#79740e"),
-			crayon.Escape:   fg("#af3a03"),
-			crayon.Number:   fg("#8f3f71"),
-			crayon.Constant: fg("#8f3f71"),
-			crayon.Boolean:  fg("#8f3f71"),
-			crayon.Key:      fg("#076678"),
-			crayon.Tag:      fg("#427b58"),
-			crayon.Comment:  fgItalic("#928374"),
-			crayon.Doc:      fgItalic("#7c6f64"),
-			crayon.Operator: fg("#af3a03"),
-			crayon.Punct:    fg("#3c3836"),
-		},
-	})
+	GruvboxLight = &builtInThemes[7]
 
 	// RosePine is the Rosé Pine dark color palette.
-	RosePine = New(Spec{
-		Name:       "rose-pine",
-		Background: mustHex("#191724"),
-		Foreground: mustHex("#e0def4"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#31748f"),
-			crayon.Type:     fg("#9ccfd8"),
-			crayon.Function: fg("#ebbcba"),
-			crayon.String:   fg("#f6c177"),
-			crayon.Escape:   fg("#c4a7e7"),
-			crayon.Number:   fg("#eb6f92"),
-			crayon.Constant: fg("#f6c177"),
-			crayon.Boolean:  fg("#eb6f92"),
-			crayon.Key:      fg("#9ccfd8"),
-			crayon.Tag:      fg("#9ccfd8"),
-			crayon.Comment:  fgItalic("#6e6a86"),
-			crayon.Doc:      fgItalic("#908caa"),
-			crayon.Operator: fg("#908caa"),
-			crayon.Punct:    fg("#908caa"),
-		},
-	})
+	RosePine = &builtInThemes[8]
 
 	// RosePineDawn is the Rosé Pine Dawn light color palette.
-	RosePineDawn = New(Spec{
-		Name:       "rose-pine-dawn",
-		Background: mustHex("#faf4ed"),
-		Foreground: mustHex("#575279"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#286983"),
-			crayon.Type:     fg("#56949f"),
-			crayon.Function: fg("#d7827e"),
-			crayon.String:   fg("#ea9d34"),
-			crayon.Escape:   fg("#907aa9"),
-			crayon.Number:   fg("#b4637a"),
-			crayon.Constant: fg("#ea9d34"),
-			crayon.Boolean:  fg("#b4637a"),
-			crayon.Key:      fg("#56949f"),
-			crayon.Tag:      fg("#56949f"),
-			crayon.Comment:  fgItalic("#9893a5"),
-			crayon.Doc:      fgItalic("#797593"),
-			crayon.Operator: fg("#797593"),
-			crayon.Punct:    fg("#797593"),
-		},
-	})
+	RosePineDawn = &builtInThemes[9]
 
 	// TokyoNight is the Tokyo Night dark color palette.
-	TokyoNight = New(Spec{
-		Name:       "tokyo-night",
-		Background: mustHex("#1a1b26"),
-		Foreground: mustHex("#c0caf5"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#9d7cd8"),
-			crayon.Type:     fg("#2ac3de"),
-			crayon.Function: fg("#7aa2f7"),
-			crayon.String:   fg("#9ece6a"),
-			crayon.Escape:   fg("#bb9af7"),
-			crayon.Number:   fg("#ff9e64"),
-			crayon.Constant: fg("#ff9e64"),
-			crayon.Boolean:  fg("#ff9e64"),
-			crayon.Key:      fg("#73daca"),
-			crayon.Tag:      fg("#f7768e"),
-			crayon.Comment:  fgItalic("#565f89"),
-			crayon.Doc:      fgItalic("#6b75a3"),
-			crayon.Operator: fg("#89ddff"),
-			crayon.Punct:    fg("#a9b1d6"),
-		},
-	})
+	TokyoNight = &builtInThemes[10]
 
 	// OneDark is the Atom One Dark color palette.
-	OneDark = New(Spec{
-		Name:       "one-dark",
-		Background: mustHex("#282c34"),
-		Foreground: mustHex("#abb2bf"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#c678dd"),
-			crayon.Type:     fg("#e5c07b"),
-			crayon.Function: fg("#61afef"),
-			crayon.String:   fg("#98c379"),
-			crayon.Escape:   fg("#56b6c2"),
-			crayon.Number:   fg("#d19a66"),
-			crayon.Constant: fg("#d19a66"),
-			crayon.Boolean:  fg("#d19a66"),
-			crayon.Key:      fg("#e06c75"),
-			crayon.Tag:      fg("#e06c75"),
-			crayon.Comment:  fgItalic("#5c6370"),
-			crayon.Doc:      fgItalic("#7f848e"),
-			crayon.Operator: fg("#56b6c2"),
-			crayon.Punct:    fg("#abb2bf"),
-		},
-	})
+	OneDark = &builtInThemes[11]
 
 	// Dracula is the Dracula dark color palette.
-	Dracula = New(Spec{
-		Name:       "dracula",
-		Background: mustHex("#282a36"),
-		Foreground: mustHex("#f8f8f2"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#ff79c6"),
-			crayon.Type:     fgItalic("#8be9fd"),
-			crayon.Function: fg("#50fa7b"),
-			crayon.String:   fg("#f1fa8c"),
-			crayon.Escape:   fg("#ff79c6"),
-			crayon.Number:   fg("#bd93f9"),
-			crayon.Constant: fg("#bd93f9"),
-			crayon.Boolean:  fg("#bd93f9"),
-			crayon.Key:      fg("#8be9fd"),
-			crayon.Tag:      fg("#ff79c6"),
-			crayon.Comment:  fgItalic("#6272a4"),
-			crayon.Doc:      fgItalic("#7888bc"),
-			crayon.Operator: fg("#ff79c6"),
-			crayon.Punct:    fg("#f8f8f2"),
-		},
-	})
+	Dracula = &builtInThemes[12]
 
 	// Nord is the Nord arctic dark color palette.
-	Nord = New(Spec{
-		Name:       "nord",
-		Background: mustHex("#2e3440"),
-		Foreground: mustHex("#d8dee9"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#81a1c1"),
-			crayon.Type:     fg("#8fbcbb"),
-			crayon.Function: fg("#88c0d0"),
-			crayon.String:   fg("#a3be8c"),
-			crayon.Escape:   fg("#ebcb8b"),
-			crayon.Number:   fg("#b48ead"),
-			crayon.Constant: fg("#d08770"),
-			crayon.Boolean:  fg("#81a1c1"),
-			crayon.Key:      fg("#88c0d0"),
-			crayon.Tag:      fg("#81a1c1"),
-			crayon.Comment:  fgItalic("#616e88"),
-			crayon.Doc:      fgItalic("#6d7b96"),
-			crayon.Operator: fg("#81a1c1"),
-			crayon.Punct:    fg("#eceff4"),
-		},
-	})
+	Nord = &builtInThemes[13]
 
 	// Monokai is the Monokai dark color palette.
-	Monokai = New(Spec{
-		Name:       "monokai",
-		Background: mustHex("#272822"),
-		Foreground: mustHex("#f8f8f2"),
-		Styles: [crayon.ClassCount]Style{
-			crayon.Keyword:  fg("#f92672"),
-			crayon.Type:     fgItalic("#66d9ef"),
-			crayon.Function: fg("#a6e22e"),
-			crayon.String:   fg("#e6db74"),
-			crayon.Escape:   fg("#ae81ff"),
-			crayon.Number:   fg("#ae81ff"),
-			crayon.Constant: fg("#ae81ff"),
-			crayon.Boolean:  fg("#ae81ff"),
-			crayon.Key:      fg("#66d9ef"),
-			crayon.Tag:      fg("#f92672"),
-			crayon.Comment:  fgItalic("#75715e"),
-			crayon.Doc:      fgItalic("#8c8772"),
-			crayon.Operator: fg("#f92672"),
-			crayon.Punct:    fg("#f8f8f2"),
-		},
-	})
+	Monokai = &builtInThemes[14]
 
 	// Default is the built-in theme used when formatters receive a nil *Theme.
 	Default = CharmTonePanther
 )
+
+var builtInPacked = [...]packedTheme{
+	{
+		name: "charmtone-panther", bg: 0x201f26, fg: 0xecebf0,
+		styles: [14]uint32{
+			0x0000a4ff, 0x007272ff, 0x0012c78f, 0x00bf976f, 0x0068ffd6,
+			0x0000ffb2, 0x0068ffd6, 0x0000a4ff, 0x008b75ff, 0x00d46eff,
+			0x01605f6b, 0x01605f6b, 0x00ff7f90, 0x00e8fe96,
+		},
+	},
+	{
+		name: "charmtone-tigra-blanca", bg: 0xf1f0f5, fg: 0x4d4c57,
+		styles: [14]uint32{
+			0x004fbefe, 0x00719afc, 0x0010b1ae, 0x00ab2454, 0x0012c78f,
+			0x0018463d, 0x0010b1ae, 0x004fbefe, 0x00719afc, 0x00e940b0,
+			0x014d4c57, 0x014d4c57, 0x00605f6b, 0x00605f6b,
+		},
+	},
+	{
+		name: "github-dark", bg: 0x0d1117, fg: 0xe6edf3,
+		styles: [14]uint32{
+			0x00ff7b72, 0x00ffa657, 0x00d2a8ff, 0x00a5d6ff, 0x0079c0ff,
+			0x0079c0ff, 0x0079c0ff, 0x0079c0ff, 0x0079c0ff, 0x007ee787,
+			0x018b949e, 0x018b949e, 0x00ff7b72, 0x00e6edf3,
+		},
+	},
+	{
+		name: "github-light", bg: 0xffffff, fg: 0x1f2328,
+		styles: [14]uint32{
+			0x00cf222e, 0x00953800, 0x008250df, 0x000a3069, 0x000550ae,
+			0x000550ae, 0x000550ae, 0x000550ae, 0x000550ae, 0x00116329,
+			0x0159636e, 0x0159636e, 0x00cf222e, 0x001f2328,
+		},
+	},
+	{
+		name: "catppuccin-mocha", bg: 0x1e1e2e, fg: 0xcdd6f4,
+		styles: [14]uint32{
+			0x00cba6f7, 0x00f9e2af, 0x0089b4fa, 0x00a6e3a1, 0x00f5c2e7,
+			0x00fab387, 0x00fab387, 0x00fab387, 0x0089b4fa, 0x00cba6f7,
+			0x016c7086, 0x017f849c, 0x0089dceb, 0x009399b2,
+		},
+	},
+	{
+		name: "catppuccin-latte", bg: 0xeff1f5, fg: 0x4c4f69,
+		styles: [14]uint32{
+			0x008839ef, 0x00df8e1d, 0x001e66f5, 0x0040a02b, 0x00ea76cb,
+			0x00fe640b, 0x00fe640b, 0x00fe640b, 0x001e66f5, 0x008839ef,
+			0x019ca0b0, 0x017c7f93, 0x0004a5e5, 0x007c7f93,
+		},
+	},
+	{
+		name: "gruvbox-dark", bg: 0x282828, fg: 0xebdbb2,
+		styles: [14]uint32{
+			0x00fb4934, 0x00fabd2f, 0x00b8bb26, 0x00b8bb26, 0x00fe8019,
+			0x00d3869b, 0x00d3869b, 0x00d3869b, 0x0083a598, 0x008ec07c,
+			0x01928374, 0x01a89984, 0x00fe8019, 0x00ebdbb2,
+		},
+	},
+	{
+		name: "gruvbox-light", bg: 0xfbf1c7, fg: 0x3c3836,
+		styles: [14]uint32{
+			0x009d0006, 0x00b57614, 0x0079740e, 0x0079740e, 0x00af3a03,
+			0x008f3f71, 0x008f3f71, 0x008f3f71, 0x00076678, 0x00427b58,
+			0x01928374, 0x017c6f64, 0x00af3a03, 0x003c3836,
+		},
+	},
+	{
+		name: "rose-pine", bg: 0x191724, fg: 0xe0def4,
+		styles: [14]uint32{
+			0x0031748f, 0x009ccfd8, 0x00ebbcba, 0x00f6c177, 0x00c4a7e7,
+			0x00eb6f92, 0x00f6c177, 0x00eb6f92, 0x009ccfd8, 0x009ccfd8,
+			0x016e6a86, 0x01908caa, 0x00908caa, 0x00908caa,
+		},
+	},
+	{
+		name: "rose-pine-dawn", bg: 0xfaf4ed, fg: 0x575279,
+		styles: [14]uint32{
+			0x00286983, 0x0056949f, 0x00d7827e, 0x00ea9d34, 0x00907aa9,
+			0x00b4637a, 0x00ea9d34, 0x00b4637a, 0x0056949f, 0x0056949f,
+			0x019893a5, 0x01797593, 0x00797593, 0x00797593,
+		},
+	},
+	{
+		name: "tokyo-night", bg: 0x1a1b26, fg: 0xc0caf5,
+		styles: [14]uint32{
+			0x009d7cd8, 0x002ac3de, 0x007aa2f7, 0x009ece6a, 0x00bb9af7,
+			0x00ff9e64, 0x00ff9e64, 0x00ff9e64, 0x0073daca, 0x00f7768e,
+			0x01565f89, 0x016b75a3, 0x0089ddff, 0x00a9b1d6,
+		},
+	},
+	{
+		name: "one-dark", bg: 0x282c34, fg: 0xabb2bf,
+		styles: [14]uint32{
+			0x00c678dd, 0x00e5c07b, 0x0061afef, 0x0098c379, 0x0056b6c2,
+			0x00d19a66, 0x00d19a66, 0x00d19a66, 0x00e06c75, 0x00e06c75,
+			0x015c6370, 0x017f848e, 0x0056b6c2, 0x00abb2bf,
+		},
+	},
+	{
+		name: "dracula", bg: 0x282a36, fg: 0xf8f8f2,
+		styles: [14]uint32{
+			0x00ff79c6, 0x018be9fd, 0x0050fa7b, 0x00f1fa8c, 0x00ff79c6,
+			0x00bd93f9, 0x00bd93f9, 0x00bd93f9, 0x008be9fd, 0x00ff79c6,
+			0x016272a4, 0x017888bc, 0x00ff79c6, 0x00f8f8f2,
+		},
+	},
+	{
+		name: "nord", bg: 0x2e3440, fg: 0xd8dee9,
+		styles: [14]uint32{
+			0x0081a1c1, 0x008fbcbb, 0x0088c0d0, 0x00a3be8c, 0x00ebcb8b,
+			0x00b48ead, 0x00d08770, 0x0081a1c1, 0x0088c0d0, 0x0081a1c1,
+			0x01616e88, 0x016d7b96, 0x0081a1c1, 0x00eceff4,
+		},
+	},
+	{
+		name: "monokai", bg: 0x272822, fg: 0xf8f8f2,
+		styles: [14]uint32{
+			0x00f92672, 0x0166d9ef, 0x00a6e22e, 0x00e6db74, 0x00ae81ff,
+			0x00ae81ff, 0x00ae81ff, 0x00ae81ff, 0x0066d9ef, 0x00f92672,
+			0x0175715e, 0x018c8772, 0x00f92672, 0x00f8f8f2,
+		},
+	},
+}
+
+func init() {
+	for i := range builtInPacked {
+		p := &builtInPacked[i]
+		th := &builtInThemes[i]
+		th.name = p.name
+		th.background = expandColor(p.bg)
+		th.foreground = expandColor(p.fg)
+		for j, v := range p.styles {
+			th.styles[crayon.Keyword+crayon.Class(j)] = expandStyle(v)
+		}
+		for cls := crayon.Directive; cls < crayon.ClassCount; cls++ {
+			if th.styles[cls].IsZero() {
+				th.styles[cls] = th.styles[cls.Fallback()]
+			}
+		}
+	}
+}
 
 var builtIns = []*Theme{
 	CatppuccinLatte,
