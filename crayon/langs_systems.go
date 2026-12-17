@@ -219,9 +219,9 @@ var cudaLang = &Language{
 	extFiles: ".cu .cuh",
 	base:     cppLang,
 	words: "__global__ __device__ __host__ __shared__ __constant__ __launch_bounds__ " +
-		"__grid_constant__ __managed__ __restrict__ gridDim blockDim blockIdx threadIdx " +
-		"warpSize|dim3 float2 float3 float4 double2 int2 int3 int4 uint2 uint3 uint4 " +
-		"cudaStream_t cudaEvent_t cudaError_t",
+		"__grid_constant__ __managed__ __restrict__|dim3 float2 float3 float4 double2 int2 " +
+		"int3 int4 uint2 uint3 uint4 cudaStream_t cudaEvent_t cudaError_t||||blockIdx " +
+		"blockDim gridDim threadIdx warpSize",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
@@ -333,9 +333,11 @@ var glslLang = &Language{
 		"ivec2 ivec3 ivec4 mat2 mat2x2 mat2x3 mat2x4 mat3 mat3x2 mat3x3 mat3x4 mat4 mat4x2 " +
 		"mat4x3 mat4x4 sampler1D sampler2D sampler2DArray sampler2DShadow sampler3D " +
 		"samplerBuffer samplerCube samplerCubeShadow uimage2D uint usampler2D uvec2 uvec3 " +
-		"uvec4 vec2 vec3 vec4 void|gl_FragColor gl_FragCoord gl_GlobalInvocationID " +
-		"gl_InstanceID gl_LocalInvocationID gl_Position gl_VertexID gl_WorkGroupID " +
-		"gl_WorkGroupSize|true false",
+		"uvec4 vec2 vec3 vec4 void||true false||gl_ClipDistance gl_CullDistance gl_FragColor " +
+		"gl_FragCoord gl_FragData gl_FragDepth gl_FrontFacing gl_GlobalInvocationID " +
+		"gl_InstanceID gl_LocalInvocationID gl_LocalInvocationIndex gl_NumWorkGroups " +
+		"gl_PointCoord gl_PointSize gl_Position gl_SampleMask gl_SampleMaskIn gl_TessCoord " +
+		"gl_VertexID gl_WorkGroupID gl_WorkGroupSize",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet7,

@@ -68,7 +68,7 @@ func TestHundredLanguageRegistry(t *testing.T) {
 				// Verify the language's own scanner actually emits the expected
 				// class for this word (catches missing hyphen or litWordSuffix).
 				if l.hasFlag(lfMarkup) || l.literals&litDiff != 0 || l == dockerfileLang ||
-					l == iniLang || l == editorconfigLang || l == sshconfigLang {
+					l == iniLang || l == editorconfigLang || l == sshconfigLang || l == typstLang {
 					continue
 				}
 				// PowerShell $true/$false/$null start with '$'; check directly.
@@ -436,10 +436,10 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  typstLang,
 			lines: []string{`= Heading`, `/* outer /* inner */ end */`, `#let x = if ok { auto } else { none }`, "```rust", `fn main() {}`, "```"},
 			checks: []lineCheck{
-				{0, true, []tok{{Punct, "="}, {Heading, "Heading"}}},
+				{0, true, []tok{{Heading, "= Heading"}}},
 				{1, true, []tok{{Comment, "/* outer /* inner */ end */"}}},
 				{2, false, []tok{{Keyword, "let"}, {Constant, "auto"}, {Constant, "none"}}},
-				{4, false, []tok{{Keyword, "fn"}, {Function, "main"}}},
+				{4, true, []tok{{String, "fn main() {}"}}},
 			},
 		},
 		{
@@ -514,7 +514,7 @@ func TestAll31NewLanguages(t *testing.T) {
 			checks: []lineCheck{
 				{0, false, []tok{{Directive, "#"}, {Directive, "version"}}},
 				{1, false, []tok{{Keyword, "uniform"}, {Type, "mat4"}}},
-				{2, false, []tok{{Constant, "gl_Position"}, {Number, "1.0f"}}},
+				{2, false, []tok{{Builtin, "gl_Position"}, {Number, "1.0f"}}},
 			},
 		},
 		{

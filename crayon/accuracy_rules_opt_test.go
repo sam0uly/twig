@@ -443,7 +443,7 @@ func TestAccuracyOptLanguageRules(t *testing.T) {
 
 	t.Run("powershell", func(t *testing.T) {
 		got := lineToks(powershellLang, `Get-ChildItem -Path .`)
-		if !hasTok(got, tok{Function, "Get-ChildItem"}) || !hasTok(got, tok{Type, "Path"}) {
+		if !hasTok(got, tok{Function, "Get-ChildItem"}) || !hasTok(got, tok{Property, "Path"}) {
 			t.Fatalf("powershell = %v", got)
 		}
 		got = lineToks(powershellLang, `get-childitem`)

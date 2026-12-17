@@ -147,9 +147,10 @@ var graphqlLang = &Language{
 	extFiles: ".graphql .gql",
 	words: "directive enum extend fragment implements input interface mutation on query scalar " +
 		"schema subscription type union|Boolean Float ID Int String|null|true false",
-	lineCmt: cmtHash,
-	strRule: strSet18,
-	flags:   lfHints,
+	lineCmt:  cmtHash,
+	strRule:  strSet18,
+	atPrefix: atDecorator,
+	flags:    lfHints,
 }
 
 // markdownLang handles Markdown via litMarkdown inline rules (scanMarkdownCode,
@@ -187,9 +188,19 @@ var nginxLang = &Language{
 	name:     "nginx",
 	extFiles: "|nginx.conf",
 	words: "server listen root location proxy_pass upstream index try_files worker_processes " +
-		"events http stream include error_page rewrite return set if add_header access_log " +
-		"error_log keepalive_timeout sendfile tcp_nopush client_max_body_size " +
-		"ssl_certificate ssl_certificate_key server_name resolver map limit_req zone",
+		"worker_connections worker_rlimit_nofile worker_shutdown_timeout pid user daemon " +
+		"master_process multi_accept use accept_mutex events http stream include error_page " +
+		"rewrite return set if add_header add_trailer access_log error_log keepalive_timeout " +
+		"keepalive_requests sendfile sendfile_max_chunk tcp_nopush tcp_nodelay " +
+		"client_max_body_size client_body_timeout client_header_timeout client_body_temp_path " +
+		"client_header_buffer_size large_client_header_buffers default_type types charset " +
+		"gzip gzip_types gzip_min_length gzip_comp_level server_name resolver map limit_req " +
+		"limit_req_zone limit_conn limit_conn_zone zone ssl_certificate ssl_certificate_key " +
+		"ssl_protocols ssl_ciphers ssl_prefer_server_ciphers ssl_session_cache " +
+		"ssl_session_timeout ssl_dhparam proxy_set_header proxy_http_version proxy_read_timeout " +
+		"proxy_connect_timeout proxy_buffering proxy_buffers proxy_cache autoindex expires " +
+		"alias auth_basic auth_basic_user_file fastcgi_pass fastcgi_param fastcgi_index " +
+		"real_ip_header set_real_ip_from allow deny",
 	lineCmt: cmtHash,
 	strRule: strSet3,
 	flags:   lfVars,
@@ -228,7 +239,6 @@ var typstLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet35,
-	embed:    embBacktickFence,
 	literals: litMarkdown,
 	heading:  '=',
 	flags:    lfHints | lfNest,

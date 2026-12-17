@@ -75,6 +75,8 @@ var (
 	shellAnsiCRule = stringRule{Quote: '\'', Escape: '\\', MultiLine: true}
 	nimRawRule     = stringRule{Quote: '"', DoubleEscape: true}
 	nimRawTriple   = stringRule{Quote: '"', Repeat: true, MultiLine: true}
+	nuInterpDQRule = stringRule{Quote: '"', Escape: '\\', Interp: interpNuParen}
+	nuInterpSQRule = stringRule{Quote: '\'', Interp: interpNuParen}
 )
 
 // asciidocCommentRun returns the slash count when src[from:] (trimmed of
@@ -426,6 +428,16 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				scanRule = &stringRule{Quote: rule.Quote, MultiLine: true, Repeat: true, Interp: rule.Interp}
 			}
 			end, closed, special := scanString(src, i+open, scanRule, triple, rule.Interp, lits, p.has(pfLcSlash), p.has(pfHasCBlock))
+			if isDocStringOpen(l, src, i, first, triple) {
+				if i <= maxEmit && end > i {
+					dst = pushSpan(dst, i, end, Doc)
+				}
+				if !closed {
+					return dst, stringState(int(r)-1, triple) | stateDoc | (st & stateJSXMask)
+				}
+				i = end
+				continue
+			}
 			inTern := ternTop > 0 && ternDepths[ternTop-1] == braceDepth
 			if keySep != 0 && closed && !triple && !inTern && !afterCase && i <= maxEmit && keyFollowsSep(src, end, keySep, lits) {
 				kcls := Key
@@ -661,6 +673,11 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 	handleOp:
 		if l == forthLang && c == ':' {
 			dst = emitCold(dst, i, i+1, Keyword, maxEmit)
+			i++
+			continue
+		}
+		if l == mermaidLang && c == ':' {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 			i++
 			continue
 		}
@@ -1154,6 +1171,20 @@ func (l *Language) scanSpecialMisc(p *prepared, dst []Span, src string, i int, c
 func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, depth, maxEmit int) ([]Span, int, scanState, bool, bool) {
 	n := len(src)
 	lits := p.lits
+	if l == nushellLang && i+1 < n && (src[i+1] == '"' || src[i+1] == '\'') {
+		rule := &nuInterpDQRule
+		if src[i+1] == '\'' {
+			rule = &nuInterpSQRule
+		}
+		end, closed, special := scanString(src, i+2, rule, false, interpNuParen, lits, false, false)
+		var nextSt scanState
+		var done bool
+		dst, nextSt, done = l.emitScannedString(dst, src, i, i+2, end, rule, false, interpNuParen, false, 1, depth, maxEmit, closed, special, 0, 0)
+		if done {
+			return dst, end, nextSt, true, true
+		}
+		return dst, end, 0, true, false
+	}
 	if lits&litShell != 0 && i+1 < n && src[i+1] == '\'' {
 		end, closed, special := scanString(src, i+2, &shellAnsiCRule, false, interpNone, lits, false, false)
 		var nextSt scanState
@@ -1207,10 +1238,19 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 			if l == tclLang {
 				return dst, end, 0, true, false
 			}
+			if l == phpLang && end-i == 5 && src[i:end] == "$this" {
+				if i <= maxEmit {
+					dst = pushSpan(dst, i, i+1, Operator)
+					dst = pushSpan(dst, i+1, end, Builtin)
+				}
+				return dst, end, 0, true, false
+			}
 			if i <= maxEmit {
 				cls := Constant
 				if c2, ok := p.lookupWord(src[i:end]); ok {
 					cls = c2
+				} else if l == phpLang && phpPropertyDecl(src, i) {
+					cls = Property
 				}
 				dst = pushSpan(dst, i, end, cls)
 			}
@@ -1728,6 +1768,11 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 //go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8) Class {
 	word := src[start:end]
+	if l == powershellLang {
+		if cls := classifyPowerShellPre(src, start, end); cls != Plain {
+			return cls
+		}
+	}
 	if l == gnLang && gnCallable(word) {
 		j := end
 		for j < len(src) && (src[j] == ' ' || src[j] == '\t') {

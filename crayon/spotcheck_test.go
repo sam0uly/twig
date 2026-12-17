@@ -165,7 +165,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  powershellLang,
 			lines: []string{"Get-ChildItem -Path ."},
 			want: [][]tok{{
-				{Function, "Get-ChildItem"}, {Operator, "-"}, {Type, "Path"}, {Punct, "."},
+				{Function, "Get-ChildItem"}, {Operator, "-"}, {Property, "Path"}, {Punct, "."},
 			}},
 		},
 		{
@@ -278,7 +278,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  ocamlLang,
 			lines: []string{"let rec fact n ="},
 			want: [][]tok{{
-				{Keyword, "let"}, {Keyword, "rec"}, {Operator, "="},
+				{Keyword, "let"}, {Keyword, "rec"}, {Function, "fact"}, {Operator, "="},
 			}},
 		},
 		{

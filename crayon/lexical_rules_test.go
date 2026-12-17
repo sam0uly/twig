@@ -303,13 +303,11 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 			},
 		},
 		{
-			name: "phpdoc @throws tag",
+			name: "phpdoc stays one comment",
 			lang: phpLang,
 			src:  `/** @throws Foo */`,
 			want: []tok{
-				{Doc, "/** "},
-				{Tag, "@throws"},
-				{Doc, " Foo */"},
+				{Comment, "/** @throws Foo */"},
 			},
 		},
 		{

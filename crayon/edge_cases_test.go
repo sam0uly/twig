@@ -280,7 +280,7 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 
 		typGot, typB := scanLinesIndex(t, typstLang, []string{`~~~go`, `#let x = 1`, "```go", `func main() {}`, "```"})
 		assertCleanState(t, "typst", typB)
-		if !hasTok(typGot[1], tok{Keyword, "let"}) || !hasTok(typGot[3], tok{Keyword, "func"}) {
+		if !hasTok(typGot[1], tok{Keyword, "let"}) || !hasTok(typGot[3], tok{String, "func main() {}"}) || hasTok(typGot[3], tok{Keyword, "func"}) {
 			t.Fatalf("typst = %v", typGot)
 		}
 

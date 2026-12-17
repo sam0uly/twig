@@ -159,6 +159,45 @@ func latexKeywordCmd(name string) bool {
 	return wordInList(latexCmdsBlob, name)
 }
 
+// elixirDocAttrBefore reports whether the triple-quoted string at src[i] is
+// the value of an Elixir documentation attribute such as @moduledoc, @doc,
+// @typedoc, or @shortdoc.
+func elixirDocAttrBefore(src string, i int) bool {
+	k := i
+	for k > 0 && (src[k-1] == ' ' || src[k-1] == '\t') {
+		k--
+	}
+	end := k
+	for k > 0 && identContTable[src[k-1]] {
+		k--
+	}
+	if k == end || k == 0 || src[k-1] != '@' {
+		return false
+	}
+	switch src[k:end] {
+	case "doc", "moduledoc", "typedoc", "shortdoc":
+		return true
+	}
+	return false
+}
+
+// isDocStringOpen reports whether the triple-quoted string beginning at src[i]
+// is a documentation string rather than a normal string literal.
+func isDocStringOpen(l *Language, src string, i, first int, triple bool) bool {
+	if !triple {
+		return false
+	}
+	switch l {
+	case elixirLang:
+		return elixirDocAttrBefore(src, i)
+	case graphqlLang:
+		// GraphQL block strings ("""...""") are descriptions when they open a
+		// definition at the start of a line; argument block strings are values.
+		return i == first
+	}
+	return false
+}
+
 // ctxClass resolves a contextual keyword candidate against p.l.contextual using
 // the surrounding token positions.
 func ctxClass(p *prepared, src string, start, end, first int) (Class, bool) {
@@ -508,7 +547,7 @@ func isDotPropLang(l *Language) bool {
 	return l.literals&litJS != 0 || l == rustLang || l == luaLang || l == luauLang ||
 		l == swiftLang || l == juliaLang || l == ocamlLang || l == mojoLang ||
 		l == scalaLang || l == solidityLang || l == hclLang || l == powershellLang ||
-		l == zigLang || l == cLang || l == cppLang || l == objcLang ||
+		l == nushellLang || l == zigLang || l == cLang || l == cppLang || l == objcLang ||
 		l == cudaLang || l == glslLang || l == hlslLang
 }
 
@@ -518,7 +557,8 @@ func isDotPropLang(l *Language) bool {
 //go:noinline
 func classifyPostDot(l *Language, src string, start, end int) Class {
 	if start >= 2 && src[start-1] == '>' && src[start-2] == '-' {
-		if l == cLang || l == cppLang {
+		switch l {
+		case cLang, cppLang, objcLang, cudaLang, phpLang:
 			return Property
 		}
 		return Plain
@@ -551,6 +591,445 @@ func classifyPostDot(l *Language, src string, start, end int) Class {
 	return Plain
 }
 
+// graphqlBareLineIdent reports whether src[start:end] is a lone identifier
+// occupying the first non-blank position of a GraphQL line (ignoring trailing
+// whitespace, a comment, or a directive such as @deprecated).
+func graphqlBareLineIdent(src string, start, end, first int) bool {
+	if start != first {
+		return false
+	}
+	n := len(src)
+	j := end
+	for j < n && isSpaceByte(src[j]) {
+		j++
+	}
+	if j >= n || src[j] == '\r' || src[j] == '#' || src[j] == '@' {
+		return true
+	}
+	return false
+}
+
+// graphqlFieldDefWithArgs reports whether the GraphQL identifier ending at end
+// is a field definition with arguments followed by a return type colon.
+func graphqlFieldDefWithArgs(src string, end int) bool {
+	n := len(src)
+	j := end
+	if j >= n || src[j] != '(' {
+		return false
+	}
+	depth := 0
+	for ; j < n; j++ {
+		switch src[j] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				j++
+				for j < n && isSpaceByte(src[j]) {
+					j++
+				}
+				return j < n && src[j] == ':'
+			}
+		}
+	}
+	return false
+}
+
+// graphqlDirectiveLocation reports whether the GraphQL identifier starts a
+// directive location list (after "on" or "|" in a directive definition).
+func graphqlDirectiveLocation(src string, start int) bool {
+	if prevWordIs(src, start, "on") {
+		return true
+	}
+	k := start
+	for k > 0 && isSpaceByte(src[k-1]) {
+		k--
+	}
+	if k > 0 && src[k-1] == '|' {
+		return hasWordBefore(src[:k], "directive")
+	}
+	return false
+}
+
+// graphqlEnumValue reports whether src[start:end] is an enum value in an
+// enum body opened on the same line.
+func graphqlEnumValue(src string, start int) bool {
+	depth := 0
+	for k := start; k > 0; k-- {
+		switch src[k-1] {
+		case '}':
+			depth++
+		case '{':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			j := k - 1 // index of '{'
+			for j > 0 && isSpaceByte(src[j-1]) {
+				j--
+			}
+			for j > 0 && identContTable[src[j-1]] {
+				j--
+			}
+			for j > 0 && isSpaceByte(src[j-1]) {
+				j--
+			}
+			e := j
+			for j > 0 && identContTable[src[j-1]] {
+				j--
+			}
+			return j < e && src[j:e] == "enum"
+		}
+	}
+	return false
+}
+
+// classifyGraphQLPre applies GraphQL's positional schema rules before generic
+// call and capitalization heuristics.
+func classifyGraphQLPre(src string, start, end, first int) Class {
+	if prevWordIs(src, start, "fragment") || prevSigIs(src, start, "...") {
+		return Function
+	}
+	if graphqlDirectiveLocation(src, start) {
+		return Type
+	}
+	if graphqlFieldDefWithArgs(src, end) {
+		return Property
+	}
+	if keyFollows(src, end, ':') {
+		return Property
+	}
+	if graphqlEnumValue(src, start) {
+		return Constant
+	}
+	if graphqlBareLineIdent(src, start, end, first) {
+		if src[start] >= 'A' && src[start] <= 'Z' {
+			return Constant
+		}
+		return Property
+	}
+	return Plain
+}
+
+// psBracketStartsType reports whether the '[' at k opens a PowerShell type
+// literal rather than an index expression.
+func psBracketStartsType(src string, k int) bool {
+	j := k
+	spaced := false
+	for j > 0 && isSpaceByte(src[j-1]) {
+		j--
+		spaced = true
+	}
+	if j == 0 {
+		return true
+	}
+	c := src[j-1]
+	if !identContTable[c] {
+		if c == ')' {
+			return false
+		}
+		if c == ']' {
+			return spaced
+		}
+		return true
+	}
+	e := j
+	for j > 0 && identContTable[src[j-1]] {
+		j--
+	}
+	return wordInList(" return throw in param if elseif else while for foreach do switch case ", src[j:e])
+}
+
+// inPowerShellTypeLiteral reports whether src[start:] is inside an unmatched
+// '[' that opens a PowerShell type literal (including nested generic brackets
+// such as [System.Collections.Generic.List[string]]).
+func inPowerShellTypeLiteral(src string, start int) bool {
+	depth := 0
+	for k := start - 1; k >= 0; k-- {
+		switch src[k] {
+		case ']':
+			depth++
+		case '[':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			if psBracketStartsType(src, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// classifyPowerShellPre handles PowerShell cmdlets, parameters, and bracketed
+// type literals before generic reserved-word lookup can misclassify names like
+// -Filter as keywords or [CmdletBinding] as a function call.
+func classifyPowerShellPre(src string, start, end int) Class {
+	word := src[start:end]
+	if word == "" {
+		return Plain
+	}
+	if word[0] < 128 && isASCIILetter(word[0]) && hasHyphenByte(word) {
+		return Function
+	}
+	if start > 0 && src[start-1] == '-' {
+		if wordInList(psOperators, word) {
+			return Operator
+		}
+		if start == 1 || isSpaceByte(src[start-2]) || src[start-2] == '(' ||
+			src[start-2] == '|' || src[start-2] == '{' || src[start-2] == ';' || src[start-2] == ',' {
+			return Property
+		}
+	}
+	if inPowerShellTypeLiteral(src, start) {
+		return Type
+	}
+	return Plain
+}
+
+// phpPropertyDecl reports whether the PHP variable at dollarStart is declared
+// as a class property (public/private/protected/var/readonly), including
+// constructor property promotion.
+func phpPropertyDecl(src string, dollarStart int) bool {
+	k := dollarStart
+	for k > 0 {
+		c := src[k-1]
+		if c == ';' || c == '{' || c == '}' || c == '(' {
+			break
+		}
+		k--
+	}
+	for k < dollarStart {
+		if !identContTable[src[k]] {
+			k++
+			continue
+		}
+		start := k
+		for k < dollarStart && identContTable[src[k]] {
+			k++
+		}
+		switch src[start:k] {
+		case "public", "private", "protected", "var", "readonly":
+			return true
+		case "function", "fn", "new":
+			return false
+		}
+	}
+	return false
+}
+
+// mlFuncDef reports whether the OCaml or PureScript identifier at
+// src[start:end] is a function definition name.
+func mlFuncDef(l *Language, src string, start, end, first int) bool {
+	if l == purescriptLang && start == first {
+		// PureScript top-level binding: name args... =
+	} else if !(prevWordIs(src, start, "let") || prevWordIs(src, start, "rec") || prevWordIs(src, start, "and")) {
+		return false
+	}
+	n := len(src)
+	j := end
+	depth := 0
+	hasParam := false
+	for j < n {
+		c := src[j]
+		if depth == 0 && c == '=' {
+			if j+1 < n && (src[j+1] == '=' || src[j+1] == '>') {
+				j++
+				continue
+			}
+			if j > 0 {
+				switch src[j-1] {
+				case '<', '>', '!', ':', '+', '-', '*', '/', '&', '|', '.':
+					j++
+					continue
+				}
+			}
+			return hasParam
+		}
+		switch c {
+		case '(', '[', '{':
+			depth++
+			hasParam = true
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case '"', '\'':
+			// Skip quoted parameter defaults when looking for the top-level '='.
+			q := c
+			j++
+			for j < n && src[j] != q {
+				if src[j] == '\\' && j+1 < n {
+					j++
+				}
+				j++
+			}
+			hasParam = true
+		default:
+			if depth == 0 && !isSpaceByte(c) {
+				hasParam = true
+			}
+		}
+		j++
+	}
+	return false
+}
+
+// mlWhitespaceAppHead reports whether the OCaml/PureScript identifier at
+// src[start:end] heads a whitespace function application such as `push cache`
+// or `fact (n - 1)`, rather than being a plain argument.
+func mlWhitespaceAppHead(src string, start, end, first int) bool {
+	// The next token must follow whitespace and start an argument expression.
+	n := len(src)
+	if end >= n || (src[end] != ' ' && src[end] != '\t') {
+		return false
+	}
+	k := end
+	for k < n && (src[k] == ' ' || src[k] == '\t') {
+		k++
+	}
+	if k >= n {
+		return false
+	}
+	arg := src[k]
+	if !(isIdentStart(arg) || isDigit(arg) || arg == '(' || arg == '[' || arg == '{' ||
+		arg == '"' || arg == '\'' || arg == '~' || arg == '?') {
+		return false
+	}
+	// The identifier must be in expression-head position.
+	p := start
+	for p > 0 && (src[p-1] == ' ' || src[p-1] == '\t') {
+		p--
+	}
+	if p == 0 || p == first {
+		return true
+	}
+	c := src[p-1]
+	if identContTable[c] {
+		wEnd := p
+		for p > 0 && identContTable[src[p-1]] {
+			p--
+		}
+		return wordInList(" then else in do begin of with if match and or when try ", src[p:wEnd])
+	}
+	switch c {
+	case ')', ']', '}', '"', '\'', '.', '`':
+		return false
+	}
+	if p >= 2 && src[p-2] == c && !isASCIILetter(c) && !isDigit(c) {
+		return false
+	}
+	return true
+}
+
+// protoPackagePath reports whether src[start:] is part of a proto package
+// declaration such as `package twig.v1;`.
+func protoPackagePath(src string, start int) bool {
+	i := 0
+	for i < len(src) && isSpaceByte(src[i]) {
+		i++
+	}
+	return hasWordAt(src, i, "package")
+}
+
+// cFieldDeclName reports whether src[start:end] is a struct/class/union (or
+// HLSL cbuffer) field declaration name on a line that opens that body.
+func cFieldDeclName(src string, start, end int) bool {
+	if start > 0 {
+		if src[start-1] == '.' || (src[start-1] == '>' && start >= 2 && src[start-2] == '-') {
+			return false
+		}
+	}
+	n := len(src)
+	j := end
+	for j < n && isSpaceByte(src[j]) {
+		j++
+	}
+	if j >= n {
+		return false
+	}
+	switch src[j] {
+	case ';', '[', '=', ':', ',', '{':
+	default:
+		return false
+	}
+	depth := 0
+	open := -1
+	paren := 0
+	for k := start; k > 0; k-- {
+		switch src[k-1] {
+		case ')':
+			paren++
+		case '(':
+			if paren == 0 {
+				return false
+			}
+			paren--
+		case '}':
+			depth++
+		case '{':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			open = k - 1
+			goto found
+		}
+		if open >= 0 {
+			break
+		}
+	}
+found:
+	if open < 0 {
+		return false
+	}
+	seg := open
+	for seg > 0 {
+		c := src[seg-1]
+		if c == '{' || c == '}' || c == ';' {
+			break
+		}
+		seg--
+	}
+	kind := false
+	for k := seg; k < open; {
+		if !identContTable[src[k]] {
+			k++
+			continue
+		}
+		ws := k
+		for k < open && identContTable[src[k]] {
+			k++
+		}
+		switch src[ws:k] {
+		case "struct", "class", "union", "cbuffer":
+			kind = true
+		}
+	}
+	if !kind {
+		return false
+	}
+	prev := start
+	for prev > open && isSpaceByte(src[prev-1]) {
+		prev--
+	}
+	if prev == open {
+		return false
+	}
+	switch src[prev-1] {
+	case '{', ';', '}', ':', '=':
+		return false
+	}
+	for _, kw := range []string{"return", "if", "else", "for", "while", "switch", "case", "goto", "new", "delete", "throw", "sizeof", "typedef", "using", "namespace"} {
+		if prevWordIs(src, start, kw) {
+			return false
+		}
+	}
+	return true
+}
+
 // classifyLangPreCall handles positional identifier rules that take precedence
 // over generic call detection (such as Erlang -module/-export attributes,
 // JS/TS `new Foo()`, and Java constructor declarations).
@@ -558,6 +1037,40 @@ func classifyPostDot(l *Language, src string, start, end int) Class {
 //go:noinline
 func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
 	word := src[start:end]
+	if l == graphqlLang {
+		if cls := classifyGraphQLPre(src, start, end, first); cls != Plain {
+			return cls
+		}
+	}
+	if l == hlslLang && len(word) > 3 && word[0] == 'S' && word[1] == 'V' && word[2] == '_' {
+		return Builtin
+	}
+	if l == protoLang && prevWordIs(src, start, "rpc") {
+		return Function
+	}
+	if l == nushellLang && (prevWordIs(src, start, "def") || prevWordIs(src, start, "extern")) {
+		return Function
+	}
+	if (l == cLang || l == cppLang || l == objcLang || l == cudaLang || l == hlslLang) && cFieldDeclName(src, start, end) {
+		return Property
+	}
+	if l == ocamlLang || l == purescriptLang {
+		if mlFuncDef(l, src, start, end, first) {
+			return Function
+		}
+		if l == purescriptLang && start == first {
+			j := end
+			for j < len(src) && isSpaceByte(src[j]) {
+				j++
+			}
+			if j+1 < len(src) && src[j] == ':' && src[j+1] == ':' {
+				return Function
+			}
+		}
+		if l == ocamlLang && prevWordIs(src, start, "val") {
+			return Function
+		}
+	}
 	if l == erlangLang && start == first+1 && src[first] == '-' && wordInList(erlangAttrs, word) {
 		return Keyword
 	}
@@ -660,8 +1173,16 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 			return Type
 		}
 	case l == graphqlLang:
-		if keyFollows(src, end, ':') && !inParenScope(src, start) {
+		if keyFollows(src, end, ':') {
 			return Property
+		}
+	case l == protoLang:
+		if protoPackagePath(src, start) {
+			return Type
+		}
+	case l == ocamlLang || l == purescriptLang:
+		if mlWhitespaceAppHead(src, start, end, first) {
+			return Function
 		}
 	case l == typstLang:
 		if keyFollows(src, end, ':') && inParenScope(src, start) {

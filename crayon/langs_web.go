@@ -90,7 +90,7 @@ var phpLang = &Language{
 	strRule:  strSet27,
 	literals: litPHP | litPrintf,
 	heredoc:  hdPHP,
-	flags:    lfDocBlock | lfVars | lfAttrs | lfHints,
+	flags:    lfVars | lfAttrs | lfHints,
 }
 
 // phpPageLang is a .php page: HTML that scaffolds PHP islands inside

@@ -262,14 +262,25 @@ func (l *Language) resumeOpenState(dst []Span, p *prepared, src string, st scanS
 			}
 		}
 		if scanRule != nil {
-			var end int
-			var nextSt scanState
-			var done bool
-			dst, end, nextSt, done = l.scanAndEmitString(dst, p, src, i, i, scanRule, triple, ik, noEsc, depth, maxEmit, st, fb)
-			if done {
-				return dst, end, first, nextSt, true
+			if st.doc() {
+				end, closed, _ := scanString(src, i, scanRule, triple, ik, lits, p.has(pfLcSlash), p.has(pfHasCBlock))
+				if i <= maxEmit && end > i {
+					dst = pushSpan(dst, i, end, Doc)
+				}
+				if !closed {
+					return dst, end, first, st, true
+				}
+				i = end
+			} else {
+				var end int
+				var nextSt scanState
+				var done bool
+				dst, end, nextSt, done = l.scanAndEmitString(dst, p, src, i, i, scanRule, triple, ik, noEsc, depth, maxEmit, st, fb)
+				if done {
+					return dst, end, first, nextSt, true
+				}
+				i = end
 			}
-			i = end
 		}
 		st &^= stateOpenMask
 	default:

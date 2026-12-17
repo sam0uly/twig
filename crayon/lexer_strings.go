@@ -280,6 +280,10 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 			if c == '{' && depth < 2 {
 				iLen, iFlags = 1, openFlag
 			}
+		case interpNuParen:
+			if c == '(' && depth < 2 {
+				iLen, iFlags = 1, openFlag|irParen
+			}
 		case interpDollarBrace:
 			// HCL escapes literal ${ as $${ (both inside double-quoted strings and heredocs).
 			if lits&litHCL != 0 && c == '$' && j+2 < bodyEnd && src[j+1] == '$' && src[j+2] == '{' {
@@ -311,6 +315,16 @@ func appendStringState(dst []Span, l *Language, src string, from, bodyStart, bod
 						varEnd = scanIdent(src[:bodyEnd], j+1, false, 0)
 					}
 					if varEnd > j {
+						if l == phpLang && varEnd-j == 5 && src[j:varEnd] == "$this" {
+							if ctx.seg < j {
+								dst = pushSpan(dst, ctx.seg, j, String)
+							}
+							dst = pushSpan(dst, j, j+1, Operator)
+							dst = pushSpan(dst, j+1, varEnd, Builtin)
+							ctx.seg = varEnd
+							j = varEnd
+							continue
+						}
 						escN, escCls = varEnd-j, Constant
 					}
 				}
@@ -1109,6 +1123,13 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 		case interpBraceLuau:
 			if c == '{' {
 				cFrom = j + 1
+				goto scanClose
+			}
+		case interpNuParen:
+			if c == '(' {
+				special = true
+				cFrom, cOpen, cClose = j+1, '(', ')'
+				cSlash, cBlock, cRetMulti = false, false, false
 				goto scanClose
 			}
 		}

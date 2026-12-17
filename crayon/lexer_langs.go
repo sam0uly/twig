@@ -46,6 +46,14 @@ func (l *Language) lineSpecialLang(dst []Span, src string, st scanState, maxEmit
 		return lineINI(dst, src, maxEmit), 0, true
 	case justLang:
 		return lineJustSpecial(dst, src, maxEmit)
+	case nushellLang:
+		if len(src) >= 2 && src[0] == '#' && src[1] == '!' {
+			return emitCold(dst, 0, len(src), Directive, maxEmit), st, true
+		}
+	case typstLang:
+		return lineTypstSpecial(l, dst, src, st, maxEmit)
+	case nginxLang:
+		return lineNginx(l, dst, src, maxEmit), 0, true
 	}
 	return dst, st, false
 }

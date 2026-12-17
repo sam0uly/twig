@@ -309,7 +309,7 @@ func TestPowerShellCmdletHyphen(t *testing.T) {
 	if words := tokens("Get-ChildItem -Path", got); !equalTokens(words, []tok{
 		{Function, "Get-ChildItem"},
 		{Operator, "-"},
-		{Type, "Path"},
+		{Property, "Path"},
 	}) {
 		t.Fatalf("parameter tokens = %v", words)
 	}

@@ -596,7 +596,7 @@ func (l *Language) buildPrepared() *prepared {
 		flags |= pfCsGenerics
 	}
 	switch {
-	case p.lits&litJava != 0 || l == phpLang:
+	case p.lits&litJava != 0:
 		p.docTag = Tag
 	case p.lits&litJS != 0:
 		p.docTag = Key

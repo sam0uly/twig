@@ -675,7 +675,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"ruby =~ regex", rubyLang, `s =~ /foo/`, []tok{{Operator, "=~"}, {Regex, "/foo/"}}},
 			{"nix escape", nixLang, "''line1''\\nline2''", []tok{{String, "''line1"}, {Escape, `''\n`}, {String, "line2''"}}},
 			{"powershell escape", powershellLang, "\"`0123`u{1F600}\"", []tok{{String, `"`}, {Escape, "`0"}, {String, "123"}, {Escape, "`u{1F600}"}, {String, `"`}}},
-			{"php curly interp", phpLang, `"hi {$obj->prop}"`, []tok{{String, `"hi `}, {Punct, "{"}, {Constant, "$obj"}, {Operator, "->"}, {Punct, "}"}, {String, `"`}}},
+			{"php curly interp", phpLang, `"hi {$obj->prop}"`, []tok{{String, `"hi `}, {Punct, "{"}, {Constant, "$obj"}, {Operator, "->"}, {Property, "prop"}, {Punct, "}"}, {String, `"`}}},
 			{"vue nested mustache", vueLang, `<p>{{ { a: "}}" } }}</p>`, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "{{"}, {Punct, "{"}, {Key, "a"}, {Operator, ":"}, {String, `"}}"`}, {Punct, "}"}, {Punct, "}}"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
 			{"c error msg", cLang, `#error don't compile`, []tok{{Directive, "#"}, {Directive, "error"}, {String, "don't compile"}}},
 			{"d non-nested /* */", dLang, `/* /* */ int x;`, []tok{{Comment, "/* /* */"}, {Type, "int"}, {Punct, ";"}}},

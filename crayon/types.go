@@ -200,6 +200,9 @@ const (
 	// interpBraceLuau scans {expr} in Luau backtick strings (no {{ / }} doubling
 	// and no ':' format specifiers, so `{player:GetName()}` and `{{a = 1}}` work).
 	interpBraceLuau
+	// interpNuParen scans (expr) in Nushell interpolated $"..." and $'...'
+	// strings, keeping parentheses as delimiters and variables as variables.
+	interpNuParen
 )
 
 // atKind identifies how a language interprets the '@' prefix.
