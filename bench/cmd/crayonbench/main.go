@@ -273,6 +273,21 @@ func printAccuracy(rep harness.AccuracyReport) {
 			s.Known[harness.EngineChroma], s.Known[harness.EngineTreeSitter])
 	}
 	fmt.Println("(tree-sitter is the reference and therefore 100% by definition; only files with a gotreesitter grammar and highlight query are scored)")
+	var highSuites []harness.AccuracySummary
+	for _, s := range rep.Summary {
+		if s.HighCovScored > 0 {
+			highSuites = append(highSuites, s)
+		}
+	}
+	if len(highSuites) > 0 {
+		fmt.Printf("\nRows with reference query coverage >= %.0f%% (sparse-query rows excluded):\n", harness.HighCoverageMin)
+		fmt.Printf("%-10s %6s %9s %9s %9s\n", "Suite", "Scored", "crayon", "glint", "chroma")
+		for _, s := range highSuites {
+			fmt.Printf("%-10s %6d %8.2f%% %8.2f%% %8.2f%%\n", s.Suite, s.HighCovScored,
+				s.HighCovAvg[harness.EngineCrayon], s.HighCovAvg[harness.EngineGlint],
+				s.HighCovAvg[harness.EngineChroma])
+		}
+	}
 	low := harness.SortRowsLowestFirst(rep.Rows)
 	n := min(15, len(low))
 	if n > 0 {

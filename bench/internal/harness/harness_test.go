@@ -224,8 +224,8 @@ func TestScoreRowGoSample(t *testing.T) {
 
 func TestSummarizeMath(t *testing.T) {
 	rows := []AccuracyRow{
-		{Suite: "x", NonWS: 10, Percent: [EngineCount]float64{80, 60, 40, 100}, Known: [EngineCount]bool{true, true, true, true}},
-		{Suite: "x", NonWS: 10, Percent: [EngineCount]float64{100, 0, 0, 100}, Known: [EngineCount]bool{true, false, true, true}},
+		{Suite: "x", NonWS: 10, RefPct: 80, Percent: [EngineCount]float64{80, 60, 40, 100}, Known: [EngineCount]bool{true, true, true, true}},
+		{Suite: "x", NonWS: 10, RefPct: 40, Percent: [EngineCount]float64{100, 0, 0, 100}, Known: [EngineCount]bool{true, false, true, true}},
 		{Suite: "x", NonWS: 0},
 	}
 	sum := Summarize("x", rows, 4)
@@ -237,6 +237,12 @@ func TestSummarizeMath(t *testing.T) {
 	}
 	if sum.Known[EngineCrayon] != 2 || sum.Known[EngineGlint] != 1 || sum.Known[EngineChroma] != 2 {
 		t.Errorf("known = %v, want 2/1/2", sum.Known)
+	}
+	if sum.KnownPct[EngineGlint] != 50 || sum.KnownPct[EngineCrayon] != 100 {
+		t.Errorf("known_pct = %v, want glint 50, crayon 100", sum.KnownPct)
+	}
+	if sum.HighCovScored != 1 || sum.HighCovAvg[EngineCrayon] != 80 || sum.HighCovAvg[EngineChroma] != 40 {
+		t.Errorf("high coverage = %d %v", sum.HighCovScored, sum.HighCovAvg)
 	}
 }
 

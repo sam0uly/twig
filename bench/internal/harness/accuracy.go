@@ -22,13 +22,21 @@ type AccuracyRow struct {
 // AccuracySummary aggregates one suite: mean percentage per engine over rows
 // where tree-sitter produced a highlight grid, plus engine coverage.
 type AccuracySummary struct {
-	Suite    string               `json:"suite"`
-	Files    int                  `json:"files"`
-	Scored   int                  `json:"scored"`
-	Avg      [EngineCount]float64 `json:"avg"`
-	Known    [EngineCount]int     `json:"known"`
-	KnownPct [EngineCount]float64 `json:"known_pct"`
+	Suite         string               `json:"suite"`
+	Files         int                  `json:"files"`
+	Scored        int                  `json:"scored"`
+	Avg           [EngineCount]float64 `json:"avg"`
+	Known         [EngineCount]int     `json:"known"`
+	KnownPct      [EngineCount]float64 `json:"known_pct"`
+	HighCovScored int                  `json:"high_coverage_scored"`
+	HighCovAvg    [EngineCount]float64 `json:"high_coverage_avg"`
 }
+
+// HighCoverageMin is the reference-query coverage threshold (percent of
+// non-whitespace bytes colored by the tree-sitter query) used for the
+// coverage-qualified summary. Sparse queries below this leave most tokens Plain,
+// so their agreement scores are noisy evidence of lexer quality.
+const HighCoverageMin = 50.0
 
 // isWS reports whether b is excluded from the accuracy denominator.
 func isWS(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
@@ -101,15 +109,22 @@ func treeSitterLangName(f *File) string {
 // reference are reported in Files but not in Scored.
 func Summarize(suite string, rows []AccuracyRow, totalFiles int) AccuracySummary {
 	sum := AccuracySummary{Suite: suite, Files: totalFiles}
-	var totals [EngineCount]float64
+	var totals, highTotals [EngineCount]float64
 	for i := range rows {
 		r := &rows[i]
 		if r.NonWS == 0 {
 			continue
 		}
 		sum.Scored++
+		high := r.RefPct >= HighCoverageMin
+		if high {
+			sum.HighCovScored++
+		}
 		for e := 0; e < EngineCount; e++ {
 			totals[e] += r.Percent[e]
+			if high {
+				highTotals[e] += r.Percent[e]
+			}
 			if r.Known[e] {
 				sum.Known[e]++
 			}
@@ -118,11 +133,12 @@ func Summarize(suite string, rows []AccuracyRow, totalFiles int) AccuracySummary
 	if sum.Scored > 0 {
 		for e := 0; e < EngineCount; e++ {
 			sum.Avg[e] = totals[e] / float64(sum.Scored)
+			sum.KnownPct[e] = 100 * float64(sum.Known[e]) / float64(sum.Scored)
 		}
 	}
-	if sum.Files > 0 {
+	if sum.HighCovScored > 0 {
 		for e := 0; e < EngineCount; e++ {
-			sum.KnownPct[e] = 100 * float64(sum.Known[e]) / float64(sum.Files)
+			sum.HighCovAvg[e] = highTotals[e] / float64(sum.HighCovScored)
 		}
 	}
 	return sum
