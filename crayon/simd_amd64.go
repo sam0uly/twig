@@ -13,18 +13,19 @@ const (
 )
 
 var (
-	hasAVX2    = archsimd.X86.AVX2()
-	vSpace32   = archsimd.BroadcastUint8x32(' ')
-	vTab32     = archsimd.BroadcastUint8x32('\t')
-	vTick32    = archsimd.BroadcastUint8x32('`')
-	vSlash32   = archsimd.BroadcastUint8x32('\\')
-	vStar32    = archsimd.BroadcastUint8x32('*')
-	vUnder32   = archsimd.BroadcastUint8x32('_')
-	vCR32      = archsimd.BroadcastUint8x32('\r')
+	hasAVX2  = archsimd.X86.AVX2()
+	vSpace32 = archsimd.BroadcastUint8x32(' ')
+	vTab32   = archsimd.BroadcastUint8x32('\t')
+	vTick32  = archsimd.BroadcastUint8x32('`')
+	vSlash32 = archsimd.BroadcastUint8x32('\\')
+	vStar32  = archsimd.BroadcastUint8x32('*')
+	vUnder32 = archsimd.BroadcastUint8x32('_')
+	vCR32    = archsimd.BroadcastUint8x32('\r')
 )
 
 // skipSpacesLong advances past ASCII spaces and tabs starting at src[i],
 // using 32-byte AVX2 vectors when available and 8-byte SWAR for shorter runs.
+//
 //go:noinline
 func skipSpacesLong(src string, i int) int {
 	n := len(src)
@@ -106,6 +107,7 @@ func skipMDPlainLong(src string, i int) int {
 
 // scanQuoteBackslashLong returns the first index >= i where src[j] is q or
 // '\\', or len(src) if neither occurs.
+//
 //go:noinline
 func scanQuoteBackslashLong(src string, i int, q byte) int {
 	n := len(src)

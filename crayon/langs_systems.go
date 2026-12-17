@@ -124,8 +124,8 @@ var solidityLang = &Language{
 		"private public pure receive return returns storage struct throw try unchecked using " +
 		"view virtual while|address bool bytes bytes1 bytes32 int int8 int32 int64 int128 " +
 		"int256 string uint uint8 uint32 uint64 uint128 uint256||true false",
-	lineCmt: cmtSlash,
-	docCmt:  docTripleSlash,
+	lineCmt:  cmtSlash,
+	docCmt:   docTripleSlash,
 	block:    blkC,
 	strRule:  strSet3,
 	fastScan: fsCode,

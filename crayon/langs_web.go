@@ -109,8 +109,12 @@ var htmlEmbeds = []embedRule{
 	{
 		Open: "<script", Close: "</script", Lang: javascriptLang, Attr: "lang",
 		ByAttr: []attrLang{
-			{"ts", typescriptLang}, {"tsx", typescriptJSX}, {"mts", typescriptLang},
-			{"cts", typescriptLang}, {"jsx", javascriptLang}, {"js", javascriptLang},
+			{"ts", typescriptLang},
+			{"tsx", typescriptJSX},
+			{"mts", typescriptLang},
+			{"cts", typescriptLang},
+			{"jsx", javascriptLang},
+			{"js", javascriptLang},
 		},
 	},
 	{
@@ -184,8 +188,12 @@ var astroEmbeds = []embedRule{
 	{
 		Open: "<script", Close: "</script", Lang: typescriptLang, Attr: "lang",
 		ByAttr: []attrLang{
-			{"ts", typescriptLang}, {"tsx", typescriptJSX}, {"mts", typescriptLang},
-			{"cts", typescriptLang}, {"jsx", javascriptLang}, {"js", javascriptLang},
+			{"ts", typescriptLang},
+			{"tsx", typescriptJSX},
+			{"mts", typescriptLang},
+			{"cts", typescriptLang},
+			{"jsx", javascriptLang},
+			{"js", javascriptLang},
 		},
 	},
 	{
