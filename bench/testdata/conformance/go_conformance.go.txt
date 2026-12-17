@@ -1,0 +1,41 @@
+//go:build linux
+// <- keyword
+//         ^^^^^ doc
+package main
+// <- keyword
+
+type Box struct {
+//   ^^^ type
+	sync.Mutex
+	//   ^^^^^ type
+	Width int
+	//    ^^^ type
+}
+
+func handle(w http.ResponseWriter, r *http.Request) (diff.File, error) {
+//   ^^^^^^ function
+//                 ^^^^^^^^^^^^^^ type
+//                                         ^^^^^^^ type
+//                                                        ^^^^ type
+//                                                              ^^^^^ type
+	area := r.Width*r.Height
+	//        ^^^^^ plain
+	//                ^^^^^^ plain
+	s := Box{Width: r.Width}
+	//   ^^^ type
+	//                ^^^^^ plain
+	msg := fmt.Sprintf("val=%02d %% ok", 7)
+	//         ^^^^^^^ function
+	//                      ^^^^ escape
+	//                           ^^ escape
+	url := "https://example.com/a%2fb%3dc"
+	//                           ^^^ string
+	//                               ^^^ string
+	x := a+/* inline */1 + .5
+	//     ^^^^^^^^^^^^ comment
+	//                 ^ number
+	//                     ^^ number
+	return diff.File{}, nil
+	//          ^^^^ type
+	//                  ^^^ constant
+}

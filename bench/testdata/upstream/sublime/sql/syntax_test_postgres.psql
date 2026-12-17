@@ -1,0 +1,1698 @@
+-- SYNTAX TEST "Packages/SQL/PostgreSQL.sublime-syntax"
+
+CREATE TABLE users (
+    id int,
+    "idFoo" UUID
+--  ^^^^^^^ meta.column-name variable.other.member.declaration - string
+--  ^ punctuation.definition.identifier.begin
+--        ^ punctuation.definition.identifier.end
+);
+
+SELECT x, "y" FROM a;
+--        ^^^ meta.column-name - string
+--        ^ punctuation.definition.identifier.begin
+--          ^ punctuation.definition.identifier.end
+
+SELECT x.y
+--     ^^^ meta.column-name.sql
+FROM a x
+JOIN b ON foo.removed_at IS NULL;
+--        ^^^^^^^^^^^^^^ meta.column-name.sql
+
+SELECT
+  sum(quantity) FILTER (WHERE sales_month = 1) jan_quantity,
+--              ^^^^^^ keyword.other.dml
+--                      ^^^^^ keyword.other.dml
+  sum(quantity) FILTER (WHERE sales_month = 2) feb_quantity
+--              ^^^^^^ keyword.other.dml
+--                      ^^^^^ keyword.other.dml
+FROM car_sales;
+
+CREATE TABLE test1 (a character(4));
+-- <- meta.statement.create.sql keyword.other.ddl
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create
+-- ^^^ keyword.other.ddl
+--     ^^^^^ keyword.other.ddl
+--           ^^^^^ entity.name.struct.table
+--                 ^^^^^^^^^^^^^^^^ meta.group.table-columns
+--                                 ^ punctuation.terminator.statement
+--                 ^ punctuation.section.group.begin
+--                  ^ meta.column-name variable.other.member.declaration
+--                    ^^^^^^^^^^^^ storage.type
+--                              ^ constant.numeric
+--                                ^ punctuation.section.group.end
+
+INSERT INTO test1 VALUES ('ok');
+SELECT a, char_length(a) FROM test1;
+-- ^^^ keyword.other.dml
+--     ^ meta.column-name - variable.other.member.declaration
+--      ^ punctuation.separator.sequence
+--        ^^^^^^^^^^^^^^ meta.function-call
+--        ^^^^^^^^^^^ support.function
+--                   ^ meta.group punctuation.section.arguments.begin
+--                    ^ meta.group meta.column-name - variable.other.member.declaration
+--                     ^ meta.group punctuation.section.arguments.end
+--                       ^^^^ keyword.other.dml - meta.group
+--                            ^^^^^ meta.table-name
+--                                 ^ punctuation.terminator.statement
+
+CREATE TABLE test2 (b varchar(5));
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create
+-- ^^^ keyword.other.ddl
+--     ^^^^^ keyword.other.ddl
+--           ^^^^^ entity.name.struct
+--                 ^^^^^^^^^^^^^^ meta.group.table-columns
+--                               ^ punctuation.terminator.statement
+--                 ^ punctuation.section.group.begin
+--                  ^ meta.column-name
+--                    ^^^^^^^^^^ storage.type
+--                            ^ constant.numeric
+--                              ^ punctuation.section.group.end
+INSERT INTO test2 VALUES ('ok');
+INSERT INTO test2 VALUES ('good      ');
+INSERT INTO test2 VALUES ('too long');
+#ERROR:  value too long for type character varying(5)
+INSERT INTO test2 VALUES ('too long'::varchar(5)); -- explicit truncation
+--                        ^^^^^^^^^^ string.quoted.single
+--                                  ^^ keyword.operator.cast
+--                                    ^^^^^^^^^^ storage.type
+SELECT b, char_length(b) FROM test2;
+
+CREATE TABLE IF NOT EXISTS public.dropzone_details
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create
+-- ^^^ keyword.other.ddl
+--     ^^^^^ keyword.other.ddl
+--           ^^ keyword.control.conditional.if
+--              ^^^ keyword.operator.logical
+--                  ^^^^^^ keyword.operator.logical
+--                         ^^^^^^^^^^^^^^^^^^^^^^^ entity.name.struct
+--                               ^ punctuation.accessor.dot
+(
+-- <- meta.statement.create meta.group.table-columns punctuation.section.group.begin
+    id uuid NOT NULL DEFAULT uuid_generate_v4(),
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create meta.group.table-columns
+--  ^^ meta.column-name
+--     ^^^^ storage.type
+--          ^^^ keyword.operator.logical
+--              ^^^^ constant.language.null
+--                   ^^^^^^^ storage.modifier
+--                           ^^^^^^^^^^^^^^^^ meta.function-call support.function
+--                                           ^ meta.function-call meta.group punctuation.section.arguments.begin
+--                                            ^ meta.function-call meta.group punctuation.section.arguments.end
+--                                             ^ punctuation.separator.sequence
+    name text COLLATE pg_catalog."default",
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql meta.table.sql meta.group.table-columns.sql
+--  ^^^^ meta.column-name.sql variable.other.member.declaration.sql
+--       ^^^^ storage.type.sql
+--            ^^^^^^^ keyword.other.sql
+--                    ^^^^^^^^^^ support.constant.sql
+--                              ^^^^^^^^^^ - keyword
+--                              ^ punctuation.accessor.dot.sql
+--                               ^ punctuation.definition.identifier.begin.sql
+--                                       ^ punctuation.definition.identifier.end.sql
+--                                        ^ punctuation.separator.sequence.sql
+    doc jsonb,
+--  ^^^ meta.column-name variable.other.member.declaration
+--      ^^^^^ storage.type
+--           ^ punctuation.separator.sequence
+    poc json,
+--  ^^^ meta.column-name
+--      ^^^^ storage.type
+--          ^ punctuation.separator.sequence
+    size integer,
+--  ^^^^ meta.column-name
+--       ^^^^^^^ storage.type
+--              ^ punctuation.separator.sequence
+    CONSTRAINT id_name_uix UNIQUE (id, name)
+--  ^^^^^^^^^^ storage.modifier
+--             ^^^^^^^^^^^ meta.constraint-name
+--                         ^^^^^^ storage.modifier.sql
+--                                ^^^^^^^^^^ meta.group.table-columns.sql meta.group.table-columns.sql
+--                                ^ punctuation.section.group.begin
+--                                 ^^ meta.column-name - variable.other.member.declaration
+--                                   ^ punctuation.separator.sequence
+--                                     ^^^^ meta.column-name
+--                                         ^ punctuation.section.group.end
+)
+
+-- https://www.postgresql.org/docs/current/datatype-binary.html#id-1.5.7.12.9
+SELECT '\xDEADBEEF'::bytea;
+--      ^^^^^^^^^^ meta.string string.quoted.single constant.character.escape
+--                ^ punctuation.definition.string.end
+--                 ^^ keyword.operator.cast
+--                   ^^^^^ storage.type
+SET bytea_output = 'escape';
+SELECT 'abc \153\154\155 \052\251\124'::bytea;
+--          ^^^^^^^^^^^^ constant.character.escape
+--                                    ^^ keyword.operator.cast
+--                                      ^^^^^ storage.type
+--                                           ^ punctuation.terminator.statement
+
+
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+-- ^^^ meta.statement.create keyword.other.ddl
+--     ^^^^ meta.statement.create keyword.other
+--          ^^^^ meta.statement.create entity.name
+--               ^^ keyword.context.block
+CREATE TABLE person (
+    name text,
+--  ^^^^ meta.column-name variable.other.member.declaration
+--       ^^^^ storage.type
+--           ^ punctuation.separator.sequence
+    current_mood mood
+--  ^^^^^^^^^^^^ meta.column-name variable.other.member.declaration
+--               ^^^^ support.type
+);
+INSERT INTO person VALUES ('Moe', 'happy');
+SELECT * FROM person WHERE current_mood = 'happy';
+
+CREATE TABLE test (a BIT(3), b BIT VARYING(5));
+INSERT INTO test VALUES (B'101', B'00');
+INSERT INTO test VALUES (B'10', B'101');
+INSERT INTO test VALUES (B'10'::bit(3), B'101');
+
+CREATE TABLE sal_emp (
+    name            text,
+    pay_by_quarter  integer[],
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create meta.group.table-columns
+--  ^^^^^^^^^^^^^^ meta.column-name
+--                  ^^^^^^^ storage.type
+--                         ^ punctuation.section.brackets.begin
+--                          ^ punctuation.section.brackets.end
+--                           ^ punctuation.separator.sequence - storage
+    schedule        text[][]
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create meta.group.table-columns
+--  ^^^^^^^^ meta.column-name
+--                  ^^^^ storage.type
+--                      ^ punctuation.section.brackets.begin
+--                       ^ punctuation.section.brackets.end
+--                        ^ punctuation.section.brackets.begin
+--                         ^ punctuation.section.brackets.end
+);
+
+INSERT INTO sal_emp
+    VALUES ('Bill',
+    '{10000, 10000, 10000, 10000}',
+    '{{"meeting", "lunch"}, {"training", "presentation"}}');
+
+INSERT INTO sal_emp
+    VALUES ('Carol',
+    '{20000, 25000, 25000, 25000}',
+    '{{"breakfast", "consulting"}, {"meeting", "lunch"}}');
+
+INSERT INTO sal_emp
+    VALUES ('Bill',
+    ARRAY[10000, 10000, 10000, 10000],
+--  ^^^^^ keyword.declaration
+--       ^ punctuation.section.brackets.begin
+--        ^^^^^ meta.number.integer.decimal constant.numeric.value
+--             ^ punctuation.separator.sequence
+--                                  ^ punctuation.section.brackets.end
+--                                   ^ punctuation.separator.sequence
+    ARRAY[['meeting', 'lunch'], ['training', 'presentation']]);
+--  ^^^^^ keyword.declaration
+--       ^^ punctuation.section.brackets.begin
+--         ^^^^^^^^^ string.quoted.single
+--                  ^ punctuation.separator.sequence - string
+
+INSERT INTO sal_emp
+    VALUES ('Carol',
+    ARRAY[20000, 25000, 25000, 25000],
+    ARRAY[['breakfast', 'consulting'], ['meeting', 'lunch']]);
+
+SELECT name FROM sal_emp WHERE pay_by_quarter[1] <> pay_by_quarter[2];
+-- ^^^ keyword.other.dml
+--     ^^^^ meta.column-name
+--          ^^^^ keyword.other.dml
+--               ^^^^^^^ meta.table-name
+--                       ^^^^^ keyword.other.dml
+--                             ^^^^^^^^^^^^^^ meta.column-name
+--                                           ^ punctuation.section.brackets.begin
+--                                            ^ meta.number.integer.decimal constant.numeric.value
+--                                             ^ punctuation.section.brackets.end
+--                                               ^^ keyword.operator.comparison
+--                                                  ^^^^^^^^^^^^^^ meta.column-name
+--                                                                ^ punctuation.section.brackets.begin
+--                                                                 ^ meta.number.integer.decimal constant.numeric.value
+--                                                                  ^ punctuation.section.brackets.end
+--                                                                   ^ punctuation.terminator.statement
+
+SELECT schedule[1:2][2] FROM sal_emp WHERE name = 'Bill';
+-- ^^^ keyword.other.dml
+--     ^^^^^^^^ meta.column-name
+--             ^ punctuation.section.brackets.begin
+--              ^ meta.number.integer.decimal constant.numeric.value
+--               ^ keyword.operator.range
+--                ^ meta.number.integer.decimal constant.numeric.value
+--                 ^ punctuation.section.brackets.end
+--                  ^ punctuation.section.brackets.begin
+--                   ^ meta.number.integer.decimal constant.numeric.value
+--                    ^ punctuation.section.brackets.end
+--                      ^^^^ keyword.other.dml
+--                           ^^^^^^^ meta.table-name
+
+SELECT columns FROM table WHERE
+    column LIKE 'a_b_c%'
+--         ^^^^ keyword.operator.comparison.sql
+--              ^^^^^^^^ meta.string.like.sql string.quoted.single.sql
+--              ^ punctuation.definition.string.begin.sql
+--                ^ constant.other.wildcard.underscore.sql
+--                  ^ constant.other.wildcard.underscore.sql
+--                    ^ constant.other.wildcard.percent.sql
+--                     ^ punctuation.definition.string.end.sql
+
+SELECT columns FROM table WHERE
+    column ILIKE 'a_b_c%'
+--         ^^^^^ keyword.operator.comparison.sql
+--               ^^^^^^^^ meta.string.like.sql string.quoted.single.sql
+--               ^ punctuation.definition.string.begin.sql
+--                 ^ constant.other.wildcard.underscore.sql
+--                   ^ constant.other.wildcard.underscore.sql
+--                     ^ constant.other.wildcard.percent.sql
+--                      ^ punctuation.definition.string.end.sql
+
+-- ----------------------------------------------------------------------------
+-- COMMENT ON
+-- https://www.postgresql.org/docs/current/sql-comment.html
+--
+-- COMMENT ON
+-- {
+--   ACCESS METHOD object_name |
+--   AGGREGATE aggregate_name ( aggregate_signature ) |
+--   CAST (source_type AS target_type) |
+--   COLLATION object_name |
+--   COLUMN relation_name.column_name |
+--   CONSTRAINT constraint_name ON table_name |
+--   CONSTRAINT constraint_name ON DOMAIN domain_name |
+--   CONVERSION object_name |
+--   DATABASE object_name |
+--   DOMAIN object_name |
+--   EXTENSION object_name |
+--   EVENT TRIGGER object_name |
+--   FOREIGN DATA WRAPPER object_name |
+--   FOREIGN TABLE object_name |
+--   FUNCTION function_name [ ( [ [ argmode ] [ argname ] argtype [, ...] ] ) ] |
+--   INDEX object_name |
+--   LARGE OBJECT large_object_oid |
+--   MATERIALIZED VIEW object_name |
+--   OPERATOR operator_name (left_type, right_type) |
+--   OPERATOR CLASS object_name USING index_method |
+--   OPERATOR FAMILY object_name USING index_method |
+--   POLICY policy_name ON table_name |
+--   [ PROCEDURAL ] LANGUAGE object_name |
+--   PROCEDURE procedure_name [ ( [ [ argmode ] [ argname ] argtype [, ...] ] ) ] |
+--   PUBLICATION object_name |
+--   ROLE object_name |
+--   ROUTINE routine_name [ ( [ [ argmode ] [ argname ] argtype [, ...] ] ) ] |
+--   RULE rule_name ON table_name |
+--   SCHEMA object_name |
+--   SEQUENCE object_name |
+--   SERVER object_name |
+--   STATISTICS object_name |
+--   SUBSCRIPTION object_name |
+--   TABLE object_name |
+--   TABLESPACE object_name |
+--   TEXT SEARCH CONFIGURATION object_name |
+--   TEXT SEARCH DICTIONARY object_name |
+--   TEXT SEARCH PARSER object_name |
+--   TEXT SEARCH TEMPLATE object_name |
+--   TRANSFORM FOR type_name LANGUAGE lang_name |
+--   TRIGGER trigger_name ON table_name |
+--   TYPE object_name |
+--   VIEW object_name
+-- } IS { string_literal | NULL }
+-- ----------------------------------------------------------------------------
+
+    COMMENT ON ACCESS METHOD object_name IS NULL;
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                           ^^^^^^^^^^^ meta.other-name.sql
+--                                       ^^ keyword.operator.assignment.is.sql
+--                                          ^^^^ constant.language.null.sql
+--                                              ^ punctuation.terminator.statement.sql
+
+    COMMENT ON AGGREGATE aggregate_name ( aggregate_signature ) IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^ keyword.other.ddl.psql
+--                       ^^^^^^^^^^^^^^ meta.other-name.sql
+--                                      ^^^^^^^^^^^^^^^^^^^^^^^ meta.group.sql
+--                                      ^ punctuation.section.group.begin.sql
+--                                        ^^^^^^^^^^^^^^^^^^^ meta.column-name.sql
+--                                                            ^ punctuation.section.group.end.sql
+--                                                              ^^ keyword.operator.logical.sql
+--                                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                                 ^ punctuation.definition.string.begin.sql
+--                                                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON CAST (source_type AS target_type) IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.function-call.sql
+--             ^^^^ support.function.psql
+--                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.group.sql
+--                  ^ punctuation.section.arguments.begin.sql
+--                   ^^^^^^^^^^^ meta.column-name.sql
+--                               ^^ keyword.operator.assignment.psql
+--                                  ^^^^^^^^^^^ support.type.sql
+--                                             ^ punctuation.section.arguments.end.sql
+--                                               ^^ keyword.operator.assignment.is.sql
+--                                                  ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                  ^ punctuation.definition.string.begin.sql
+--                                                          ^ punctuation.definition.string.end.sql
+--                                                           ^ punctuation.terminator.statement.sql
+
+    COMMENT ON COLLATION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^ keyword.other.ddl.psql
+--                       ^^^^^^^^^^^ meta.other-name.sql
+--                                   ^^ keyword.operator.assignment.is.sql
+--                                      ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                      ^ punctuation.definition.string.begin.sql
+--                                              ^ punctuation.definition.string.end.sql
+
+    COMMENT ON COLUMN relation_name.column_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^ keyword.other.ddl.sql
+--                    ^^^^^^^^^^^^^^^^^^^^^^^^^ meta.column-name.sql
+--                                 ^ punctuation.accessor.dot.sql
+--                                              ^^ keyword.operator.assignment.is.sql
+--                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                 ^ punctuation.definition.string.begin.sql
+--                                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON CONSTRAINT constraint_name ON table_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^ keyword.other.ddl.sql
+--                        ^^^^^^^^^^^^^^^ meta.constraint-name.sql
+--                                        ^^ keyword.other.sql
+--                                           ^^^^^^^^^^ meta.table-name.sql
+--                                                      ^^ keyword.operator.assignment.is.sql
+--                                                         ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                         ^ punctuation.definition.string.begin.sql
+--                                                                 ^ punctuation.definition.string.end.sql
+
+    COMMENT ON CONSTRAINT constraint_name ON DOMAIN domain_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^ keyword.other.ddl.sql
+--                        ^^^^^^^^^^^^^^^ meta.constraint-name.sql
+--                                        ^^ keyword.other.sql
+--                                           ^^^^^^ keyword.other.ddl.sql
+--                                                  ^^^^^^^^^^^ meta.other-name.sql
+--                                                              ^^ keyword.operator.assignment.is.sql
+--                                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                                 ^ punctuation.definition.string.begin.sql
+--                                                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON CONVERSION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^ keyword.other.ddl.psql
+--                        ^^^^^^^^^^^ meta.other-name.sql
+--                                    ^^ keyword.operator.assignment.is.sql
+--                                       ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                       ^ punctuation.definition.string.begin.sql
+--                                               ^ punctuation.definition.string.end.sql
+
+    COMMENT ON DATABASE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^ keyword.other.ddl.psql
+--                      ^^^^^^^^^^^ meta.other-name.sql
+--                                  ^^ keyword.operator.assignment.is.sql
+--                                     ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                     ^ punctuation.definition.string.begin.sql
+--                                             ^ punctuation.definition.string.end.sql
+
+    COMMENT ON DOMAIN object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^ keyword.other.ddl.psql
+--                    ^^^^^^^^^^^ meta.other-name.sql
+--                                ^^ keyword.operator.assignment.is.sql
+--                                   ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                   ^ punctuation.definition.string.begin.sql
+--                                           ^ punctuation.definition.string.end.sql
+
+    COMMENT ON EXTENSION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^ keyword.other.ddl.psql
+--                       ^^^^^^^^^^^ meta.extension-name.psql
+--                                   ^^ keyword.operator.assignment.is.sql
+--                                      ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                      ^ punctuation.definition.string.begin.sql
+--                                              ^ punctuation.definition.string.end.sql
+
+    COMMENT ON EVENT TRIGGER object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                           ^^^^^^^^^^^ meta.other-name.sql
+--                                       ^^ keyword.operator.assignment.is.sql
+--                                          ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                          ^ punctuation.definition.string.begin.sql
+--                                                  ^ punctuation.definition.string.end.sql
+
+    COMMENT ON FOREIGN DATA WRAPPER object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                  ^^^^^^^^^^^ meta.other-name.sql
+--                                              ^^ keyword.operator.assignment.is.sql
+--                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                 ^ punctuation.definition.string.begin.sql
+--                                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON FOREIGN TABLE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                           ^^^^^^^^^^^ meta.other-name.sql
+--                                       ^^ keyword.operator.assignment.is.sql
+--                                          ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                          ^ punctuation.definition.string.begin.sql
+--                                                  ^ punctuation.definition.string.end.sql
+
+    COMMENT ON FUNCTION function_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^ keyword.other.ddl.psql
+--                      ^^^^^^^^^^^^^ meta.procedure-name.sql
+--                                    ^^ keyword.operator.assignment.is.sql
+--                                       ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                       ^ punctuation.definition.string.begin.sql
+--                                               ^ punctuation.definition.string.end.sql
+--                                                ^ punctuation.terminator.statement.sql
+
+    COMMENT ON INDEX object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^ keyword.other.ddl.psql
+--                   ^^^^^^^^^^^ meta.other-name.sql
+--                               ^^ keyword.operator.assignment.is.sql
+--                                  ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                  ^ punctuation.definition.string.begin.sql
+--                                          ^ punctuation.definition.string.end.sql
+
+    COMMENT ON LARGE OBJECT large_object_oid IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^ keyword.other.ddl.psql
+--                          ^^^^^^^^^^^^^^^^ meta.other-name.sql
+--                                           ^^ keyword.operator.assignment.is.sql
+--                                              ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                              ^ punctuation.definition.string.begin.sql
+--                                                      ^ punctuation.definition.string.end.sql
+
+    COMMENT ON MATERIALIZED VIEW object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                               ^^^^^^^^^^^ meta.other-name.sql
+--                                           ^^ keyword.operator.assignment.is.sql
+--                                              ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                              ^ punctuation.definition.string.begin.sql
+--                                                      ^ punctuation.definition.string.end.sql
+
+    COMMENT ON OPERATOR operator_name (left_type, right_type) IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^ keyword.other.ddl.psql
+--                      ^^^^^^^^^^^^^ meta.other-name.sql
+--                                    ^^^^^^^^^^^^^^^^^^^^^^^ meta.group.sql
+--                                    ^ punctuation.section.group.begin.sql
+--                                     ^^^^^^^^^ support.type.sql
+--                                              ^ punctuation.separator.sequence.sql
+--                                                ^^^^^^^^^^ support.type.sql
+--                                                          ^ punctuation.section.group.end.sql
+--                                                            ^^ keyword.operator.assignment.is.sql
+--                                                               ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                               ^ punctuation.definition.string.begin.sql
+--                                                                       ^ punctuation.definition.string.end.sql
+
+    COMMENT ON OPERATOR CLASS object_name USING BTREE IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                            ^^^^^^^^^^^ meta.other-name.sql
+--                                        ^^^^^ keyword.other.ddl.sql
+--                                              ^^^^^ constant.language.sql
+--                                                    ^^ keyword.operator.assignment.is.sql
+--                                                       ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                       ^ punctuation.definition.string.begin.sql
+--                                                               ^ punctuation.definition.string.end.sql
+--                                                                ^ punctuation.terminator.statement.sql
+
+    COMMENT ON OPERATOR FAMILY object_name USING BTREE IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                             ^^^^^^^^^^^ meta.other-name.sql
+--                                         ^^^^^ keyword.other.ddl.sql
+--                                               ^^^^^ constant.language.sql
+--                                                     ^^ keyword.operator.assignment.is.sql
+--                                                        ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                        ^ punctuation.definition.string.begin.sql
+--                                                                ^ punctuation.definition.string.end.sql
+--                                                                 ^ punctuation.terminator.statement.sql
+
+    COMMENT ON POLICY policy_name ON table_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^ keyword.other.ddl.psql
+--                    ^^^^^^^^^^^ meta.other-name.sql
+--                                ^^ keyword.other.sql
+--                                   ^^^^^^^^^^ meta.table-name.sql
+--                                              ^^ keyword.operator.assignment.is.sql
+--                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                 ^ punctuation.definition.string.begin.sql
+--                                                         ^ punctuation.definition.string.end.sql
+--                                                          ^ punctuation.terminator.statement.sql
+
+    COMMENT ON LANGUAGE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^ keyword.other.ddl.psql
+--                      ^^^^^^^^^^^ meta.other-name.sql
+--                                  ^^ keyword.operator.assignment.is.sql
+--                                     ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                     ^ punctuation.definition.string.begin.sql
+--                                             ^ punctuation.definition.string.end.sql
+
+    COMMENT ON PROCEDURAL LANGUAGE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                 ^^^^^^^^^^^ meta.other-name.sql
+--                                             ^^ keyword.operator.assignment.is.sql
+--                                                ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                ^ punctuation.definition.string.begin.sql
+--                                                        ^ punctuation.definition.string.end.sql
+
+    COMMENT ON PROCEDURE procedure_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^ keyword.other.ddl.psql
+--                       ^^^^^^^^^^^^^^ meta.procedure-name.sql
+--                                      ^^ keyword.operator.assignment.is.sql
+--                                         ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                         ^ punctuation.definition.string.begin.sql
+--                                                 ^ punctuation.definition.string.end.sql
+--                                                  ^ punctuation.terminator.statement.sql
+
+    COMMENT ON PUBLICATION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^ keyword.other.ddl.psql
+--                         ^^^^^^^^^^^ meta.other-name.sql
+--                                     ^^ keyword.operator.assignment.is.sql
+--                                        ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                        ^ punctuation.definition.string.begin.sql
+--                                                ^ punctuation.definition.string.end.sql
+
+    COMMENT ON ROLE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^ keyword.other.ddl.psql
+--                  ^^^^^^^^^^^ meta.other-name.sql
+--                              ^^ keyword.operator.assignment.is.sql
+--                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                 ^ punctuation.definition.string.begin.sql
+--                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON ROUTINE routine_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^ keyword.other.ddl.psql
+--                     ^^^^^^^^^^^^ meta.procedure-name.sql
+--                                  ^^ keyword.operator.assignment.is.sql
+--                                     ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                     ^ punctuation.definition.string.begin.sql
+--                                             ^ punctuation.definition.string.end.sql
+--                                              ^ punctuation.terminator.statement.sql
+
+    COMMENT ON ROUTINE routine_name (arg int) IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^ keyword.other.ddl.psql
+--                     ^^^^^^^^^^^^ meta.procedure-name.sql
+--                                  ^^^^^^^^^ meta.group.sql
+--                                  ^ punctuation.section.group.begin.sql
+--                                   ^^^ variable.parameter.sql
+--                                       ^^^ storage.type.sql
+--                                          ^ punctuation.section.group.end.sql
+--                                            ^^ keyword.operator.assignment.is.sql
+--                                               ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                               ^ punctuation.definition.string.begin.sql
+--                                                       ^ punctuation.definition.string.end.sql
+--                                                        ^ punctuation.terminator.statement.sql
+
+    COMMENT ON RULE rule_name ON table_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^ keyword.other.ddl.psql
+--                  ^^^^^^^^^ meta.other-name.sql
+--                            ^^ keyword.other.sql
+--                               ^^^^^^^^^^ meta.table-name.sql
+--                                          ^^ keyword.operator.assignment.is.sql
+--                                             ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                             ^ punctuation.definition.string.begin.sql
+--                                                     ^ punctuation.definition.string.end.sql
+--                                                      ^ punctuation.terminator.statement.sql
+
+    COMMENT ON SCHEMA object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^ keyword.other.ddl.psql
+--                    ^^^^^^^^^^^ meta.other-name.sql
+--                                ^^ keyword.operator.assignment.is.sql
+--                                   ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                   ^ punctuation.definition.string.begin.sql
+--                                           ^ punctuation.definition.string.end.sql
+
+    COMMENT ON SEQUENCE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^ keyword.other.ddl.psql
+--                      ^^^^^^^^^^^ meta.other-name.sql
+--                                  ^^ keyword.operator.assignment.is.sql
+--                                     ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                     ^ punctuation.definition.string.begin.sql
+--                                             ^ punctuation.definition.string.end.sql
+
+    COMMENT ON SERVER object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^ keyword.other.ddl.psql
+--                    ^^^^^^^^^^^ meta.other-name.sql
+--                                ^^ keyword.operator.assignment.is.sql
+--                                   ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                   ^ punctuation.definition.string.begin.sql
+--                                           ^ punctuation.definition.string.end.sql
+
+    COMMENT ON STATISTICS object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^ keyword.other.ddl.psql
+--                        ^^^^^^^^^^^ meta.other-name.sql
+--                                    ^^ keyword.operator.assignment.is.sql
+--                                       ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                       ^ punctuation.definition.string.begin.sql
+--                                               ^ punctuation.definition.string.end.sql
+
+    COMMENT ON SUBSCRIPTION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^ keyword.other.ddl.psql
+--                          ^^^^^^^^^^^ meta.other-name.sql
+--                                      ^^ keyword.operator.assignment.is.sql
+--                                         ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                         ^ punctuation.definition.string.begin.sql
+--                                                 ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TABLE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^ keyword.other.ddl.sql
+--                   ^^^^^^^^^^^ meta.table-name.sql
+--                               ^^ keyword.operator.assignment.is.sql
+--                                  ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                  ^ punctuation.definition.string.begin.sql
+--                                          ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TABLESPACE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^ keyword.other.ddl.psql
+--                        ^^^^^^^^^^^ meta.other-name.sql
+--                                    ^^ keyword.operator.assignment.is.sql
+--                                       ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                       ^ punctuation.definition.string.begin.sql
+--                                               ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TEXT SEARCH CONFIGURATION object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                       ^^^^^^^^^^^ meta.other-name.sql
+--                                                   ^^ keyword.operator.assignment.is.sql
+--                                                      ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                      ^ punctuation.definition.string.begin.sql
+--                                                              ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TEXT SEARCH DICTIONARY object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                    ^^^^^^^^^^^ meta.other-name.sql
+--                                                ^^ keyword.operator.assignment.is.sql
+--                                                   ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                   ^ punctuation.definition.string.begin.sql
+--                                                           ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TEXT SEARCH PARSER object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                ^^^^^^^^^^^ meta.other-name.sql
+--                                            ^^ keyword.operator.assignment.is.sql
+--                                               ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                               ^ punctuation.definition.string.begin.sql
+--                                                       ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TEXT SEARCH TEMPLATE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^^^^^^^^^^^^ keyword.other.ddl.psql
+--                                  ^^^^^^^^^^^ meta.other-name.sql
+--                                              ^^ keyword.operator.assignment.is.sql
+--                                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                 ^ punctuation.definition.string.begin.sql
+--                                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TRANSFORM FOR type_name LANGUAGE lang_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^^^ keyword.other.ddl.psql
+--                       ^^^ keyword.other.ddl.psql
+--                           ^^^^^^^^^ meta.other-name.sql
+--                                     ^^^^^^^^ keyword.other.ddl.psql
+--                                              ^^^^^^^^^ meta.other-name.sql
+--                                                        ^^ keyword.operator.assignment.is.sql
+--                                                           ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                           ^ punctuation.definition.string.begin.sql
+--                                                                   ^ punctuation.definition.string.end.sql
+
+    COMMENT ON TRIGGER trigger_name ON table_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^^^^ keyword.other.ddl.psql
+--                     ^^^^^^^^^^^^ meta.other-name.sql
+--                                  ^^ keyword.other.sql
+--                                     ^^^^^^^^^^ meta.table-name.sql
+--                                                ^^ keyword.operator.assignment.is.sql
+--                                                   ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                                   ^ punctuation.definition.string.begin.sql
+--                                                           ^ punctuation.definition.string.end.sql
+--                                                            ^ punctuation.terminator.statement.sql
+
+    COMMENT ON TYPE object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^ keyword.other.ddl.psql
+--                  ^^^^^^^^^^^ meta.other-name.sql
+--                              ^^ keyword.operator.assignment.is.sql
+--                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                 ^ punctuation.definition.string.begin.sql
+--                                         ^ punctuation.definition.string.end.sql
+
+    COMMENT ON VIEW object_name IS 'comment';
+--  ^^^^^^^ keyword.other.ddl.psql
+--          ^^ keyword.other.ddl.psql
+--             ^^^^ keyword.other.ddl.psql
+--                  ^^^^^^^^^^^ meta.other-name.sql
+--                              ^^ keyword.operator.assignment.is.sql
+--                                 ^^^^^^^^^ meta.string.sql string.quoted.single.sql
+--                                 ^ punctuation.definition.string.begin.sql
+--                                         ^ punctuation.definition.string.end.sql
+
+-- ----------------------------------------------------------------------------
+-- CREATE EXTENSION
+-- https://www.postgresql.org/docs/current/sql-createextension.html
+--
+-- CREATE EXTENSION [ IF NOT EXISTS ] extension_name
+--  [ WITH ] [ SCHEMA schema_name ]
+--           [ VERSION version ]
+--           [ CASCADE ]
+-- ----------------------------------------------------------------------------
+
+CREATE EXTENSION hstore SCHEMA addons;
+-- <- meta.statement.create.sql keyword.other.ddl
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl
+--     ^^^^^^^^^ keyword.other.ddl
+--               ^^^^^^ entity.name.namespace.psql
+--                      ^^^^^^ storage.modifier
+--                             ^^^^^^ meta.schema-name
+--                                   ^ punctuation.terminator.statement
+
+CREATE EXTENSION IF NOT EXISTS extension_name WITH SCHEMA schema_name VERSION 1.0 CASCADE;
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^^^^^ keyword.other.ddl.psql
+--               ^^ keyword.control.conditional.if.sql
+--                  ^^^ keyword.operator.logical.sql
+--                      ^^^^^^ keyword.operator.logical.sql
+--                             ^^^^^^^^^^^^^^ entity.name.namespace.psql
+--                                            ^^^^ keyword.other.psql
+--                                                 ^^^^^^ storage.modifier.psql
+--                                                        ^^^^^^^^^^^ meta.schema-name.psql
+--                                                                    ^^^^^^^ storage.modifier.psql
+--                                                                            ^^^ meta.number.float.decimal.sql constant.numeric.value.sql
+--                                                                                ^^^^^^^ storage.modifier.psql
+--                                                                                       ^ punctuation.terminator.statement.sql
+
+-- -----------------
+-- DROP EXTENSION
+-- https://www.postgresql.org/docs/current/sql-dropextension.html
+-- -----------------
+
+DROP EXTENSION name CASCADE;
+-- <- meta.statement.drop.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.drop.sql
+-- ^ keyword.other.ddl.sql
+--   ^^^^^^^^^ keyword.other.ddl.psql
+--             ^^^^ meta.extension-name.psql
+--                  ^^^^^^^ storage.modifier.psql
+--                         ^ punctuation.terminator.statement.sql
+
+DROP EXTENSION IF EXISTS name, second RESTRICT;
+-- <- meta.statement.drop.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.drop.sql
+-- ^ keyword.other.ddl.sql
+--   ^^^^^^^^^ keyword.other.ddl.psql
+--             ^^ keyword.control.conditional.if.sql
+--                ^^^^^^ keyword.operator.logical.sql
+--                       ^^^^ meta.extension-name.psql
+--                           ^ punctuation.separator.sequence.psql
+--                             ^^^^^^ meta.extension-name.psql
+--                                    ^^^^^^^^ storage.modifier.psql
+--                                            ^ punctuation.terminator.statement.sql
+
+-- -----------------
+-- ALTER EXTENSION
+-- https://www.postgresql.org/docs/current/sql-alterextension.html
+-- -----------------
+
+ALTER EXTENSION extension_name UPDATE TO 1.2;
+-- <- meta.statement.alter.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+-- ^^ keyword.other.ddl.sql
+--    ^^^^^^^^^ keyword.other.ddl.psql
+--              ^^^^^^^^^^^^^^ meta.extension-name.psql
+--                             ^^^^^^ keyword.other.ddl.psql
+--                                    ^^ keyword.other.ddl.psql
+--                                       ^^^ meta.number.float.decimal.sql constant.numeric.value.sql
+--                                          ^ punctuation.terminator.statement.sql
+
+ALTER EXTENSION extension_name SET SCHEMA new_schema;
+-- <- meta.statement.alter.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+-- ^^ keyword.other.ddl.sql
+--    ^^^^^^^^^ keyword.other.ddl.psql
+--              ^^^^^^^^^^^^^^ meta.extension-name.psql
+--                             ^^^ keyword.other.ddl.psql
+--                                 ^^^^^^ storage.modifier.psql
+--                                        ^^^^^^^^^^ meta.schema-name.psql
+--
+
+ALTER EXTENSION extension_name ADD member_object;
+-- <- meta.statement.alter.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+-- ^^ keyword.other.ddl.sql
+--    ^^^^^^^^^ keyword.other.ddl.psql
+--              ^^^^^^^^^^^^^^ meta.extension-name.psql
+--                             ^^^ keyword.other.ddl.sql
+--                                 ^^^^^^^^^^^^^ meta.member-name.psql
+--                                              ^ punctuation.terminator.statement.sql
+
+ALTER EXTENSION extension_name DROP member_object;
+-- <- meta.statement.alter.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+-- ^^ keyword.other.ddl.sql
+--    ^^^^^^^^^ keyword.other.ddl.psql
+--              ^^^^^^^^^^^^^^ meta.extension-name.psql
+--                             ^^^^ keyword.other.ddl.sql
+--                                  ^^^^^^^^^^^^^ meta.member-name.psql
+
+
+-- -----------------
+-- CREATE INDEX
+-- https://www.postgresql.org/docs/current/sql-createindex.html
+--
+-- CREATE [ UNIQUE ] INDEX [ CONCURRENTLY ] [ [ IF NOT EXISTS ] name ] ON [ ONLY ] table_name [ USING method ]
+--    ( { column_name | ( expression ) } [ COLLATE collation ] [ opclass [ ( opclass_parameter = value [, ... ] ) ] ] [ ASC | DESC ] [ NULLS { FIRST | LAST } ] [, ...] )
+--    [ INCLUDE ( column_name [, ...] ) ]
+--    [ WITH ( storage_parameter [= value] [, ... ] ) ]
+--    [ TABLESPACE tablespace_name ]
+--    [ WHERE predicate ]
+-- -----------------
+
+CREATE INDEX index_name
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^ keyword.other.ddl.sql
+--           ^^^^^^^^^^ entity.name.struct.index.sql
+
+CREATE INDEX index_name USING method_name
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^ keyword.other.ddl.sql
+--           ^^^^^^^^^^ entity.name.struct.index.sql
+--                      ^^^^^ keyword.other
+
+CREATE UNIQUE INDEX IF NOT EXISTS index_name ON table_name
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^^ keyword.other.ddl.sql
+--            ^^^^^ keyword.other.ddl.sql
+--                  ^^ keyword.control.conditional.if.sql
+--                     ^^^ keyword.operator.logical.sql
+--                         ^^^^^^ keyword.operator.logical.sql
+--                                ^^^^^^^^^^ entity.name.struct.index.sql
+--                                           ^^ keyword.other.sql
+--                                              ^^^^^^^^^^ meta.table-name.sql
+
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS index_name ON ONLY table_name
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^^ keyword.other.ddl.sql
+--            ^^^^^ keyword.other.ddl.sql
+--                  ^^^^^^^^^^^^ keyword.other.ddl.psql
+--                               ^^ keyword.control.conditional.if.sql
+--                                  ^^^ keyword.operator.logical.sql
+--                                      ^^^^^^ keyword.operator.logical.sql
+--                                             ^^^^^^^^^^ entity.name.struct.index.sql
+--                                                        ^^ keyword.other.sql
+--                                                           ^^^^ keyword.other.psql
+--                                                                ^^^^^^^^^^ meta.table-name.sql
+
+CREATE UNIQUE INDEX CONCURRENTLY IF EXISTS index_name ON ONLY table_name USING method_name
+-- <- meta.statement.create.sql keyword.other.ddl.sql
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+-- ^^^ keyword.other.ddl.sql
+--     ^^^^^^ keyword.other.ddl.sql
+--            ^^^^^ keyword.other.ddl.sql
+--                  ^^^^^^^^^^^^ keyword.other.ddl.psql
+--                               ^^ keyword.control.conditional.if.sql
+--                                  ^^^^^^ keyword.operator.logical.sql
+--                                         ^^^^^^^^^^ entity.name.struct.index.sql
+--                                                    ^^ keyword.other.sql
+--                                                       ^^^^ keyword.other.psql
+--                                                            ^^^^^^^^^^ meta.table-name.sql
+--                                                                       ^^^^^ keyword.other
+
+CREATE INDEX ON fancy_table USING gin (fancy_column gin_trgm_ops);
+-- <- meta.statement.create.sql keyword.other.ddl
+-- ^^^^ meta.statement.create.sql - meta.index
+--     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql meta.index.sql
+-- ^^^ keyword.other.ddl
+--     ^^^^^ keyword.other.ddl
+--           ^^ keyword.other
+--              ^^^^^^^^^^^ meta.table-name
+--                          ^^^^^ keyword.other
+--                                ^^^ meta.function-call.sql support.function.sql
+
+-- -----------------
+-- CREATE TABLE
+-- https://www.postgresql.org/docs/current/ddl-basics.html
+-- -----------------
+
+CREATE TABLE example_table (
+     first_name VARCHAR(100)
+         CONSTRAINT check_first_name
+--       ^^^^^^^^^^ storage.modifier
+--                  ^^^^^^^^^^^^^^^^ meta.constraint-name
+         ( first_name ~* '^[a-z]+$')
+--       ^ punctuation.section.group.begin
+--         ^^^^^^^^^^ meta.column-name
+--                    ^^ keyword.operator.comparison
+--                       ^^^^^^^^^^ meta.string.regexp
+--                       ^ punctuation.definition.string.begin
+--                                ^ punctuation.definition.string.end
+--                                 ^ punctuation.section.group.end - meta.string
+);
+
+ALTER TABLE mytable ADD CONSTRAINT verify_code CHECK (code IN ('A', 'AG', 'AL', 'AS', 'B', 'C', 'D', 'DA'));
+-- <- meta.statement.alter.sql keyword.other.ddl
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+-- ^^ keyword.other.ddl
+--    ^^^^^ keyword.other.ddl
+--          ^^^^^^^ meta.table-name
+--                  ^^^ keyword.other.ddl
+--                      ^^^^^^^^^^ keyword.other.ddl
+--                                 ^^^^^^^^^^^ meta.constraint-name
+--                                             ^^^^^ keyword.other
+--                                                   ^ punctuation.section.group.begin
+--                                                    ^^^^ meta.column-name
+
+ALTER TABLE mytable ADD flag VARCHAR(1) CHECK (code IN ('A', 'B', 'C')) DEFAULT 'A';
+--^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter.sql
+--^^^ keyword.other.ddl.sql
+--    ^^^^^ keyword.other.ddl.sql
+--          ^^^^^^^ meta.table-name.sql
+--                  ^^^ keyword.other.ddl.sql
+--                      ^^^^ meta.column-name.sql
+--                           ^^^^^^^^^^ storage.type.sql
+--                                      ^^^^^ keyword.other.sql
+--                                            ^^^^^^^^^ meta.group.sql - meta.group meta.group
+--                                                     ^^^^^^^^^^^^^^^ meta.group.sql meta.group.sql
+--                                                                    ^ meta.group.sql - meta.group meta.group
+--                                            ^ punctuation.section.group.begin.sql
+--                                             ^^^^ meta.column-name.sql
+--                                                  ^^ keyword.operator.logical.sql
+--                                                     ^ punctuation.section.group.begin.sql
+--                                                      ^^^ meta.string.sql string.quoted.single.sql
+--                                                         ^ punctuation.separator.sequence.sql
+--                                                           ^^^ meta.string.sql string.quoted.single.sql
+--                                                              ^ punctuation.separator.sequence.sql
+--                                                                ^^^ meta.string.sql string.quoted.single.sql
+--                                                                   ^^ punctuation.section.group.end.sql
+--                                                                      ^^^^^^^ storage.modifier.sql
+--                                                                              ^^^ meta.string.sql string.quoted.single.sql
+--                                                                                 ^ punctuation.terminator.statement.sql
+
+CREATE TABLE test1 (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+--^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql meta.table.sql meta.group.table-columns.sql
+--  ^^ meta.column-name.sql variable.other.member.declaration.sql
+--                ^^^^^^ storage.type.sql
+--                       ^^^^^^^^^^^^^^^^^^^ storage.modifier.sql
+--                                           ^^^^^^^^ storage.modifier.sql
+--                                                    ^^^^^^^^^^^ storage.modifier.sql
+--                                                               ^ punctuation.separator.sequence.sql
+    name          varchar(500)  NOT NULL PRIMARY KEY,
+--  ^^^^ meta.column-name.sql variable.other.member.declaration.sql
+--                ^^^^^^^^^^^^ storage.type.sql
+--                       ^^^^^ meta.parens.sql
+--                       ^ punctuation.definition.parens.begin.sql
+--                        ^^^ meta.number.integer.decimal.sql constant.numeric.value.sql
+--                           ^ punctuation.definition.parens.end.sql
+--                              ^^^ keyword.operator.logical.sql
+--                                  ^^^^ constant.language.null.sql
+--                                       ^^^^^^^^^^^ storage.modifier.sql
+--                                                  ^ punctuation.separator.sequence.sql
+    description   varchar       NOT NULL DEFAULT '',
+--  ^^^^^^^^^^^ meta.column-name.sql variable.other.member.declaration.sql
+--                ^^^^^^^ storage.type.sql
+--                              ^^^ keyword.operator.logical.sql
+--                                  ^^^^ constant.language.null.sql
+--                                       ^^^^^^^ storage.modifier.sql
+--                                               ^^ meta.string.sql string.quoted.single.sql
+--                                               ^ punctuation.definition.string.begin.sql
+--                                                ^ punctuation.definition.string.end.sql
+--                                                 ^ punctuation.separator.sequence.sql
+--  ^^^^^^^^^^^ meta.column-name.sql variable.other.member.declaration.sql
+--                ^^^^^^^ storage.type.sql
+--                              ^^^ keyword.operator.logical.sql
+--                                  ^^^^ constant.language.null.sql
+--                                       ^^^^^^^ storage.modifier.sql
+--                                               ^^ meta.string.sql string.quoted.single.sql
+--                                               ^ punctuation.definition.string.begin.sql
+--                                                ^ punctuation.definition.string.end.sql
+--                                                 ^ punctuation.separator.sequence.sql
+    authors       varchar[],
+--  ^^^^^^^ meta.column-name.sql variable.other.member.declaration.sql
+--                ^^^^^^^^^ storage.type.sql
+--                       ^ punctuation.section.brackets.begin.psql
+--                        ^ punctuation.section.brackets.end.psql
+--                         ^ punctuation.separator.sequence.sql
+);
+
+CREATE TABLE test2 (
+    test1name               varchar(500)  NOT NULL REFERENCES test1(name) ON DELETE CASCADE ON UPDATE CASCADE,
+--  ^^^^^^^^^ meta.column-name
+--                          ^^^^^^^^^^^^ storage.type
+--                                        ^^^ keyword.operator.logical
+--                                            ^^^^ constant.language.null
+--                                                 ^^^^^^^^^^ storage.modifier
+--                                                            ^^^^^ meta.table-name
+--                                                                 ^ punctuation.section.group.begin
+--                                                                  ^^^^ meta.column-name
+--                                                                      ^ punctuation.section.group.end
+--                                                                        ^^^^^^^^^^^^^^^^^ storage.modifier
+--                                                                                          ^^^^^^^^^^^^^^^^^ storage.modifier
+--                                                                                                           ^ punctuation.separator.sequence
+    PRIMARY KEY(test1name)
+);
+
+ALTER TABLE test2 ADD something varchar[];
+-- <- meta.statement.alter.sql keyword.other.ddl
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.alter
+-- ^^ keyword.other.ddl
+--    ^^^^^ keyword.other.ddl
+--          ^^^^^ meta.table-name
+--                ^^^ keyword.other.ddl
+--                    ^^^^^^^^^ meta.column-name
+--                              ^^^^^^^ storage.type
+--                                     ^ punctuation.section.brackets.begin
+--                                      ^ punctuation.section.brackets.end
+--                                       ^ punctuation.terminator.statement
+
+
+CREATE TRIGGER blah AFTER INSERT OR UPDATE
+-- ^^^ keyword.other.ddl
+--     ^^^^^^^ keyword.other
+--             ^^^^ entity.name.struct.other
+--                  ^^^^^^^^^^^^^^^^^^^^^^ keyword.other
+    ON some_table FOR EACH ROW EXECUTE PROCEDURE some_procedure();
+--  ^^ keyword.other
+--     ^^^^^^^^^^ meta.table-name
+--                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ keyword.other
+--                                               ^^^^^^^^^^^^^^ meta.function-call support.function
+
+
+CREATE FUNCTION highlight_result_array(vals varchar[], something tsquery, something_else boolean) RETURNS varchar[] AS $$
+--                                          ^^^^^^^^^ storage.type
+--                                                 ^ punctuation.section.brackets.begin
+--                                                  ^ punctuation.section.brackets.end
+--                                                                                                                     ^^ punctuation.section.block.begin
+DECLARE
+-- ^^^^ keyword.declaration
+    output varchar[];
+-- ^ - variable
+--  ^^^^^^ variable.other
+--        ^ - variable - storage
+--         ^^^^^^^ storage.type
+--                ^ punctuation.section.brackets.begin
+--                 ^ punctuation.section.brackets.end
+--                  ^ punctuation.terminator.statement
+BEGIN
+-- ^^ keyword.other.luw
+    FOR I IN array_lower(vals, 1)..array_upper(vals, 1) LOOP
+--  ^^^ keyword.control.loop
+--      ^ variable.other
+--        ^^ keyword.operator.logical
+--           ^^^^^^^^^^^ meta.function-call support.function
+--                               ^^ keyword.operator
+--                                 ^^^^^^^^^^^ meta.function-call support.function
+--                                                      ^^^^ keyword.control.loop
+        output[I] := compute_result(vals[I], something, something_else);
+    END LOOP;
+--  ^^^ keyword.control.loop
+--      ^^^^ keyword.control.loop
+    RETURN output;
+--  ^^^^^^ keyword.control.flow.return
+END;
+$$ LANGUAGE plpgsql STABLE;
+-- <- punctuation.section.block.end
+-- ^^^^^^^^ keyword.other
+--          ^^^^^^^ constant.language
+--                  ^^^^^^ storage.modifier
+--                        ^ punctuation.terminator.statement
+
+DECLARE var varchar[];
+--^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--^^^^^^ meta.declaration.sql
+--^^^^^ keyword.declaration.sql
+--     ^ - keyword - variable
+--      ^^^ variable.other.sql
+--         ^ - storage - variable
+--          ^^^^^^^^^ storage.type.sql
+--                 ^ punctuation.section.brackets.begin.psql
+--                  ^ punctuation.section.brackets.end.psql
+--                   ^ punctuation.terminator.statement.sql
+
+DROP TRIGGER blah ON some_table;
+-- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.drop
+-- ^ keyword.other.ddl
+--   ^^^^^^^ keyword.other
+--                ^^ keyword.other
+--                   ^^^^^^^^^^ meta.table-name
+--                             ^ punctuation.terminator.statement
+
+value := ts_headline(value, query, E'HighlightAll=TRUE, StartSel="\002", StopSel="\003"');
+--                                 ^^ punctuation.definition.string.begin
+--                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.string string.quoted.single
+--                                                                ^^^^ constant.character.escape
+--                                                                                ^^^^ constant.character.escape
+--                                                                                     ^ punctuation.definition.string.end
+value := E'\u1234 \U9876A001'
+--    ^^ keyword.operator.assignment
+--         ^^^^^^ constant.character.escape
+--               ^ - constant
+--                ^^^^^^^^^^ constant.character.escape
+
+-- this is a comment
+-- ^^^^^^^^^^^^^^^^^^ comment.line.double-dash.sql
+
+select no_comment_here;
+--^^^^^^^^^^^^^^^^^^^^^^ - comment
+--^^^^ keyword.other.dml.sql
+--     ^^^^^^^^^^^^^^^ meta.column-name.sql
+--                    ^ punctuation.terminator.statement.sql
+
+--this is also a comment
+--^^^^^^^^^^^^^^^^^^^^^^^ comment.line.double-dash.sql
+
+CREATE OR REPLACE FUNCTION public."AutAppB_getBatchOrders"(
+    "@sBatchTy" character varying,
+--^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql meta.function.parameters.sql meta.group.sql
+--  ^^^^^^^^^^^ variable.parameter.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--            ^ punctuation.definition.identifier.end.sql
+--              ^^^^^^^^^^^^^^^^^ storage.type.sql
+--                               ^ punctuation.separator.sequence.sql
+    "@lBatchNum" character varying,
+    "@ValidAccess" character varying DEFAULT NULL::character varying)
+--                                   ^^^^^^^ storage.modifier.sql
+--                                           ^^^^ constant.language.null.sql
+--                                               ^^ keyword.operator.cast.psql
+--                                                 ^^^^^^^^^^^^^^^^^ storage.type.sql
+--                                                                  ^ punctuation.section.group.end.sql
+    RETURNS TABLE("sCliTS" character varying, "sCustID" character varying, "sCliAcctNum" character varying, "cCrdOrdAmt" numeric, "bLnRqst" smallint, "sDcsnCd" character varying, "sCrdTy" character varying, "cDecision" numeric, "sRsnCd1" character varying, "sPONum" character varying, "sApprNum" character varying, "dtShip" timestamp without time zone, "dtExp" timestamp without time zone, "sCliCmmt" character varying, "sCustNm" character varying, "sDesc" character varying, "sDcsnDesc" character varying, "sCrdDesc" character varying, "sRsnDesc" character varying, "sCliTrmCd" character varying, "lCARNum" integer, "sNotes" character varying, "sStsCd" character varying)
+    LANGUAGE 'plpgsql'
+    COST 100
+    VOLATILE PARALLEL UNSAFE
+    ROWS 1000
+
+AS $BODY$
+
+DECLARE
+    "@@iIndex" INT;
+--^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^^^^ variable.other.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--           ^ punctuation.definition.identifier.end.sql
+--             ^^^ storage.type.sql
+--                ^ punctuation.terminator.statement.sql
+    "@@iTotal" INT;
+--^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^^^^ variable.other.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--           ^ punctuation.definition.identifier.end.sql
+--             ^^^ storage.type.sql
+--                ^ punctuation.terminator.statement.sql
+    "@@bLog" SMALLINT;
+--^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^^ variable.other.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--         ^ punctuation.definition.identifier.end.sql
+--           ^^^^^^^^ storage.type.sql
+--                   ^ punctuation.terminator.statement.sql
+    "@@dtLate" TIMESTAMP;
+--^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^^^^ variable.other.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--           ^ punctuation.definition.identifier.end.sql
+--             ^^^^^^^^^ storage.type.sql
+--                      ^ punctuation.terminator.statement.sql
+    "@@dtEff" TIMESTAMP;
+--^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^^^ variable.other.sql
+--  ^ punctuation.definition.identifier.begin.sql
+--          ^ punctuation.definition.identifier.end.sql
+--            ^^^^^^^^^ storage.type.sql
+--                     ^ punctuation.terminator.statement.sql
+BEGIN
+-- <- keyword.other.luw.sql
+--^^^ keyword.other.luw.sql
+
+  IF "isAuth"("@ValidAccess") = 1 THEN
+    "@sBatchTy" = left("@sBatchTy", 1);
+    "@lBatchNum" = left("@lBatchNum", 10);
+
+    CREATE TEMPORARY TABLE "#ProcParms" (
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql - comment
+--  ^^^^^^ keyword.other.ddl.sql
+--         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.table.sql
+--         ^^^^^^^^^ keyword.other.ddl.sql
+--                   ^^^^^ keyword.other.ddl.sql
+--                         ^^^^^^^^^^^^ entity.name.struct.table.sql
+--                         ^ punctuation.definition.identifier.begin.sql
+--                                    ^ punctuation.definition.identifier.end.sql
+--                                      ^ meta.group.table-columns.sql punctuation.section.group.begin.sql
+         "MySPID" VARCHAR(15)
+        ,"lBatchNum" INT
+--      ^^^^^^^^^^^^^^^^ meta.statement.create.sql meta.table.sql meta.group.table-columns.sql
+--      ^ punctuation.separator.sequence.sql
+--       ^^^^^^^^^^^ meta.column-name.sql variable.other.member.declaration.sql - string
+--       ^ punctuation.definition.identifier.begin.sql
+--                 ^ punctuation.definition.identifier.end.sql
+--                   ^^^ storage.type.sql
+
+        ,"bLog" SMALLINT
+        ,"bCPU" SMALLINT
+        ,"dtEff" TIMESTAMP WITHOUT TIME ZONE
+    )ON COMMIT DROP;
+--^^^^^^^^^^^^^ meta.statement.create.sql meta.table.sql
+--^^^ meta.group.table-columns.sql
+--  ^ punctuation.section.group.end.sql
+--   ^^ keyword.control.conditional.psql
+--      ^^^^^^ variable.language.psql
+--             ^^^^ meta.statement.drop.sql keyword.other.ddl.sql
+--                 ^ punctuation.terminator.statement.sql
+
+
+    CREATE TEMPORARY TABLE "#Order" ON COMMIT DROP AS
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.create.sql
+--  ^^^^^^ keyword.other.ddl.sql
+--         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.table.sql
+--         ^^^^^^^^^ keyword.other.ddl.sql
+--                   ^^^^^ keyword.other.ddl.sql
+--                         ^^^^^^^^ entity.name.struct.table.sql
+--                         ^ punctuation.definition.identifier.begin.sql
+--                                ^ punctuation.definition.identifier.end.sql
+--                                  ^^ keyword.control.conditional.psql
+--                                     ^^^^^^ variable.language.psql
+--                                            ^^^^^ meta.statement.drop.sql
+--                                            ^^^^ keyword.other.ddl.sql
+--                                                 ^^ keyword.operator.assignment.alias.sql
+    SELECT convert_int( 0) AS "lSeqNum", "lBatchNum", "lRefNum", "sCliID", "sTSID", "sCustID", "sCliAcctNum", "sOrdEmpID", "dtCrdOrder", "cCrdOrdAmt", "bLnRqst", "dtShip", "sCliTrmCd", '   ' AS "sOffID", "sStsCd"
+    FROM "CrdOrdMnl"
+    WHERE  1 = 2
+    ;
+
+    SELECT convert_int( "@lBatchNum"), 'MYID' || convert_varchar( 6, "@@SPID"()), coalesce( A."iValue1", 0), coalesce( A."lValue1", 0), D."dtValue1"
+    INTO "@@lBatchNum", "@@MySPID", "@@bLog", "@@bCPU", "@@dtEff"
+    FROM "RunControl" AS D
+    , "RunControl" AS A
+    WHERE  D."sKey" = 'dtEff'
+    AND A."sKey" = 'AutApprBLog'
+    ;
+
+-- ----------------------------------------------------------------------------
+-- DECLARE Cursor
+--
+-- https://www.postgresql.org/docs/current/sql-declare.html
+--
+-- DECLARE name [ BINARY ] [ ASENSITIVE | INSENSITIVE ] [ [ NO ] SCROLL ]
+--     CURSOR [ { WITH | WITHOUT } HOLD ] FOR query
+-- ----------------------------------------------------------------------------
+
+    DECLARE cursor CURSOR FOR SELECT * FROM table;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.type.cursor.sql
+--                        ^^^ keyword.other.sql
+--                            ^^^^^^ keyword.other.dml.sql
+--                                   ^ constant.other.wildcard.asterisk.sql
+--                                     ^^^^ keyword.other.dml.sql
+--                                          ^^^^^ meta.table-name.sql
+--                                               ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor CURSOR HOLD FOR SELECT * FROM table;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.type.cursor.sql
+--                        ^^^^ storage.modifier.sql
+--                             ^^^ keyword.other.sql
+--                                 ^^^^^^ keyword.other.dml.sql
+--                                        ^ constant.other.wildcard.asterisk.sql
+--                                          ^^^^ keyword.other.dml.sql
+--                                               ^^^^^ meta.table-name.sql
+--                                                    ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor CURSOR WITH HOLD FOR SELECT * FROM table;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.type.cursor.sql
+--                        ^^^^^^^^^ storage.modifier.sql
+--                                  ^^^ keyword.other.sql
+--                                      ^^^^^^ keyword.other.dml.sql
+--                                             ^ constant.other.wildcard.asterisk.sql
+--                                               ^^^^ keyword.other.dml.sql
+--                                                    ^^^^^ meta.table-name.sql
+--                                                         ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor CURSOR WITHOUT HOLD FOR SELECT * FROM table;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.type.cursor.sql
+--                        ^^^^^^^^^^^^ storage.modifier.sql
+--                                     ^^^ keyword.other.sql
+--                                         ^^^^^^ keyword.other.dml.sql
+--                                                ^ constant.other.wildcard.asterisk.sql
+--                                                  ^^^^ keyword.other.dml.sql
+--                                                       ^^^^^ meta.table-name.sql
+--                                                            ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor ASENSITIVE CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^ storage.modifier.sql
+--                            ^^^^^^ storage.type.cursor.sql
+--                                  ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor ASENSITIVE SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^ storage.modifier.sql
+--                            ^^^^^^ storage.modifier.sql
+--                                   ^^^^^^ storage.type.cursor.sql
+--                                         ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor ASENSITIVE NO SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^ storage.modifier.sql
+--                            ^^^^^^^^^ storage.modifier.sql
+--                                      ^^^^^^ storage.type.cursor.sql
+--                                            ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor INSENSITIVE CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^^ storage.modifier.sql
+--                             ^^^^^^ storage.type.cursor.sql
+--                                   ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor INSENSITIVE SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^^ storage.modifier.sql
+--                             ^^^^^^ storage.modifier.sql
+--                                    ^^^^^^ storage.type.cursor.sql
+--                                          ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor INSENSITIVE NO SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^^^^^^ storage.modifier.sql
+--                             ^^^^^^^^^ storage.modifier.sql
+--                                       ^^^^^^ storage.type.cursor.sql
+--                                             ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^ storage.type.cursor.sql
+--                              ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^ storage.modifier.sql
+--                               ^^^^^^ storage.type.cursor.sql
+--                                     ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY NO SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^ storage.modifier.sql
+--                                  ^^^^^^ storage.type.cursor.sql
+--                                        ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY ASENSITIVE CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^ storage.modifier.sql
+--                                   ^^^^^^ storage.type.cursor.sql
+--                                         ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY ASENSITIVE SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^ storage.modifier.sql
+--                                   ^^^^^^ storage.modifier.sql
+--                                          ^^^^^^ storage.type.cursor.sql
+--                                                ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY ASENSITIVE NO SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^ storage.modifier.sql
+--                                   ^^^^^^^^^ storage.modifier.sql
+--                                             ^^^^^^ storage.type.cursor.sql
+--                                                   ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY INSENSITIVE CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^^ storage.modifier.sql
+--                                    ^^^^^^ storage.type.cursor.sql
+--                                          ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY INSENSITIVE SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^^ storage.modifier.sql
+--                                    ^^^^^^ storage.modifier.sql
+--                                           ^^^^^^ storage.type.cursor.sql
+--                                                 ^ punctuation.terminator.statement.sql
+
+    DECLARE cursor BINARY INSENSITIVE NO SCROLL CURSOR;
+--  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.declaration.sql
+--  ^^^^^^^ keyword.declaration.sql
+--          ^^^^^^ variable.other.sql
+--                 ^^^^^^ storage.modifier.sql
+--                        ^^^^^^^^^^^ storage.modifier.sql
+--                                    ^^^^^^^^^ storage.modifier.sql
+--                                              ^^^^^^ storage.type.cursor.sql
+--                                                    ^ punctuation.terminator.statement.sql
+
+    DECLARE
+--  ^^^^^^^ keyword.declaration.sql
+        cursor
+--      ^^^^^^ variable.other.sql
+        BINARY
+--      ^^^^^^ storage.modifier.sql
+        INSENSITIVE
+--      ^^^^^^^^^^^ storage.modifier.sql
+        NO SCROLL
+--      ^^^^^^^^^ storage.modifier.sql
+        CURSOR
+--      ^^^^^^ storage.type.cursor.sql
+        HOLD
+--      ^^^^ storage.modifier.sql
+        FOR
+--      ^^^ keyword.other.sql
+        SELECT * FROM db.table;
+--      ^^^^^^ keyword.other.dml.sql
+--             ^ constant.other.wildcard.asterisk.sql
+--               ^^^^ keyword.other.dml.sql
+--                    ^^^^^^^^ meta.table-name.sql
+--                      ^ punctuation.accessor.dot.sql
+--                            ^ punctuation.terminator.statement.sql
+
+SELECT *
+FROM sal_emp e
+LEFT JOIN LATERAL (
+-- <- keyword.other.dml.psql
+--  ^ - keyword
+--   ^^^^ keyword.other.dml.psql
+--       ^ - keyword
+--        ^^^^^^^ keyword.other.dml.psql
+--               ^ - keyword
+  SELECT p.name
+--^^^^^^ keyword.other.dml.sql
+  FROM person p
+--^^^^ keyword.other.dml.sql
+  JOIN test1 t ON true
+--^^^^ keyword.other.dml.psql
+  WHERE p.name = e.name
+--^^^^^ keyword.other.dml.sql
+) result ON true;
+
+SELECT * FROM sal_emp
+NATURAL LEFT OUTER JOIN person;
+-- <- keyword.other.dml.psql
+--     ^ - keyword
+--      ^^^^ keyword.other.dml.psql
+--          ^ - keyword
+--           ^^^^^ keyword.other.dml.psql
+--                ^ - keyword
+--                 ^^^^ keyword.other.dml.psql
+--                      ^^^^^^ meta.table-name.sql
+
+SELECT * FROM sal_emp
+CROSS JOIN LATERAL generate_series(1, 3) AS s;
+-- <- keyword.other.dml.psql
+--   ^ - keyword
+--    ^^^^ keyword.other.dml.psql
+--         ^^^^^^^ keyword.other.dml.psql
+--                 ^^^^^^^^^^^^^^^ meta.table-valued-function-name.sql
+
+SELECT * FROM LATERAL generate_series(1, 3) AS s;
+--            ^^^^^^^ keyword.other.dml.psql
+--                    ^^^^^^^^^^^^^^^ meta.table-valued-function-name.sql
+
+COMMENT ON TABLE users
+SELECT * FROM assets;
+-- <- keyword.other.dml.sql
+--^^^^ keyword.other.dml.sql
+--       ^^^^ keyword.other.dml.sql
+--            ^^^^^^ meta.table-name.sql
+
+COMMENT ON COLUMN users.id;
+SELECT id FROM users;
+-- <- keyword.other.dml.sql
+--^^^^ keyword.other.dml.sql
+--     ^^ meta.column-name.sql
+
+CREATE TABLE users (
+  id BIGINT,
+  comment TEXT
+--^^^^^^^ meta.column-name variable.other.member.declaration
+--        ^^^^ storage.type
+);
+
+
+-- NOTE: Ensure operators containing '#' are scoped as operator and that
+--       they dont get scoped as comments by the inherited MySQL definition
+
+SELECT 17 # 5;
+--        ^ keyword.operator.psql - comment
+
+SELECT a # b FROM t;
+--       ^ keyword.operator.psql - comment
+
+SELECT a##b FROM t;
+--      ^^ keyword.operator.psql - comment
+
+SELECT a ?# b FROM t;
+--       ^^ keyword.operator.psql - comment
+
+SELECT doc #> '{a,b}' FROM t;
+--         ^^ keyword.operator.psql - comment
+--            ^^^^^^^ string.quoted.single - comment
+
+SELECT doc#>>'{a,b}' FROM t;
+--        ^^^ keyword.operator.psql - comment
+--           ^^^^^^^ string.quoted.single - comment
+
+SELECT doc #- '{a,b}' FROM t;
+--         ^^ keyword.operator.psql - comment
+--            ^^^^^^^ string.quoted.single - comment
+
+SELECT # p FROM polygons;
+--     ^ keyword.operator.psql - comment
+
+
+-- NOTE: Ensure `#` remains unaffected inside comments and strings
+
+SELECT '#';
+--     ^^^ string.quoted.single - keyword.operator
+
+-- # this is a comment
+-- ^^^^^^^^^^^^^^^^^^ comment.line.double-dash
+
+/* # */
+-- ^ comment.block - keyword.operator

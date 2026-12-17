@@ -1,0 +1,20 @@
+/// Schema doc
+// ^^^^^^^^^^^ Doc
+datasource db {
+// ^^^^^^^ Keyword
+  provider = "postgresql"
+// ^^^^^^^ Key
+//         ^ Operator
+//           ^^^^^^^^^^^^ String
+}
+model User {
+// ^^ Keyword
+//    ^^^^ Type
+  id Int @id @default(true)
+//   ^^^ Type
+//       ^^^ Tag
+//           ^^^^^^^^ Tag
+//                    ^^^^ Boolean
+  @@index([id])
+// ^^^^^^ Tag
+}

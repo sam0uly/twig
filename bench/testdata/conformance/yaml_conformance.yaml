@@ -1,0 +1,20 @@
+---
+#^^ punct
+name: Don't run on forks
+#^^^ key
+#         ^ !string
+url: https://api.example.com/?q=go&limit=10
+#^^ key
+#                                 ^^^^^^ !tag
+base: &my_anchor !!str
+#     ^^^^^^^^^^ tag
+#                ^^^^^ type
+ref: *my_anchor
+#    ^^^^^^^^^^ constant
+script: &run |
+#       ^^^^ tag
+#            ^ operator
+  echo hi
+# ^^^^^^^ string
+other: true
+#      ^^^^ boolean

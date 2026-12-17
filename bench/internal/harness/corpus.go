@@ -73,7 +73,9 @@ func ReadFile(suite, path string) (File, error) {
 }
 
 // Suites lists the corpus suites in reporting order.
-var Suites = [...]string{"main", "longtail", "new50"}
+var Suites = [...]string{"main", "longtail", "new50", "conformance", "bench", "upstream"}
+
+var corpusSuites = [...]string{"main", "longtail", "new50"}
 
 type manifestEntry struct {
 	File string `json:"file"`
@@ -88,7 +90,7 @@ type manifestEntry struct {
 // so a partial corpus cannot silently produce numbers.
 func LoadCorpus(root string) ([]File, error) {
 	var all []File
-	for _, suite := range Suites {
+	for _, suite := range corpusSuites {
 		dir := filepath.Join(root, suite)
 		files, err := LoadDir(suite, dir)
 		if err != nil {

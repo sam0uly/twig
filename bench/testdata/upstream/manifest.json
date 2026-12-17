@@ -1,0 +1,1765 @@
+{
+  "version": 1,
+  "sources": {
+    "alex-pinkus/tree-sitter-swift": {
+      "repository": "alex-pinkus/tree-sitter-swift",
+      "revision": "99bc1b38066cae6d5aeb7f8205519247fb2c1c3e",
+      "license": "MIT",
+      "license_url": "https://github.com/alex-pinkus/tree-sitter-swift/blob/99bc1b38066cae6d5aeb7f8205519247fb2c1c3e/LICENSE"
+    },
+    "elixir-lang/tree-sitter-elixir": {
+      "repository": "elixir-lang/tree-sitter-elixir",
+      "revision": "549a016863d32733e3ec0e6d47a05d8f8076d2d6",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/elixir-lang/tree-sitter-elixir/blob/549a016863d32733e3ec0e6d47a05d8f8076d2d6/LICENSE"
+    },
+    "microsoft/vscode-textmate": {
+      "repository": "microsoft/vscode-textmate",
+      "revision": "faa1ee7be53fde034b8154f3f4269da2af3bc06a",
+      "license": "MIT",
+      "license_url": "https://github.com/microsoft/vscode-textmate/blob/faa1ee7be53fde034b8154f3f4269da2af3bc06a/LICENSE.md"
+    },
+    "nix-community/tree-sitter-nix": {
+      "repository": "nix-community/tree-sitter-nix",
+      "revision": "c4262970275cba771895c4276324550de169a086",
+      "license": "MIT",
+      "license_url": "https://github.com/nix-community/tree-sitter-nix/blob/c4262970275cba771895c4276324550de169a086/LICENSE"
+    },
+    "nvim-treesitter/nvim-treesitter": {
+      "repository": "nvim-treesitter/nvim-treesitter",
+      "revision": "d3b72927d068ca6d30a7e2abf2eea660a14414a9",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/nvim-treesitter/nvim-treesitter/blob/d3b72927d068ca6d30a7e2abf2eea660a14414a9/LICENSE"
+    },
+    "phoenixframework/tree-sitter-heex": {
+      "repository": "phoenixframework/tree-sitter-heex",
+      "revision": "5842537f734d7c12685bf27d6005313e3e5a47a0",
+      "license": "MIT",
+      "license_url": "https://github.com/phoenixframework/tree-sitter-heex/blob/5842537f734d7c12685bf27d6005313e3e5a47a0/LICENSE.md"
+    },
+    "sublimehq/Packages": {
+      "repository": "sublimehq/Packages",
+      "revision": "c4256f1a39e15b6a236bca101a0c82393cc27e2d",
+      "license": "Custom permissive (NOASSERTION)",
+      "license_url": "https://github.com/sublimehq/Packages/blob/c4256f1a39e15b6a236bca101a0c82393cc27e2d/LICENSE"
+    },
+    "tree-sitter-grammars/tree-sitter-lua": {
+      "repository": "tree-sitter-grammars/tree-sitter-lua",
+      "revision": "10fe0054734eec83049514ea2e718b2a56acd0c9",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter-grammars/tree-sitter-lua/blob/10fe0054734eec83049514ea2e718b2a56acd0c9/LICENSE.md"
+    },
+    "tree-sitter-grammars/tree-sitter-toml": {
+      "repository": "tree-sitter-grammars/tree-sitter-toml",
+      "revision": "64b56832c2cffe41758f28e05c756a3a98d16f41",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter-grammars/tree-sitter-toml/blob/64b56832c2cffe41758f28e05c756a3a98d16f41/LICENSE"
+    },
+    "tree-sitter-grammars/tree-sitter-yaml": {
+      "repository": "tree-sitter-grammars/tree-sitter-yaml",
+      "revision": "a1c4812a73ec5e089de8e441fdea3a921e8d5079",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter-grammars/tree-sitter-yaml/blob/a1c4812a73ec5e089de8e441fdea3a921e8d5079/LICENSE"
+    },
+    "tree-sitter/tree-sitter-c": {
+      "repository": "tree-sitter/tree-sitter-c",
+      "revision": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-c/blob/b780e47fc780ddc8da13afa35a3f4ed5c157823d/LICENSE"
+    },
+    "tree-sitter/tree-sitter-c-sharp": {
+      "repository": "tree-sitter/tree-sitter-c-sharp",
+      "revision": "e3971fcb53bf5573a7e0d4ff6db46d2a77a4bf71",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-c-sharp/blob/e3971fcb53bf5573a7e0d4ff6db46d2a77a4bf71/LICENSE"
+    },
+    "tree-sitter/tree-sitter-cpp": {
+      "repository": "tree-sitter/tree-sitter-cpp",
+      "revision": "c009222808634c1014f82438d4883753516a2c24",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-cpp/blob/c009222808634c1014f82438d4883753516a2c24/LICENSE"
+    },
+    "tree-sitter/tree-sitter-css": {
+      "repository": "tree-sitter/tree-sitter-css",
+      "revision": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-css/blob/dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f/LICENSE"
+    },
+    "tree-sitter/tree-sitter-html": {
+      "repository": "tree-sitter/tree-sitter-html",
+      "revision": "73a3947324f6efddf9e17c0ea58d454843590cc0",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-html/blob/73a3947324f6efddf9e17c0ea58d454843590cc0/LICENSE"
+    },
+    "tree-sitter/tree-sitter-java": {
+      "repository": "tree-sitter/tree-sitter-java",
+      "revision": "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-java/blob/e10607b45ff745f5f876bfa3e94fbcc6b44bdc11/LICENSE"
+    },
+    "tree-sitter/tree-sitter-javascript": {
+      "repository": "tree-sitter/tree-sitter-javascript",
+      "revision": "58404d8cf191d69f2674a8fd507bd5776f46cb11",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-javascript/blob/58404d8cf191d69f2674a8fd507bd5776f46cb11/LICENSE"
+    },
+    "tree-sitter/tree-sitter-php": {
+      "repository": "tree-sitter/tree-sitter-php",
+      "revision": "c1e13490bd656b8869cd47e6f74997ed46750a08",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-php/blob/c1e13490bd656b8869cd47e6f74997ed46750a08/LICENSE"
+    },
+    "tree-sitter/tree-sitter-python": {
+      "repository": "tree-sitter/tree-sitter-python",
+      "revision": "26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-python/blob/26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64/LICENSE"
+    },
+    "tree-sitter/tree-sitter-ruby": {
+      "repository": "tree-sitter/tree-sitter-ruby",
+      "revision": "ad907a69da0c8a4f7a943a7fe012712208da6dee",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-ruby/blob/ad907a69da0c8a4f7a943a7fe012712208da6dee/LICENSE"
+    },
+    "tree-sitter/tree-sitter-scala": {
+      "repository": "tree-sitter/tree-sitter-scala",
+      "revision": "5bcbc364dd22214a2b7266da7fb9f8150846845a",
+      "license": "MIT",
+      "license_url": "https://github.com/tree-sitter/tree-sitter-scala/blob/5bcbc364dd22214a2b7266da7fb9f8150846845a/LICENSE"
+    },
+    "trishume/syntect": {
+      "repository": "trishume/syntect",
+      "revision": "317da93740f5a7560ea4ccd0d84d6a973fed806c",
+      "license": "MIT",
+      "license_url": "https://github.com/trishume/syntect/blob/317da93740f5a7560ea4ccd0d84d6a973fed806c/LICENSE.txt"
+    }
+  },
+  "files": [
+    {
+      "path": "bench/syntect_highlight_test.erb",
+      "source": "trishume/syntect",
+      "upstream": "testdata/highlight_test.erb",
+      "sha256": "bd69f8f555b0206b920989cbf130059962f8ff579b655cb8cd03a666dd43a661"
+    },
+    {
+      "path": "bench/syntect_jquery.js",
+      "source": "trishume/syntect",
+      "upstream": "testdata/jquery.js",
+      "sha256": "b2215cce5830e2350b9d420271d9bd82340f664c3f60f0ea850f7e9c0392704e"
+    },
+    {
+      "path": "bench/syntect_parser.rs",
+      "source": "trishume/syntect",
+      "upstream": "testdata/parser.rs",
+      "sha256": "8b21ecd498165716362abea58cc8904ba8b9b02c8983d45cb501194585a93ae6"
+    },
+    {
+      "path": "bench/vscode_JavaScript.tmLanguage.json.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/JavaScript.tmLanguage.json.txt",
+      "sha256": "d495421609c0c73133400db3b3f7b863610776fb058cfe6c49843a7d1baae376"
+    },
+    {
+      "path": "bench/vscode_bootstrap.css.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/bootstrap.css.txt",
+      "sha256": "0e430441e9833f9e3b9219b4837068670afbb50171678365b95f45de9291b632"
+    },
+    {
+      "path": "bench/vscode_bootstrap.min.css.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/bootstrap.min.css.txt",
+      "sha256": "e9503448692b738dd260fbd7f7cabf2e11f09b600fa97e6eb3a56eba5b1a7e9b"
+    },
+    {
+      "path": "bench/vscode_large.js.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/large.js.txt",
+      "sha256": "9427fe2df51f7d4c6bf35f96d19169714d0b432b99dc18f41760d0342c538122"
+    },
+    {
+      "path": "bench/vscode_large.min.js.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/large.min.js.txt",
+      "sha256": "b13cb5989e08fcb02314209d101e1102f3d299109bdc253b62aa1da21c9e38ba"
+    },
+    {
+      "path": "bench/vscode_main.08642f99.css.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/main.08642f99.css.txt",
+      "sha256": "6373eaa2829c742e941b0b7fbdaea16a4c15339df6f3863d459766357a444a7f"
+    },
+    {
+      "path": "bench/vscode_minified.js.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/minified.js.txt",
+      "sha256": "08d26c925e5a16d9c9f52d73fc711183fad5fd99650c8fb5ea4e9847f7e500e5"
+    },
+    {
+      "path": "bench/vscode_vscode.d.ts.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "benchmark/vscode.d.ts.txt",
+      "sha256": "90fd2a2a1866a03f6b184e5fcc803e76ef6afe28b4d3a3b8b5ff6a5f5fcabb2a"
+    },
+    {
+      "path": "licenses/alex-pinkus__tree-sitter-swift/LICENSE",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "LICENSE",
+      "sha256": "3533cec129bb4bba015c0d61d86dd7c3b7e82110e4d2ff7837a01eff5bad5ccc"
+    },
+    {
+      "path": "licenses/elixir-lang__tree-sitter-elixir/LICENSE",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "LICENSE",
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    {
+      "path": "licenses/elixir-lang__tree-sitter-elixir/NOTICE",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "NOTICE",
+      "sha256": "119588423fbaa46a6955a044fee5a23338c7de190d8c4651a94c6d0b98ca2cda"
+    },
+    {
+      "path": "licenses/microsoft__vscode-textmate/LICENSE.md",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "LICENSE.md",
+      "sha256": "b5cb7ff7859e7d282d98fc43ab081b0dda5dc659dc3385cf65740c759a7e6a6c"
+    },
+    {
+      "path": "licenses/microsoft__vscode-textmate/ThirdPartyNotices.txt",
+      "source": "microsoft/vscode-textmate",
+      "upstream": "ThirdPartyNotices.txt",
+      "sha256": "2289f752bdfa57d43059b7522b5c7fd96b316915a3fe556d89ea4a3ec239fd34"
+    },
+    {
+      "path": "licenses/nix-community__tree-sitter-nix/LICENSE",
+      "source": "nix-community/tree-sitter-nix",
+      "upstream": "LICENSE",
+      "sha256": "c1b72e50266464ec5118d26200e17bf1f472d142e62ab637e1ffc23986657a78"
+    },
+    {
+      "path": "licenses/nvim-treesitter__nvim-treesitter/LICENSE",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "licenses/phoenixframework__tree-sitter-heex/LICENSE.md",
+      "source": "phoenixframework/tree-sitter-heex",
+      "upstream": "LICENSE.md",
+      "sha256": "a36f89fb6cebf85bfb6702c9a8bf39a17ea0fa7b98d1b2d8f4b281e9bdcd4994"
+    },
+    {
+      "path": "licenses/sublimehq__Packages/LICENSE",
+      "source": "sublimehq/Packages",
+      "upstream": "LICENSE",
+      "sha256": "6aa3901416905d6ed0fc6b0fcca75e6649f4066db3f610e9653d0e0049e139e7"
+    },
+    {
+      "path": "licenses/sublimehq__Packages/Rust/LICENSE.txt",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e"
+    },
+    {
+      "path": "licenses/tree-sitter-grammars__tree-sitter-lua/LICENSE.md",
+      "source": "tree-sitter-grammars/tree-sitter-lua",
+      "upstream": "LICENSE.md",
+      "sha256": "9a32b02e4c917b1ce6b5e79d8ea81e25cefd7f27d89c7235f2afb262c06cf32e"
+    },
+    {
+      "path": "licenses/tree-sitter-grammars__tree-sitter-toml/LICENSE",
+      "source": "tree-sitter-grammars/tree-sitter-toml",
+      "upstream": "LICENSE",
+      "sha256": "b727eee929bee836e8102cecf749a795b199f291b58c885bcd81cae727ac5a46"
+    },
+    {
+      "path": "licenses/tree-sitter-grammars__tree-sitter-yaml/LICENSE",
+      "source": "tree-sitter-grammars/tree-sitter-yaml",
+      "upstream": "LICENSE",
+      "sha256": "2d181298822a124f6d106118dcc69c8d4d26ac668559be29682c452e712b0947"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-c-sharp/LICENSE",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "LICENSE",
+      "sha256": "778fb7d63b8c1844da315648c02f325c4713a6f4a5d19644fd413421422776d3"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-c/LICENSE",
+      "source": "tree-sitter/tree-sitter-c",
+      "upstream": "LICENSE",
+      "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-cpp/LICENSE",
+      "source": "tree-sitter/tree-sitter-cpp",
+      "upstream": "LICENSE",
+      "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-css/LICENSE",
+      "source": "tree-sitter/tree-sitter-css",
+      "upstream": "LICENSE",
+      "sha256": "c5cfb43042b6b72045f4ba997834d0a7786d2793d91680868b5815b39f14fc78"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-html/LICENSE",
+      "source": "tree-sitter/tree-sitter-html",
+      "upstream": "LICENSE",
+      "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-java/LICENSE",
+      "source": "tree-sitter/tree-sitter-java",
+      "upstream": "LICENSE",
+      "sha256": "52ed137b039cd9c46409bc22e89938af911c95b157feae2d040b51e6084369a7"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-javascript/LICENSE",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "LICENSE",
+      "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-php/LICENSE",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "LICENSE",
+      "sha256": "664764fabf40c0b318e06324a5a12379092a2df25b8cbf2415f71bc0bb352346"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-python/LICENSE",
+      "source": "tree-sitter/tree-sitter-python",
+      "upstream": "LICENSE",
+      "sha256": "d724405ce238a22c0d35769c5a36b386ad5958192efe8bbb304fb2896254575f"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-ruby/LICENSE",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "LICENSE",
+      "sha256": "ee006f02a3d856df282e409be2a86e24a65bb573a98b9c28343771141351bb6b"
+    },
+    {
+      "path": "licenses/tree-sitter__tree-sitter-scala/LICENSE",
+      "source": "tree-sitter/tree-sitter-scala",
+      "upstream": "LICENSE",
+      "sha256": "1f95ed26e1f4074074c9c7083e61c0a9e4c3b9f435745044995f3beb4ed28575"
+    },
+    {
+      "path": "licenses/trishume__syntect/LICENSE.txt",
+      "source": "trishume/syntect",
+      "upstream": "LICENSE.txt",
+      "sha256": "c695a20d7feb2463ecc9f0a966c88ed1581e364e1e22796e0ded020b571fa43b"
+    },
+    {
+      "path": "nvim_treesitter/bash/double-parens.sh",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/bash/double-parens.sh",
+      "sha256": "345ccfe7f52a3dba8420525cea7759e148225621740854ba16ff6a6ee3ac95e7"
+    },
+    {
+      "path": "nvim_treesitter/c/enums-as-constants.c",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/c/enums-as-constants.c",
+      "sha256": "999e6212babac381e43627e920ae552f6ecaec3e3824b335f6d95a75b25ca309"
+    },
+    {
+      "path": "nvim_treesitter/clojure/test.clj",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/clojure/test.clj",
+      "sha256": "b498ba708106712e93acfcc90fa1bab42e603265cffc787981ff763165d19d94"
+    },
+    {
+      "path": "nvim_treesitter/cpp/concepts.cpp",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/cpp/concepts.cpp",
+      "sha256": "32cb5ac43efad1dfa6869a4ba9fc041b32ce58aa52f7e02da15c3ca82d2398cd"
+    },
+    {
+      "path": "nvim_treesitter/cpp/enums-as-constants.cpp",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/cpp/enums-as-constants.cpp",
+      "sha256": "16cbbbb252f9cb361fe8f668fdb38a6568ad04e66e67777d0b11777458beafa8"
+    },
+    {
+      "path": "nvim_treesitter/cpp/static-namespace-functions.cpp",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/cpp/static-namespace-functions.cpp",
+      "sha256": "d77d343c158f3066cdab316386ca6917e013b392cdcc6ffbe0485913d8519fe3"
+    },
+    {
+      "path": "nvim_treesitter/cpp/test.cpp",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/cpp/test.cpp",
+      "sha256": "7dcb4a7d87db1c2e36b3ad8ca6e3488e4f328237e1fc591fa1b71d873936da76"
+    },
+    {
+      "path": "nvim_treesitter/ecma/const.js",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/ecma/const.js",
+      "sha256": "11632921e0eabe8367d2649ecb13390834cc2c827ad9274d6a9217630a1f2553"
+    },
+    {
+      "path": "nvim_treesitter/ecma/test.ts",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/ecma/test.ts",
+      "sha256": "d104234a687c55a02417a72f733aa2be29cfe698f0f23322762a70178d3ff491"
+    },
+    {
+      "path": "nvim_treesitter/haskell/test.hs",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/haskell/test.hs",
+      "sha256": "6205abd391ba1b342263b992d28da68c62774a9e066fc4ad0098d597384acfd2"
+    },
+    {
+      "path": "nvim_treesitter/julia/test.jl",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/julia/test.jl",
+      "sha256": "8ff910bdd1edd4771fee0e2f876d7cd2a089c4f604ae012dbc36655df499c017"
+    },
+    {
+      "path": "nvim_treesitter/latex/test.tex",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/latex/test.tex",
+      "sha256": "af8d5973d6f47381b1a088fe1011f742f0f878fb2d9e33d8825328e15be62ded"
+    },
+    {
+      "path": "nvim_treesitter/lua/test.lua",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/lua/test.lua",
+      "sha256": "e29e76ea11c18639cb92d7fd85f3294a50880b8277fd9c7ae497f54953b18250"
+    },
+    {
+      "path": "nvim_treesitter/markdown/test.md",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/markdown/test.md",
+      "sha256": "418c38b8aff709df77496f5ac3aaee0f2a6f5c449905dfe174bb7bd3052ac061"
+    },
+    {
+      "path": "nvim_treesitter/nix/test.nix",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/nix/test.nix",
+      "sha256": "59451f972d7ae339088e7f3e371e99d500830eebb5e735622a9c922de8e43ab3"
+    },
+    {
+      "path": "nvim_treesitter/php/keywords.php",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/php/keywords.php",
+      "sha256": "d516800b995e0fd4d5b02b2d8ef80f70f817265044ff5f689292edb7eeabe13b"
+    },
+    {
+      "path": "nvim_treesitter/php/namespaces.php",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/php/namespaces.php",
+      "sha256": "b1ef01d6f585fdbda541b12d856bea94e41d09666bc2098c7007482e6280112d"
+    },
+    {
+      "path": "nvim_treesitter/php/types.php",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/php/types.php",
+      "sha256": "d540cb530b2b9150f1c60ffec2d9ff7dcef209daf19f30b45fa37e113660a3fd"
+    },
+    {
+      "path": "nvim_treesitter/php/variables.php",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/php/variables.php",
+      "sha256": "aac416bdcd7a1f53b7f6f6ee05a6e3a08f4a51f2f5e5efc3d3eba4a8c9f57cbd"
+    },
+    {
+      "path": "nvim_treesitter/proto/test.proto",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/proto/test.proto",
+      "sha256": "54225845d20fbc75a5e2f2d15d3eb08e14582978abef79d30cb4432ae1a06df2"
+    },
+    {
+      "path": "nvim_treesitter/python/decorators.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/decorators.py",
+      "sha256": "d1a389c59fb329d7b766a76664dffbd8e7492f2e06ad2e51eef747343aab2bdb"
+    },
+    {
+      "path": "nvim_treesitter/python/docstrings.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/docstrings.py",
+      "sha256": "46ff389e1e16edaf7dd737b7ccc8f301a390d8af22f5533459fbff09a7d8ce2e"
+    },
+    {
+      "path": "nvim_treesitter/python/fields.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/fields.py",
+      "sha256": "426530ed19b904021ebd2fdb1bbb864b8d7cb0db840832976a64a6b5022b2511"
+    },
+    {
+      "path": "nvim_treesitter/python/functions.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/functions.py",
+      "sha256": "b5cecf10b963530126cdaaf47ef0b4e52b25c6745e3ec49c44ad2db5b1c725db"
+    },
+    {
+      "path": "nvim_treesitter/python/future_import.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/future_import.py",
+      "sha256": "f3386cb650a876080e9670c2c35395ecfb26788cfe0fa8e787505637b6cc56e4"
+    },
+    {
+      "path": "nvim_treesitter/python/pattern_matching.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/pattern_matching.py",
+      "sha256": "3495455d6b6a9c63bd602437f81e987cf1761a9a810befa98f6a2fd967066750"
+    },
+    {
+      "path": "nvim_treesitter/python/raise_from.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/raise_from.py",
+      "sha256": "08e056e2acb9a975c0679787da55f6d775d4e07fce91ee3ffd354d9ec94105a7"
+    },
+    {
+      "path": "nvim_treesitter/python/regex.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/regex.py",
+      "sha256": "a052d6386897414d6bc4cf4d975769845357df0c0880623340c32da643fcf62e"
+    },
+    {
+      "path": "nvim_treesitter/python/yield_from.py",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/python/yield_from.py",
+      "sha256": "ea3c8cca9b87424303517017fdf4061b0951cb95013612b69ee19737e722b4de"
+    },
+    {
+      "path": "nvim_treesitter/r/test.r",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/r/test.r",
+      "sha256": "e8a83653b222e774c5b667e8a4bbcbb0966ca68a63979af2450bff6d9c14adb4"
+    },
+    {
+      "path": "nvim_treesitter/rust/for.rs",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/rust/for.rs",
+      "sha256": "398424bbaf1ccf3265234479c41389c6f945089d004436e2386092f393e6a104"
+    },
+    {
+      "path": "nvim_treesitter/rust/parameters.rs",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/rust/parameters.rs",
+      "sha256": "685dd79d8757cb7b970bbcf00613588cef9b59df35112f233be59d85c11db571"
+    },
+    {
+      "path": "nvim_treesitter/rust/super-crate-imports.rs",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/rust/super-crate-imports.rs",
+      "sha256": "58844840570e62f99f42c42674897f1c704148e972270c96dc94e7f570e8ba02"
+    },
+    {
+      "path": "nvim_treesitter/solidity/test.sol",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/solidity/test.sol",
+      "sha256": "5a7144f3e7193cb7f82c71d394e1440bc1c5192dbfbf5cc2af36d4dba938c7ca"
+    },
+    {
+      "path": "nvim_treesitter/typescript/as.ts",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/typescript/as.ts",
+      "sha256": "9e9dace5482cdce6930d1bf1adeb6b3840b05afc92cc53b79a27ec5cd65e6187"
+    },
+    {
+      "path": "nvim_treesitter/yaml/promql-on-prometheus-rules.yaml",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/yaml/promql-on-prometheus-rules.yaml",
+      "sha256": "acbfd40fe03b8c5ef848312546c22b573fa70735cd79e801aca22dfa1a7ae511"
+    },
+    {
+      "path": "nvim_treesitter/zsh/test.zsh",
+      "source": "nvim-treesitter/nvim-treesitter",
+      "upstream": "tests/query/highlights/zsh/test.zsh",
+      "sha256": "8e8157bb096bfd86275813058c6e08400587f2c36bcc47e27aae3f99916798c6"
+    },
+    {
+      "path": "sublime/batch_file/syntax_test_batch_file.bat",
+      "source": "sublimehq/Packages",
+      "upstream": "Batch File/tests/syntax_test_batch_file.bat",
+      "sha256": "45a4c531d6ecb2f8111a94880c91d3ea6d2fa75e214c7f2c2eeda90c57d5d65b"
+    },
+    {
+      "path": "sublime/clojure/syntax_test_clojure.clj",
+      "source": "sublimehq/Packages",
+      "upstream": "Clojure/tests/syntax_test_clojure.clj",
+      "sha256": "dd1d993e29edbea638ea252d8575ebbb5a33b188affe7a7fb0ae21401dd77f4a"
+    },
+    {
+      "path": "sublime/clojure/syntax_test_clojure_old.clj",
+      "source": "sublimehq/Packages",
+      "upstream": "Clojure/tests/syntax_test_clojure_old.clj",
+      "sha256": "1aabf18100a216da79005a2022ccee7c55da7b1206b033f426268331db2221a1"
+    },
+    {
+      "path": "sublime/clojure/syntax_test_shebang.clj",
+      "source": "sublimehq/Packages",
+      "upstream": "Clojure/tests/syntax_test_shebang.clj",
+      "sha256": "f1b8a362c45c279d4fc66b15547d63f5ef2f4fdd4e0572f8e0e33b09aeefb0ae"
+    },
+    {
+      "path": "sublime/cpp/syntax_test_c.c",
+      "source": "sublimehq/Packages",
+      "upstream": "C++/syntax_test_c.c",
+      "sha256": "a5f79d346265e39d0d5e63feafa53d97c2f0bbbd8dec3481e02bb5226d116c5f"
+    },
+    {
+      "path": "sublime/cpp/syntax_test_cpp.cpp",
+      "source": "sublimehq/Packages",
+      "upstream": "C++/syntax_test_cpp.cpp",
+      "sha256": "e051d887a1916650cfc4d451b2ec668c2f6c3c8a64e25a76df9d7f51ce5242a9"
+    },
+    {
+      "path": "sublime/cpp/syntax_test_parentheses_in_macro_arguments.h",
+      "source": "sublimehq/Packages",
+      "upstream": "C++/tests/syntax_test_parentheses_in_macro_arguments.h",
+      "sha256": "31d9c1547ff0d1f261d258c231079a83d4b837ef2869d5cd0bfe79e461d8e1a8"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#10.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#10.cs",
+      "sha256": "d55314e40906339d164e0ad5bdbd44d7b6ab1d92e6f9a264382182037ea09e09"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#11.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#11.cs",
+      "sha256": "05d891a9eb655c0a65656253e4930cc65603b32b5fe9b9f3e0fa96bbbcb95f45"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#12.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#12.cs",
+      "sha256": "afbeba04ce2bcdf7c2209a050fe0705f4b8cdaab77f949289199ab81cb1785ea"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#13.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#13.cs",
+      "sha256": "072aaf8b80361e184f05930ca19e13f39c58414f39997e29c3eabef6a9ad7af9"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#14.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#14.cs",
+      "sha256": "0af688ea5d3da54207af6cd26b166dbe8cc846a8c19343cd997aaf8c28d7ab99"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#7.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#7.cs",
+      "sha256": "0dd6315aabc10361cef30d3a438ebc1cb4af09738aab52af312e34fd65f2babe"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#8.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#8.cs",
+      "sha256": "7f1ad6d3843258543f0942c113fdc18de7c0233e1028166ce849260e9f415d77"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_C#9.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_C#9.cs",
+      "sha256": "eb7dbb8f1d45b94a204db1962870dd03505e22ef9497335f3c1e45b7c411c108"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_Comments.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_Comments.cs",
+      "sha256": "cabf950acb0c1b9c35a150144df99373ded3d5e3d12077a91eca2f143c8442df"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_GeneralStructure.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_GeneralStructure.cs",
+      "sha256": "10bed9284b5690281b2a3e078c21fdb6733b998b895ad0ce6bb4ac9799737ba0"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_Generics.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_Generics.cs",
+      "sha256": "62f97f4ce19647cf3205f905c6276023520a3d20eeb77b907116f07a434189d7"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_Operators.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_Operators.cs",
+      "sha256": "458e938bc158d0a01fa3d1a550e8a136628a7352e23a72ec265aaec49f8f06a1"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_PreprocessorDirectives.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_PreprocessorDirectives.cs",
+      "sha256": "2a5ebd710fb9f7f7b960ad566a23e9e72f0e3cd4d5ef3f4c14ece1953d242455"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_Strings.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_Strings.cs",
+      "sha256": "9f0e5a667e71c2b14fb2689b2c4e0bb92cee29fd55d2a33c200e58d35b291a72"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_Using.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_Using.cs",
+      "sha256": "9c9486366703973e2a1649211739d6eb43132dc4c6dc38d3fd3c4b264414e3c0"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_c#.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_c#.cs",
+      "sha256": "97cc3a77f477c0db1c8eb060a6d317e4500c16aabfc1e8e51473458caa231b6d"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_c#15.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_c#15.cs",
+      "sha256": "98a1c5987f433c5cd56ff954360c9f912ae62e6b7dd3148dd07be560f58c8918"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_dotnetrun.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_dotnetrun.cs",
+      "sha256": "2eedbdd7bd30df9099936100c24c5f14060e4e6c00a413dd1506047ccd6dd56f"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_query.cs",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_query.cs",
+      "sha256": "afd31a7057ceccebb468f61fa80768d339ccf22f912205b26993843558f71834"
+    },
+    {
+      "path": "sublime/csharp/syntax_test_scope_regexp.regexp",
+      "source": "sublimehq/Packages",
+      "upstream": "C#/tests/syntax_test_scope_regexp.regexp",
+      "sha256": "37feeee396b6cab7a7c263d306556ce666073f7870bca8faf811f313df010180"
+    },
+    {
+      "path": "sublime/css/syntax_test_css.css",
+      "source": "sublimehq/Packages",
+      "upstream": "CSS/tests/syntax_test_css.css",
+      "sha256": "ca02f5bfb76c36980ecdbe62e3452f414192cc4dbda6c32403b21d9f57585a96"
+    },
+    {
+      "path": "sublime/css/syntax_test_merge.css",
+      "source": "sublimehq/Packages",
+      "upstream": "CSS/tests/syntax_test_merge.css",
+      "sha256": "4633855f8c8963d8843fa63cb79c8fb825c890d8572cb4bfc5640ce69dafc63b"
+    },
+    {
+      "path": "sublime/d/syntax_test_d.d",
+      "source": "sublimehq/Packages",
+      "upstream": "D/tests/syntax_test_d.d",
+      "sha256": "5b7e33787604da320742a88d168d9515502f11076798af49be2093a517a6ea08"
+    },
+    {
+      "path": "sublime/d/syntax_test_old.d",
+      "source": "sublimehq/Packages",
+      "upstream": "D/tests/syntax_test_old.d",
+      "sha256": "c2fa271d5eef43af0f5616dde8f93fc68938510b76b9452fdcc0ac43a566ce44"
+    },
+    {
+      "path": "sublime/d/syntax_test_shebang.d",
+      "source": "sublimehq/Packages",
+      "upstream": "D/tests/syntax_test_shebang.d",
+      "sha256": "9cf5cc1a48034651672af83a634c9a581ed7ee433f8bcc5ba8c7b11830eaf7ab"
+    },
+    {
+      "path": "sublime/erlang/syntax_test_erlang.erl",
+      "source": "sublimehq/Packages",
+      "upstream": "Erlang/syntax_test_erlang.erl",
+      "sha256": "9d21d8ee090879aa1851c422e8d885c98449cec55429d70537e99c76939733ec"
+    },
+    {
+      "path": "sublime/go/syntax_test_go.go.txt",
+      "source": "sublimehq/Packages",
+      "upstream": "Go/tests/syntax_test_go.go",
+      "sha256": "8146091f0f0db869b4046f96264598ec51bf96cd6b74b962482118ac3ac257c7"
+    },
+    {
+      "path": "sublime/groovy/syntax_test_Strings.groovy",
+      "source": "sublimehq/Packages",
+      "upstream": "Groovy/tests/syntax_test_Strings.groovy",
+      "sha256": "bee477fb1a9dcf08165535309036f6edcb9d42bfc8c7433ef042a176e51d18a1"
+    },
+    {
+      "path": "sublime/groovy/syntax_test_groovy.groovy",
+      "source": "sublimehq/Packages",
+      "upstream": "Groovy/syntax_test_groovy.groovy",
+      "sha256": "2899b42896dbad9db0907687c73a5a1ebcd8fe4307707d6281839e34fdf2e991"
+    },
+    {
+      "path": "sublime/groovy/syntax_test_jenkins.Jenkinsfile",
+      "source": "sublimehq/Packages",
+      "upstream": "Groovy/tests/syntax_test_jenkins.Jenkinsfile",
+      "sha256": "a3bd507742a250e5e3357c70585fe2286d98d4a9b41aef98ac373d355570b9d7"
+    },
+    {
+      "path": "sublime/haskell/syntax_test_haskell.hs",
+      "source": "sublimehq/Packages",
+      "upstream": "Haskell/tests/syntax_test_haskell.hs",
+      "sha256": "2a0607685d5f044dd7e26b2a5be838e951fc9c9b45a840bb95da66011dcd2d7c"
+    },
+    {
+      "path": "sublime/haskell/syntax_test_shebang.hs",
+      "source": "sublimehq/Packages",
+      "upstream": "Haskell/tests/syntax_test_shebang.hs",
+      "sha256": "0aac8e89ef5159a88e35f5236fa03d035a46b3e00b13807887980db016f401d6"
+    },
+    {
+      "path": "sublime/html/syntax_test_scope.html",
+      "source": "sublimehq/Packages",
+      "upstream": "HTML/tests/syntax_test_scope.html",
+      "sha256": "8463eecb20172dae08c97923ad27d211d02bf084fe4e7516d8e7dbd9d0029831"
+    },
+    {
+      "path": "sublime/java/syntax_test_java.java",
+      "source": "sublimehq/Packages",
+      "upstream": "Java/tests/syntax_test_java.java",
+      "sha256": "3e6847995c4f8c8efac0639670d553d7c5935d7f31c8d183ae19ea3bf0a04d1b"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js.js",
+      "sha256": "bb22056f04aee7d4dc361f9ae293d644533d84d793840438db220eccc73d830a"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_bindings.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_bindings.js",
+      "sha256": "d592f28063b2ef959048c176a37b6282cec0918345c713095202f42f956ba908"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_class.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_class.js",
+      "sha256": "f7d59c8bc47ecf61990edfd757e7271a48772ff0649fc2c13d9ff48d2187270c"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_control.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_control.js",
+      "sha256": "ecf29569915c7d7fcbfe120e064630e034586f00de32fb420331c622a6572920"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_import_export.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_import_export.js",
+      "sha256": "b68cd63262dbe1adad4992af5655ddef4f79bebad248bef2190bcea6c4c99735"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_jsdoc.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_jsdoc.js",
+      "sha256": "3335a49b9a3d091e78fa73e8ed9487dd465bed2531df779b4c6811f08403c259"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_not_typescript.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_not_typescript.js",
+      "sha256": "f6a7a3c79e99461b3a6063f91c656c75f97020e1f159c035fec91aea2a6630d5"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_regexp.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_regexp.js",
+      "sha256": "da4ccd668634e33568c3212a391956da3e17fa85832201d33024e15eaf330f4c"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_support_builtin.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_support_builtin.js",
+      "sha256": "0bf63349488fd90e9fdbf3e0b7ceb06dec44604234d07003b8c58a3b79c30903"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_support_console.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_support_console.js",
+      "sha256": "e4430f9915d2893d83217a4ab63748c4e8f4a2a3c8d01e8f6de881bc0455db25"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_support_dom.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_support_dom.js",
+      "sha256": "a93ee9cd59e7dcf9af7e45f9f551e431d6d3f7572c683d5d1da6058405a47003"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_js_support_node.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_js_support_node.js",
+      "sha256": "8f28d329367260b690a9793cbd6c5e867d0d7c7401370e5257aa09e2afd913b7"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_jsx.jsx",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_jsx.jsx",
+      "sha256": "6aeeb9db49ccb2b17e3888b3afd5c45d7c9cd83d72958107c9b521d4d4fc6a03"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_jsx_control.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_jsx_control.ts",
+      "sha256": "dcc6edd1f44c8c7e521179897a81d3047bc7c543cc5635533ebced3806c26424"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_shebang.js",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_shebang.js",
+      "sha256": "c831c47f9c9cc186bb374400483b7014cdf5d2eea3e8b262d368a30fc7f69175"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_shebang.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_shebang.ts",
+      "sha256": "01d952838550b494e1ca22beb3a48d05288eaab2ca0b64c1db2df3a43768827b"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_tsx.tsx",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_tsx.tsx",
+      "sha256": "d6af759a143f8cec2d15cdadce750c69e0d90a8cb91854bc9a1a016ced5bb1ea"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_tsx_control.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_tsx_control.ts",
+      "sha256": "76dcb1d6f6389ab0b5330f8820398597a242d25dc05161b9be6489e7e0f6cfaa"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_typescript.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_typescript.ts",
+      "sha256": "c3727b54f572f245304a1e81a2d77f900aea884b3f552b7fb4850b06f408bc60"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_typescript_control.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_typescript_control.ts",
+      "sha256": "8a0a6d9e47225565a15e07221403c01b3a5210bb4b5fc5d8fea8a124783c2689"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_typescript_declarations.d.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_typescript_declarations.d.ts",
+      "sha256": "4ef0d536b7858a430a1ebc1440f308d0149d1a4315dbaceccc5685071af80fef"
+    },
+    {
+      "path": "sublime/javascript/syntax_test_typescript_not_tsx.ts",
+      "source": "sublimehq/Packages",
+      "upstream": "JavaScript/tests/syntax_test_typescript_not_tsx.ts",
+      "sha256": "079218011dcbe865226b06cee3f6b1b23993c21a3d45674e79b1626138f4133c"
+    },
+    {
+      "path": "sublime/json/syntax_test_json.json",
+      "source": "sublimehq/Packages",
+      "upstream": "JSON/syntax_test_json.json",
+      "sha256": "30640204cfeab7f2eb2836c755e2658d537cf57a235da5b049b787bdd37b56d1"
+    },
+    {
+      "path": "sublime/latex/syntax_test_latex.tex",
+      "source": "sublimehq/Packages",
+      "upstream": "LaTeX/tests/syntax_test_latex.tex",
+      "sha256": "e9cc44dfd5f221dd5ab1e1f9822962666c2c12c2a8eaaeb7e73279d396d6a0d0"
+    },
+    {
+      "path": "sublime/latex/syntax_test_latex.xparse.tex",
+      "source": "sublimehq/Packages",
+      "upstream": "LaTeX/tests/syntax_test_latex.xparse.tex",
+      "sha256": "0fdbcd3eebaef77bb414a0234449d04c47485a6658a0e07ae0ed67ce5ff7b307"
+    },
+    {
+      "path": "sublime/latex/syntax_test_symbol.tex",
+      "source": "sublimehq/Packages",
+      "upstream": "LaTeX/tests/syntax_test_symbol.tex",
+      "sha256": "b28b0035f496df9db147e43b1189beb3b8f755b22b78f8d5d158745dc76a4391"
+    },
+    {
+      "path": "sublime/latex/syntax_test_tex.math.tex",
+      "source": "sublimehq/Packages",
+      "upstream": "LaTeX/tests/syntax_test_tex.math.tex",
+      "sha256": "4a83476595516d54f73fdb1eaccb4e8693f78df527d106ac3dfd671ede286ddc"
+    },
+    {
+      "path": "sublime/latex/syntax_test_tex.tex",
+      "source": "sublimehq/Packages",
+      "upstream": "LaTeX/tests/syntax_test_tex.tex",
+      "sha256": "9aa6940885ed9da1bb096dc5081f5a1ac7eb9296f2109d3b733bc4afff24376e"
+    },
+    {
+      "path": "sublime/lisp/syntax_test_lisp.lisp",
+      "source": "sublimehq/Packages",
+      "upstream": "Lisp/tests/syntax_test_lisp.lisp",
+      "sha256": "040872cc69c6235d7dcb0249c88c7a2a39c7af8226864bbbe6b19131900041cf"
+    },
+    {
+      "path": "sublime/lua/syntax_test_lua.lua",
+      "source": "sublimehq/Packages",
+      "upstream": "Lua/tests/syntax_test_lua.lua",
+      "sha256": "40c212711f4ede17c18838f4ed79491ef39d14424767e836095c972e6b3d92bb"
+    },
+    {
+      "path": "sublime/lua/syntax_test_lua_support.lua",
+      "source": "sublimehq/Packages",
+      "upstream": "Lua/tests/syntax_test_lua_support.lua",
+      "sha256": "fff7bd9c940d2b193e0b932516b73080cbf43567744664e5c4a8c0fbc7db5f2e"
+    },
+    {
+      "path": "sublime/makefile/syntax_test_scope_bash.mak",
+      "source": "sublimehq/Packages",
+      "upstream": "Makefile/tests/syntax_test_scope_bash.mak",
+      "sha256": "7d6636df4adda9f32c6fbd50d33183ba7459cf59a8ac37c0f12ea1ad76345035"
+    },
+    {
+      "path": "sublime/makefile/syntax_test_scope_batch.mak",
+      "source": "sublimehq/Packages",
+      "upstream": "Makefile/tests/syntax_test_scope_batch.mak",
+      "sha256": "81d77884770da606b1091b84e2a431efa8189a122bf4d5263ba6c0b9b0fc6c0c"
+    },
+    {
+      "path": "sublime/makefile/syntax_test_scope_zsh.mak",
+      "source": "sublimehq/Packages",
+      "upstream": "Makefile/tests/syntax_test_scope_zsh.mak",
+      "sha256": "1f22f3c6b6ec10be32eaad3795bc417a20329d7b266057fe5d57760936e9b8b9"
+    },
+    {
+      "path": "sublime/makefile/syntax_test_shells.mak",
+      "source": "sublimehq/Packages",
+      "upstream": "Makefile/tests/syntax_test_shells.mak",
+      "sha256": "8392aa7ba00d26f0333eb24e4df7ad887f37a8195f6ed7bef83e9117da423c57"
+    },
+    {
+      "path": "sublime/markdown/syntax_test_emphasis_containers.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Markdown/tests/syntax_test_emphasis_containers.md",
+      "sha256": "43882a1b4cf481758461eb7a93811e1696a3029fbe592d4eda4a0b2d410d5d55"
+    },
+    {
+      "path": "sublime/markdown/syntax_test_markdown.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Markdown/tests/syntax_test_markdown.md",
+      "sha256": "a52e4410f6119d24a436dd3ecc4fa49caf9c31fcb25b20753e25d3bdf2fb9540"
+    },
+    {
+      "path": "sublime/markdown/syntax_test_multimarkdown.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Markdown/tests/syntax_test_multimarkdown.md",
+      "sha256": "b6d8c13ecaf58d489f49b306df742231b025fae1b5a88da0e95a1bd17e1927da"
+    },
+    {
+      "path": "sublime/markdown/syntax_test_multimarkdown_frontmatter.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Markdown/tests/syntax_test_multimarkdown_frontmatter.md",
+      "sha256": "a6f7b4884383331c06a7d53c389b6a53681efe74ec7cb9336ca11e71a4853484"
+    },
+    {
+      "path": "sublime/markdown/syntax_test_multimarkdown_no_frontmatter.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Markdown/tests/syntax_test_multimarkdown_no_frontmatter.md",
+      "sha256": "c074f56ebd7f6246a4f729838bee1a9b2760c260602555e636561983b0ba7cb7"
+    },
+    {
+      "path": "sublime/objective-c/syntax_test_objc++.mm",
+      "source": "sublimehq/Packages",
+      "upstream": "Objective-C/syntax_test_objc++.mm",
+      "sha256": "6e12a7a8606814512c0c02bd8700e7e4956575c30de632ddcee9a3e0215c6f7c"
+    },
+    {
+      "path": "sublime/objective-c/syntax_test_objc.m",
+      "source": "sublimehq/Packages",
+      "upstream": "Objective-C/syntax_test_objc.m",
+      "sha256": "df7aa18654e591021c5b43d3d50b5fc75e44ec71111e586854d3f066f8f5d36f"
+    },
+    {
+      "path": "sublime/ocaml/syntax_test_ml.ml",
+      "source": "sublimehq/Packages",
+      "upstream": "OCaml/syntax_test_ml.ml",
+      "sha256": "c47a7ca8a373ceaca2564d1c4760cd3a03e3c2234c794d24e325c697221c4bf7"
+    },
+    {
+      "path": "sublime/perl/syntax_test_perl.pl",
+      "source": "sublimehq/Packages",
+      "upstream": "Perl/syntax_test_perl.pl",
+      "sha256": "82362526a165285956a70e3a094b7df8969c22752aa1d4c031ca7451fd1f1002"
+    },
+    {
+      "path": "sublime/php/syntax_test_php.php",
+      "source": "sublimehq/Packages",
+      "upstream": "PHP/tests/syntax_test_php.php",
+      "sha256": "82f4957b79fba3e4340bef40bf67448e07ba7f250afbab4cfe0e59c67c66a8dc"
+    },
+    {
+      "path": "sublime/python/syntax_test_python.py",
+      "source": "sublimehq/Packages",
+      "upstream": "Python/tests/syntax_test_python.py",
+      "sha256": "fb89ccfd5f9da866c7ced0e32c18e9bd34e79b76252c4114b8860856989864bd"
+    },
+    {
+      "path": "sublime/python/syntax_test_python_strings.py",
+      "source": "sublimehq/Packages",
+      "upstream": "Python/tests/syntax_test_python_strings.py",
+      "sha256": "e058c56f945f036ee5b63aa3e5e847f5843711ae9ac2e431734bc104b13285ff"
+    },
+    {
+      "path": "sublime/python/syntax_test_scope_tstrings.py",
+      "source": "sublimehq/Packages",
+      "upstream": "Python/tests/syntax_test_scope_tstrings.py",
+      "sha256": "6ef61eb143feb9fed9e29495948422c8bc7504cc0b878bff6e8b628b3d791051"
+    },
+    {
+      "path": "sublime/r/syntax_test_r.R",
+      "source": "sublimehq/Packages",
+      "upstream": "R/syntax_test_r.R",
+      "sha256": "e38049ff1fb2d26f88e459f1b03ee1a7bc2da0727f7a8c9b05c4d14fed9d8da8"
+    },
+    {
+      "path": "sublime/ruby/syntax_test_ruby.rb",
+      "source": "sublimehq/Packages",
+      "upstream": "Ruby/syntax_test_ruby.rb",
+      "sha256": "16e8aaba7ea691106e87b31b3a258cabb133a95735cbbd00b90999ebf2e4eb9a"
+    },
+    {
+      "path": "sublime/rust/syntax_test_attributes.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_attributes.rs",
+      "sha256": "e2801d08e57db4ebbe378c784d258d32b479860ebcb376022fed9f6cf73bf9fe"
+    },
+    {
+      "path": "sublime/rust/syntax_test_closures.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_closures.rs",
+      "sha256": "a378e1fc129b45ec6fdc970b4f83abf5caf4142970e04d7ecc4002a49b471d9d"
+    },
+    {
+      "path": "sublime/rust/syntax_test_comments.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_comments.rs",
+      "sha256": "b4f4a12b37f58f7c7131e309d8bc44929ccccf6e4b88c10421e450877a031b11"
+    },
+    {
+      "path": "sublime/rust/syntax_test_control_flow.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_control_flow.rs",
+      "sha256": "2b757567714467b746e7c24cc5ccceaa61d80e01768c68b59a10ebcdec25fa0d"
+    },
+    {
+      "path": "sublime/rust/syntax_test_dyn.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_dyn.rs",
+      "sha256": "7012beb6f5321373ed5d9885923e0fe21ab48ae18fcd082f30558a995fea7ff0"
+    },
+    {
+      "path": "sublime/rust/syntax_test_enum.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_enum.rs",
+      "sha256": "cadf3248d7c7f92e3f16ca7b418807fe5b8a35384ebee062182c7fcbd3904a4a"
+    },
+    {
+      "path": "sublime/rust/syntax_test_expr.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_expr.rs",
+      "sha256": "d5d2a8d10f447a05e6c25fbe3ff417569e46d0af5e24084ff08b5372b70b8550"
+    },
+    {
+      "path": "sublime/rust/syntax_test_frontmatter.md",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_frontmatter.md",
+      "sha256": "010a34883454310ea714189fab45647264f7c69604fa59b834f2088c9461ffd3"
+    },
+    {
+      "path": "sublime/rust/syntax_test_frontmatter.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_frontmatter.rs",
+      "sha256": "a639ffc12dedef403f7ba5f99c8513b77153f88490c2d58ed6c10f180cf575f4"
+    },
+    {
+      "path": "sublime/rust/syntax_test_functions.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_functions.rs",
+      "sha256": "ad01776337bf91de93857714c364dbb8f97b2c00cbb57354e373afb8ade11d52"
+    },
+    {
+      "path": "sublime/rust/syntax_test_generics.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_generics.rs",
+      "sha256": "fb55f7ec58b3b03211454c458c30f0e76dc11c95fb958f13767ceeadd30021af"
+    },
+    {
+      "path": "sublime/rust/syntax_test_identifiers.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_identifiers.rs",
+      "sha256": "d5392c6bc3e93ff612c281c46fd48f77989c0c295d792ad696c04b0c1c209b42"
+    },
+    {
+      "path": "sublime/rust/syntax_test_literals.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_literals.rs",
+      "sha256": "fcfde7854c1f377acd9d9df46701fbe21a6dbd79580c8aa724e1518bf2c636ce"
+    },
+    {
+      "path": "sublime/rust/syntax_test_macros.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_macros.rs",
+      "sha256": "4f8fa360a91d38b726dc45d5f8482cc4c3145a364f428ba4ed24d6317c2b5b76"
+    },
+    {
+      "path": "sublime/rust/syntax_test_match.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_match.rs",
+      "sha256": "dc0f5938906eb8fa864134437ce98dc6357d05c6b493d43d6dc561bf8b41b29d"
+    },
+    {
+      "path": "sublime/rust/syntax_test_misc.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_misc.rs",
+      "sha256": "da4adf517cfbbf4412b86fc64bea7697a7439bb66e26834e0f21a82a6ec939bc"
+    },
+    {
+      "path": "sublime/rust/syntax_test_modules.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_modules.rs",
+      "sha256": "2ce6f0f5173b4fa354aafb564d69823c0e4d60e6b95954b4faa3932b19941137"
+    },
+    {
+      "path": "sublime/rust/syntax_test_punct.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_punct.rs",
+      "sha256": "d769e6d52651b3a6feeb9ab625d9167a034ad201fa2437cd95828d5d040cad16"
+    },
+    {
+      "path": "sublime/rust/syntax_test_raw.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_raw.rs",
+      "sha256": "063f62b7361b67925d1ea39ed84d7e79cb3bafd0cebd6967ece5a21212cf67e1"
+    },
+    {
+      "path": "sublime/rust/syntax_test_shebang.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_shebang.rs",
+      "sha256": "22d4c98c8a798bed568d127074c231396e50f9e88bdb7644cb80799f09009ae0"
+    },
+    {
+      "path": "sublime/rust/syntax_test_struct.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_struct.rs",
+      "sha256": "57f3de0c35eef680dd1f69165b901d0bc2d42da204dd2c0c779f66834e75629c"
+    },
+    {
+      "path": "sublime/rust/syntax_test_traits.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_traits.rs",
+      "sha256": "df15c9e4a11cd1153d095b73d00e53207993773506ec685b669f5a1f652536ac"
+    },
+    {
+      "path": "sublime/rust/syntax_test_types.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_types.rs",
+      "sha256": "2684ed9322beddadffaa63a723fd7011b2ec7dffd447501193b5c14dad858a90"
+    },
+    {
+      "path": "sublime/rust/syntax_test_union.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_union.rs",
+      "sha256": "6957497389a3429d3b9c49376e2787ff9f653d71461b33597867132c93f0d809"
+    },
+    {
+      "path": "sublime/rust/syntax_test_visibility.rs",
+      "source": "sublimehq/Packages",
+      "upstream": "Rust/tests/syntax_test_visibility.rs",
+      "sha256": "5b01c2717247ab388e2b5ec893256376cfb3e76e1c4feb8d318f3c8c06a9a191"
+    },
+    {
+      "path": "sublime/scala/syntax_test_scala.scala",
+      "source": "sublimehq/Packages",
+      "upstream": "Scala/tests/syntax_test_scala.scala",
+      "sha256": "059ec44ac65c7b418fd11c0466e68ded1bbb83ff7abc12d80232d1bf8f1dfbd1"
+    },
+    {
+      "path": "sublime/scala/syntax_test_scala3.scala",
+      "source": "sublimehq/Packages",
+      "upstream": "Scala/tests/syntax_test_scala3.scala",
+      "sha256": "93d7e10264eca72a9eea0757922b4115b5aab701f948ee1082a35f64cd8fc8b4"
+    },
+    {
+      "path": "sublime/shellscript/syntax_test_scope.bash",
+      "source": "sublimehq/Packages",
+      "upstream": "ShellScript/Bash/tests/syntax_test_scope.bash",
+      "sha256": "ebe83332d8763e15f55ed7a05380baac89a2cf4563921cb1e53112b13cdd15b6"
+    },
+    {
+      "path": "sublime/shellscript/syntax_test_scope.sh",
+      "source": "sublimehq/Packages",
+      "upstream": "ShellScript/Shell/tests/syntax_test_scope.sh",
+      "sha256": "3b23c91d449181776ccdd9c1c9b147e5de8ac7eb2173ba4f6f7dfb99341ea6e8"
+    },
+    {
+      "path": "sublime/shellscript/syntax_test_scope.zsh",
+      "source": "sublimehq/Packages",
+      "upstream": "ShellScript/Zsh/tests/syntax_test_scope.zsh",
+      "sha256": "f58167df3937ee3665b63c075118f56287a7d00939f72686c57013ac01d16549"
+    },
+    {
+      "path": "sublime/shellscript/syntax_test_symbol.bash",
+      "source": "sublimehq/Packages",
+      "upstream": "ShellScript/Bash/tests/syntax_test_symbol.bash",
+      "sha256": "aff9af2f85833ff56345daf5be7ca2580fb357836df6bcff59a99bc0666e8d61"
+    },
+    {
+      "path": "sublime/shellscript/syntax_test_symbol.zsh",
+      "source": "sublimehq/Packages",
+      "upstream": "ShellScript/Zsh/tests/syntax_test_symbol.zsh",
+      "sha256": "416290e6531db2a2ec94ed8b4e2abeb930889c0656b4ddbba0d6b90477706952"
+    },
+    {
+      "path": "sublime/sql/syntax_test_mysql.sql",
+      "source": "sublimehq/Packages",
+      "upstream": "SQL/tests/syntax/syntax_test_mysql.sql",
+      "sha256": "18e7b3a6da19ae26da92b5c41e975a3b1368bca0a613265c7f855a2824621e77"
+    },
+    {
+      "path": "sublime/sql/syntax_test_postgres.psql",
+      "source": "sublimehq/Packages",
+      "upstream": "SQL/tests/syntax/syntax_test_postgres.psql",
+      "sha256": "83c6d7789ae8f20901fd0ff61022238f835dbd6a932e9d537187a5b15314e393"
+    },
+    {
+      "path": "sublime/sql/syntax_test_tsql.sql",
+      "source": "sublimehq/Packages",
+      "upstream": "SQL/tests/syntax/syntax_test_tsql.sql",
+      "sha256": "5bd2c622a0f4e7f63686446183ea3bc95e435cfa1f8d45485d360b0cccb76eb0"
+    },
+    {
+      "path": "sublime/tcl/syntax_test_shebang_jimsh",
+      "source": "sublimehq/Packages",
+      "upstream": "TCL/tests/syntax_test_shebang_jimsh",
+      "sha256": "51fdd3b1b99f240d14c056d2f401ebed5991fc9e94c5a524ee0e203bb1e2231e"
+    },
+    {
+      "path": "sublime/tcl/syntax_test_shebang_tclsh",
+      "source": "sublimehq/Packages",
+      "upstream": "TCL/tests/syntax_test_shebang_tclsh",
+      "sha256": "eaf53fbefc32f1d5d12566cea6743401ca374fb9c13a9cca8b4f81cc59a56cfb"
+    },
+    {
+      "path": "sublime/tcl/syntax_test_shebang_tclsh8",
+      "source": "sublimehq/Packages",
+      "upstream": "TCL/tests/syntax_test_shebang_tclsh8",
+      "sha256": "fea4fefe4853cbb271303db3a690d6a815c925c834b3c96e32e154e6f004c475"
+    },
+    {
+      "path": "sublime/tcl/syntax_test_shebang_tclsh86",
+      "source": "sublimehq/Packages",
+      "upstream": "TCL/tests/syntax_test_shebang_tclsh86",
+      "sha256": "8cb80e675fcfd455606e71deeb76427dea458e67e207f9faab4b7b33e8c1ca58"
+    },
+    {
+      "path": "sublime/tcl/syntax_test_tcl.tcl",
+      "source": "sublimehq/Packages",
+      "upstream": "TCL/syntax_test_tcl.tcl",
+      "sha256": "a74f359db7e4f6ed678c55d6138d859b2a264d1f6f284d382d70b9e6d85a05ec"
+    },
+    {
+      "path": "sublime/toml/syntax_test_scopes.toml",
+      "source": "sublimehq/Packages",
+      "upstream": "TOML/tests/syntax_test_scopes.toml",
+      "sha256": "753072543d6f7a2ec8d15652f17f4e7730dab8ecb005462f5cad8fef0eaa850c"
+    },
+    {
+      "path": "sublime/xml/syntax_test_xml.xml",
+      "source": "sublimehq/Packages",
+      "upstream": "XML/syntax_test_xml.xml",
+      "sha256": "7ce15b35533a1540df1162d64c88624f1b1bcd05a985deec1c1e8f159b7562e7"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_block.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_block.yaml",
+      "sha256": "8ef88b6d86258d9135ce891a5b650412ce01b4540f21e653440f7a1482d62b1c"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_directives.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_directives.yaml",
+      "sha256": "5dfdc2b913b90e1ac99f78e296c2908675a2f188971a9dbba7488bbc4c84a3f0"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_flow-plain.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_flow-plain.yaml",
+      "sha256": "0641ba56c0ef6aa5aa23a56571140186e7dd2b83db1b3516984da0030f3648e0"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_flow.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_flow.yaml",
+      "sha256": "4514389fe8c493d4dd0ab2935c6bbc09852f4835dd338ae293b483e5ce694a78"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_general.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_general.yaml",
+      "sha256": "29a848453c7e54ecf30c07283f532f40f56cb64c24b19d7e04a287fc53bf8639"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_properties.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_properties.yaml",
+      "sha256": "43b1f453b6fcf5cc2e284d2e363c4581236c2ba604c53c550b3e3c1f1ff8748f"
+    },
+    {
+      "path": "sublime/yaml/syntax_test_types.yaml",
+      "source": "sublimehq/Packages",
+      "upstream": "YAML/tests/syntax_test_types.yaml",
+      "sha256": "3ca1077414682d80c88e245b57b2255b6a5c9bb213e3dcf0a919425dd72e0f44"
+    },
+    {
+      "path": "treesitter/c/keywords.c",
+      "source": "tree-sitter/tree-sitter-c",
+      "upstream": "test/highlight/keywords.c",
+      "sha256": "3b5b62fa120aa23297f5ccf7348d9f5c5288e413be2552408b86dda983877138"
+    },
+    {
+      "path": "treesitter/c/names.c",
+      "source": "tree-sitter/tree-sitter-c",
+      "upstream": "test/highlight/names.c",
+      "sha256": "9aa2ff9e432ee6e523bdf8e97e7ba0f73d140a5b5d3ed7b06764361100d70bf7"
+    },
+    {
+      "path": "treesitter/cpp/keywords.cpp",
+      "source": "tree-sitter/tree-sitter-cpp",
+      "upstream": "test/highlight/keywords.cpp",
+      "sha256": "ede4b3986c05b55b83036bf45f5ead759dc612afceb3acdf7fcaec14f184a4fb"
+    },
+    {
+      "path": "treesitter/cpp/names.cpp",
+      "source": "tree-sitter/tree-sitter-cpp",
+      "upstream": "test/highlight/names.cpp",
+      "sha256": "66a2bc245f487266b2281ae0407d2045adb5f834cc2ea236b545cafd3e94379f"
+    },
+    {
+      "path": "treesitter/csharp/baseline.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/baseline.cs",
+      "sha256": "727b185873e53ec5390f10e69162804a0d96e8584a540bcc806d46c065875a26"
+    },
+    {
+      "path": "treesitter/csharp/file-based-apps.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/file-based-apps.cs",
+      "sha256": "4b58b4f25f457f56b53efd54b901afdf019260311f7043bbec651b8914adac2f"
+    },
+    {
+      "path": "treesitter/csharp/operators.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/operators.cs",
+      "sha256": "06fb4d458ec2f75d47ded3b194ba84a25b41a3a160686ec7061e51b1f4057cbd"
+    },
+    {
+      "path": "treesitter/csharp/types.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/types.cs",
+      "sha256": "f5da692092d99c34ac795a25f0b77c9236020468f505af8c84e7a2b7cd0f1cd0"
+    },
+    {
+      "path": "treesitter/csharp/var.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/var.cs",
+      "sha256": "9cd9697f6c3edfcaa617cc8ca71ec63cee999efe9fa81c91291a6c0fdcea25ff"
+    },
+    {
+      "path": "treesitter/csharp/variableDeclarations.cs",
+      "source": "tree-sitter/tree-sitter-c-sharp",
+      "upstream": "test/highlight/variableDeclarations.cs",
+      "sha256": "d532120abe52b3af477aa079e33a6998ef6b1a4370cff257277d319cd1912dd1"
+    },
+    {
+      "path": "treesitter/css/test_css.css",
+      "source": "tree-sitter/tree-sitter-css",
+      "upstream": "test/highlight/test_css.css",
+      "sha256": "a989ec634809deba587bf99a1a2123ed4144190bba79e9985dd33c028233f758"
+    },
+    {
+      "path": "treesitter/elixir/anonymous.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/anonymous.ex",
+      "sha256": "5089817082d9025eb1a232354312b4e8c63ebfb1b01f96571ba593f6b8f4e206"
+    },
+    {
+      "path": "treesitter/elixir/calls.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/calls.ex",
+      "sha256": "a863b68285041c01ba3c489e861ced1c1ab590f4a760348ee999593f2ee60ac4"
+    },
+    {
+      "path": "treesitter/elixir/data_structures.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/data_structures.ex",
+      "sha256": "21c003e716c03c5419bae84c33c407cc875c3dbe09cbe97369a0007ee92e554b"
+    },
+    {
+      "path": "treesitter/elixir/identifiers.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/identifiers.ex",
+      "sha256": "d095cbe216e90d0ea296e1aeee84f2b72df2d466ad3112622be6105a434964e1"
+    },
+    {
+      "path": "treesitter/elixir/kernel.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/kernel.ex",
+      "sha256": "34a81d8f93aceb8c262373599d363069918435477758c9e1e9fe86b0748c4574"
+    },
+    {
+      "path": "treesitter/elixir/literals.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/literals.ex",
+      "sha256": "5a84dd3fd47e102e536364d82933ccf5bd61203a2979b919b9f026f019d6beed"
+    },
+    {
+      "path": "treesitter/elixir/module.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/module.ex",
+      "sha256": "7977e259f7e718177e568eedbb82ba8df72a149095718f3c563de5ec06db285c"
+    },
+    {
+      "path": "treesitter/elixir/operators.ex",
+      "source": "elixir-lang/tree-sitter-elixir",
+      "upstream": "test/highlight/operators.ex",
+      "sha256": "56777c064bf7739525716cfd1601ae4ec5d6b9e210eb1cc849804810e7a8c5be"
+    },
+    {
+      "path": "treesitter/heex/main.heex",
+      "source": "phoenixframework/tree-sitter-heex",
+      "upstream": "test/highlight/main.heex",
+      "sha256": "39aace4ec14f8311d7d6f7656ffd505ba85580701c6fe5cfa56d628b246b8126"
+    },
+    {
+      "path": "treesitter/html/attributes.html",
+      "source": "tree-sitter/tree-sitter-html",
+      "upstream": "test/highlight/attributes.html",
+      "sha256": "d57d39b5672b1a73dfae45727421c4285dac48994f487423a1120abc93358a8a"
+    },
+    {
+      "path": "treesitter/html/doctype.html",
+      "source": "tree-sitter/tree-sitter-html",
+      "upstream": "test/highlight/doctype.html",
+      "sha256": "b826608203c0db662a6595318e6420ef6aff461e5b55b09338b338bdcc27a3e4"
+    },
+    {
+      "path": "treesitter/html/erroneous.html",
+      "source": "tree-sitter/tree-sitter-html",
+      "upstream": "test/highlight/erroneous.html",
+      "sha256": "c2f4e9e105be712721aa3a7089ad4cd86350a22d484c904e4125c1da3e6511c7"
+    },
+    {
+      "path": "treesitter/html/self-closing.html",
+      "source": "tree-sitter/tree-sitter-html",
+      "upstream": "test/highlight/self-closing.html",
+      "sha256": "a06f8d0af5facb42030262b14521dfd43b59a9974f2468f6894cd3371f017e8f"
+    },
+    {
+      "path": "treesitter/java/types.java",
+      "source": "tree-sitter/tree-sitter-java",
+      "upstream": "test/highlight/types.java",
+      "sha256": "a0e01ba654f16ff57688b6c641f3a44461f3d137f826a77eb86c96b897b80261"
+    },
+    {
+      "path": "treesitter/javascript/functions.js",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "test/highlight/functions.js",
+      "sha256": "06a53d5fd7265258e58d489b016d3766caf3c4e2fbf3b9891c7f3428f486dcc6"
+    },
+    {
+      "path": "treesitter/javascript/imports.js",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "test/highlight/imports.js",
+      "sha256": "04108b8647ec48d87719c52df9795d861229983ad8a6def40821e50ed1d29f6e"
+    },
+    {
+      "path": "treesitter/javascript/injection.js",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "test/highlight/injection.js",
+      "sha256": "d52bc9ad2005e16422027a5c3ff81130cff1ce6ea8427cbba12e92e151044ae1"
+    },
+    {
+      "path": "treesitter/javascript/keywords.js",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "test/highlight/keywords.js",
+      "sha256": "9a66c7a248abc299463167ace12e99ad0e3e1cab94cda4b1a9604d08ec42c451"
+    },
+    {
+      "path": "treesitter/javascript/variables.js",
+      "source": "tree-sitter/tree-sitter-javascript",
+      "upstream": "test/highlight/variables.js",
+      "sha256": "4808ef48df87bb8b929a52d91bcc87c125aaa117535612efa90ea94116cf01ec"
+    },
+    {
+      "path": "treesitter/lua/string.lua",
+      "source": "tree-sitter-grammars/tree-sitter-lua",
+      "upstream": "test/highlight/string.lua",
+      "sha256": "f92cfb73e809d76f9715551f728b1f58d8f942e7bd9b9792406553089a410530"
+    },
+    {
+      "path": "treesitter/nix/basic.nix",
+      "source": "nix-community/tree-sitter-nix",
+      "upstream": "test/highlight/basic.nix",
+      "sha256": "346980c21ff95c95ec353f7140d031e915b11533d1b6c182937def89d96d720f"
+    },
+    {
+      "path": "treesitter/php/keywords.php",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "test/highlight/keywords.php",
+      "sha256": "61fe206f4f5d60d9ea8f558876edce415bd1e2ff917e93bb39eb79304416a310"
+    },
+    {
+      "path": "treesitter/php/literals.php",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "test/highlight/literals.php",
+      "sha256": "42156e2f275a38690fd313d05b4e911ca81d32ad1eb66ad88edf676122716d68"
+    },
+    {
+      "path": "treesitter/php/namespaces.php",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "test/highlight/namespaces.php",
+      "sha256": "9a663e5796c9f4c3ae12a524805f94657d29a787671d93fa79818b5562f66366"
+    },
+    {
+      "path": "treesitter/php/types.php",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "test/highlight/types.php",
+      "sha256": "e2b0fff796d3206186ba3c3687786d1b6c12086fe8145e4b1f9a86b41591925b"
+    },
+    {
+      "path": "treesitter/php/variables.php",
+      "source": "tree-sitter/tree-sitter-php",
+      "upstream": "test/highlight/variables.php",
+      "sha256": "9b059d1a07abfba8584ed7377c52306797cf7bff9621c1829a7022aa18a0bcaf"
+    },
+    {
+      "path": "treesitter/python/keywords.py",
+      "source": "tree-sitter/tree-sitter-python",
+      "upstream": "test/highlight/keywords.py",
+      "sha256": "5209cfe62baefa489f21f00ca457880a0908c54e3613ab5f73fb0d568e3d9d69"
+    },
+    {
+      "path": "treesitter/python/parameters.py",
+      "source": "tree-sitter/tree-sitter-python",
+      "upstream": "test/highlight/parameters.py",
+      "sha256": "71aeb9a20f6752310f9256cb0c5a7abf29a8e01aeb49f4857c6af0362ee0c072"
+    },
+    {
+      "path": "treesitter/python/pattern_matching.py",
+      "source": "tree-sitter/tree-sitter-python",
+      "upstream": "test/highlight/pattern_matching.py",
+      "sha256": "9f5c10ed608893ffcbc0d85ea94ab67e50f903c25aee2982ad29f806f8298998"
+    },
+    {
+      "path": "treesitter/ruby/classes.rb",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "test/highlight/classes.rb",
+      "sha256": "2a354f9391a3bc1d65f65e7a7731406a348880d19ae80bc76b7c6500e901cd3f"
+    },
+    {
+      "path": "treesitter/ruby/constants.rb",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "test/highlight/constants.rb",
+      "sha256": "bb9fe5193416936d8769367cae2c5e54bb0aab2edb02402fa1058f676b710f29"
+    },
+    {
+      "path": "treesitter/ruby/literals.rb",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "test/highlight/literals.rb",
+      "sha256": "c6961e8ce01e13a0cc5470959cc002d6dc36cdf96c28a14fd2aa0d437f848ee4"
+    },
+    {
+      "path": "treesitter/ruby/patterns.rb",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "test/highlight/patterns.rb",
+      "sha256": "48ac194d6894406f6a16ffb844fbaa45c913bf2a4e8cb17f2a6861e4c3c96d81"
+    },
+    {
+      "path": "treesitter/ruby/variables.rb",
+      "source": "tree-sitter/tree-sitter-ruby",
+      "upstream": "test/highlight/variables.rb",
+      "sha256": "4e21378f18913279ab61399a7072996b83f2646ad6281a6f5f8e794ce6570ecb"
+    },
+    {
+      "path": "treesitter/scala/basics.scala",
+      "source": "tree-sitter/tree-sitter-scala",
+      "upstream": "test/highlight/basics.scala",
+      "sha256": "48e6a9d4368621e08d55691b8257eb5d881756644a355d2699e9193e52033be5"
+    },
+    {
+      "path": "treesitter/scala/comments.scala",
+      "source": "tree-sitter/tree-sitter-scala",
+      "upstream": "test/highlight/comments.scala",
+      "sha256": "f4d9e784f5966ea2fba05d2551e1289aafa8a082589d9424b238aeee251a9dbe"
+    },
+    {
+      "path": "treesitter/scala/scala3.scala",
+      "source": "tree-sitter/tree-sitter-scala",
+      "upstream": "test/highlight/scala3.scala",
+      "sha256": "e40fef0912c7fc65d105f127df3dc4285fc6c3f919bd2cddd1c3077cb09c82f0"
+    },
+    {
+      "path": "treesitter/swift/AppDelegate.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/AppDelegate.swift",
+      "sha256": "21e1e1215e0277c6cf951e6a07d1ad9093f7441633e364c391fd36b257510431"
+    },
+    {
+      "path": "treesitter/swift/Bag.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/Bag.swift",
+      "sha256": "804ec3d196df404e3da068ef9758a2fc045ecb99433deb221dd380671946a44b"
+    },
+    {
+      "path": "treesitter/swift/HeroStringConvertible.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/HeroStringConvertible.swift",
+      "sha256": "3381974ab1b339dfcf09fccf272432d455851439d10cfc6f50e0fe2e9ec1e54c"
+    },
+    {
+      "path": "treesitter/swift/ImagePipelineConfiguration.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/ImagePipelineConfiguration.swift",
+      "sha256": "512c3cadee218f0cdf4402b047ecdb20819daef3b141aceac3e0aa2dcb8eeb14"
+    },
+    {
+      "path": "treesitter/swift/LazyImage.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/LazyImage.swift",
+      "sha256": "944564a24d9cc04c3caafc617510e376c08b824cf700da9aad3b25b627bad9e3"
+    },
+    {
+      "path": "treesitter/swift/MediaMessageCell.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/MediaMessageCell.swift",
+      "sha256": "40ee86a982efda75f90c1a0bff885ecd28687c23fede0fda4aea6c446c43968e"
+    },
+    {
+      "path": "treesitter/swift/OperatorUsageWhitespaceConfiguration.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/OperatorUsageWhitespaceConfiguration.swift",
+      "sha256": "5ae1e65a521cc2c97be6803993348d0f0e4cf4b13ddf20ad9432ad9e5041d4e2"
+    },
+    {
+      "path": "treesitter/swift/PlayerWindowController.swift",
+      "source": "alex-pinkus/tree-sitter-swift",
+      "upstream": "test/highlight/PlayerWindowController.swift",
+      "sha256": "b5f137706db3fdd7bd674a5ab600c1bdac9d1bdf701e56341e89cd7dc96a9a8b"
+    },
+    {
+      "path": "treesitter/toml/sample.toml",
+      "source": "tree-sitter-grammars/tree-sitter-toml",
+      "upstream": "test/highlight/sample.toml",
+      "sha256": "a68f76920417dfdbf1434d258e9ccf92ddec0c666141c66b02ac2902f4278689"
+    },
+    {
+      "path": "treesitter/yaml/core.yaml",
+      "source": "tree-sitter-grammars/tree-sitter-yaml",
+      "upstream": "test/highlight/core.yaml",
+      "sha256": "03daf567246f24e6129d84408383ca8e8c14ef03dcd3ac5d724cd8e4ac6acff4"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+---
+<!-- <- Punct -->
+const title: string = "hi";
+// <- Keyword
+//           ^^^^^^ Type
+//                    ^^^^ String
+const hr = `
+---
+// <- String
+`;
+---
+<!-- <- Punct -->
+<Card title={title}>
+<!--  ^^^^^ Key -->
+<!--        ^ Punct -->
+<!--              ^ Punct -->
+  <p>{title.toUpperCase()}</p>
+<!-- ^ Punct -->
+<!--        ^^^^^^^^^^^ Function -->
+</Card>
+<script>
+const x: number = 1;
+//       ^^^^^^ Type
+//                ^ Number
+</script>
