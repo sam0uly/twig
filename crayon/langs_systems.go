@@ -106,10 +106,11 @@ var zigLang = &Language{
 var asmLang = &Language{
 	name:     "asm",
 	extFiles: ".s .asm .nasm",
-	words: "add and call cmp dec div idiv imul inc int jmp je jne jg jge jl jle jnz jz lea mov " +
-		"mul neg nop or pop push ret sar sbb shl shr sub syscall test xor|al ah ax eax rax " +
-		"bl bh bx ebx rbx cl ch cx ecx rcx dl dh dx edx rdx rsi rdi rbp rsp r8 r9 r10 r11 " +
-		"r12 r13 r14 r15 byte dword qword word ptr",
+	words: "|byte dword qword word ptr|||" +
+		"add and call cmp dec div idiv imul inc int jmp je jne jg jge jl jle jnz jz lea mov " +
+		"mul neg nop or pop push ret sar sbb shl shr sub syscall test xor|" +
+		"al ah ax eax rax bl bh bx ebx rbx cl ch cx ecx rcx dl dh dx edx rdx rsi rdi rbp rsp " +
+		"r8 r9 r10 r11 r12 r13 r14 r15",
 	lineCmt: cmtSemiHash,
 	strRule: strSet3,
 	flags:   lfNoCase,

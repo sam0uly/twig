@@ -207,7 +207,7 @@ func TestVueAttributesOffInHTML(t *testing.T) {
 	lines := []string{`<div :class="a + b">`}
 	idx := indexLines(t, Detect("x.html", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {String, `"a + b"`}, {Punct, ">"},
+		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {Punct, `"`}, {String, "a + b"}, {Punct, `"`}, {Punct, ">"},
 	}) {
 		t.Fatalf("html attribute value = %v", got)
 	}

@@ -658,7 +658,7 @@ func TestAuditRegressions(t *testing.T) {
 			src  string
 			want []tok
 		}{
-			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Keyword, "<!DOCTYPE"}, {Attribute, "html"}, {Punct, ">"}, {Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Operator, "<"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
+			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Constant, "<!DOCTYPE"}, {Attribute, "html"}, {Punct, ">"}, {Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Operator, "<"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
 			{"html unquoted attr quote", htmlLang, `<img title=foo"/>`, []tok{{Punct, "<"}, {Tag, "img"}, {Attribute, "title"}, {Operator, "="}, {String, `foo"`}, {Punct, "/>"}}},
 			{"html unquoted onclick", htmlLang, `<div onclick=tap>Hi</div>`, []tok{{Punct, "<"}, {Tag, "div"}, {Attribute, "onclick"}, {Operator, "="}, {String, "tap"}, {Punct, ">"}, {Punct, "</"}, {Tag, "div"}, {Punct, ">"}}},
 			{"shell nested cmdsub", shellLang, `echo "$(echo "nested")"`, []tok{{Function, "echo"}, {String, `"`}, {Punct, "$("}, {Function, "echo"}, {String, `"nested"`}, {Punct, ")"}, {String, `"`}}},
@@ -671,7 +671,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"cpp digit sep", cppLang, `int n = 1'000'000 + 0xDEAD'BEEF;`, []tok{{Type, "int"}, {Operator, "="}, {Number, "1'000'000"}, {Operator, "+"}, {Number, "0xDEAD'BEEF"}, {Punct, ";"}}},
 			{"cpp LR raw", cppLang, `auto s = LR"d(a)b)d";`, []tok{{Keyword, "auto"}, {Operator, "="}, {String, `LR"d(a)b)d"`}, {Punct, ";"}}},
 			{"kotlin raw triple", kotlinLang, `val s = """C:\"""`, []tok{{Keyword, "val"}, {Operator, "="}, {String, `"""C:\"""`}}},
-			{"ruby ivars", rubyLang, `@x = @@count`, []tok{{Constant, "@x"}, {Operator, "="}, {Constant, "@@count"}}},
+			{"ruby ivars", rubyLang, `@x = @@count`, []tok{{Property, "@x"}, {Operator, "="}, {Property, "@@count"}}},
 			{"ruby =~ regex", rubyLang, `s =~ /foo/`, []tok{{Operator, "=~"}, {Regex, "/foo/"}}},
 			{"nix escape", nixLang, "''line1''\\nline2''", []tok{{String, "''line1"}, {Escape, `''\n`}, {String, "line2''"}}},
 			{"powershell escape", powershellLang, "\"`0123`u{1F600}\"", []tok{{String, `"`}, {Escape, "`0"}, {String, "123"}, {Escape, "`u{1F600}"}, {String, `"`}}},
@@ -707,7 +707,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"css url & scss var", cssLang, `$primary-color: #3498db; background: url(https://example.com/a.png);`, []tok{{Constant, "$primary-color"}}, []tok{{Key, "https"}}},
 			{"yaml url & apostrophe", yamlLang, `name: Don't run; url: https://example.com/?a=1&b=2`, nil, []tok{{Tag, "&b"}}},
 			{"sql dollar quote", sqlLang, `CREATE FUNCTION f() RETURNS varchar AS $body$ SELECT NULL; $body$`, []tok{{Type, "varchar"}, {String, "$body$ SELECT NULL; $body$"}}, nil},
-			{"asm awk objc batch vim", asmLang, `MOV RAX, RBX`, []tok{{Keyword, "MOV"}, {Type, "RAX"}}, nil},
+			{"asm awk objc batch vim", asmLang, `MOV RAX, RBX`, []tok{{Function, "MOV"}, {Builtin, "RAX"}}, nil},
 			{"awk regex", awkLang, `/foo"bar/ { print $1 }`, []tok{{Regex, `/foo"bar/`}}, nil},
 			{"objc true", objcLang, `BOOL ok = true;`, []tok{{Boolean, "true"}}, nil},
 			{"batch rem", batchLang, `REM a comment`, []tok{{Comment, "REM a comment"}}, nil},

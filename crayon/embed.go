@@ -20,6 +20,8 @@ type embedFrame struct {
 	openTag   bool   // true while a multiline <script ...> / <style ...> opener tag hasn't reached '>'
 	lineFence bool   // true while inside a whole-line frontmatter fence (e.g. Astro --- ... ---)
 	seenHost  bool   // true once a fenced embed-using host has seen a non-blank line or closed a LineFence
+	openCls   Class  // class for an inline embed opening delimiter (zero means Tag)
+	closeCls  Class  // class for an inline embed closing delimiter (zero means Tag)
 	hd        *heredocSet
 }
 
@@ -94,6 +96,8 @@ func embedFrameEqual(a, b *embedFrame) bool {
 		a.openTag == b.openTag &&
 		a.lineFence == b.lineFence &&
 		a.seenHost == b.seenHost &&
+		a.openCls == b.openCls &&
+		a.closeCls == b.closeCls &&
 		heredocSetEqual(a.hd, b.hd)
 }
 
@@ -308,21 +312,49 @@ func (s *Scanner) scanFrameUntilClose(dst []Span, host *Language, src string, st
 		closeStart = inlineCloseTrim(host, src, base, closeAt, closeMark)
 	}
 	dst = s.scanFrameRange(dst, f, src, base, closeStart, true)
+	closeClass := embedCloseClass(f)
 	stack.popTo(level)
 	if inlineClose {
 		closeEnd := min(closeAt+len(closeMark), len(src))
-		dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
+		dst = s.emitSpan(dst, closeStart, closeEnd, closeClass)
 		return dst, closeEnd, true
 	}
 	return dst, closeAt, true
 }
 
+func embedOpenClass(e *embedRule) Class {
+	if e != nil && e.OpenClass != 0 {
+		return e.OpenClass
+	}
+	return Tag
+}
+
+func embedCloseClassOf(e *embedRule) Class {
+	if e != nil && e.CloseClass != 0 {
+		return e.CloseClass
+	}
+	return Tag
+}
+
+func embedCloseClass(f *embedFrame) Class {
+	if f.closeCls != 0 {
+		return f.closeCls
+	}
+	return Tag
+}
+
 // scanInlineEmbed emits an inline embed starting at openAt (opener, body, and
 // closer when closed on this line; otherwise pushes onto stack[level] and
 // scans to EOL). When closed is true, nextBase is the offset after the closer.
-func (s *Scanner) scanInlineEmbed(dst []Span, host, lang *Language, src string, openAt int, openMark, closeMark string, stack *embedStack, level int) (_ []Span, nextBase int, closed bool) {
+func (s *Scanner) scanInlineEmbed(dst []Span, host, lang *Language, src string, openAt int, openMark, closeMark string, openCls, closeCls Class, stack *embedStack, level int) (_ []Span, nextBase int, closed bool) {
 	openEnd := openAt + len(openMark)
-	dst = s.emitSpan(dst, openAt, openEnd, Tag)
+	if openCls == 0 {
+		openCls = Tag
+	}
+	if closeCls == 0 {
+		closeCls = Tag
+	}
+	dst = s.emitSpan(dst, openAt, openEnd, openCls)
 	initSt := scanState(0)
 	if lang != nil && lang.hasFlag(lfRegex) {
 		initSt = stateExpr
@@ -339,10 +371,10 @@ func (s *Scanner) scanInlineEmbed(dst []Span, host, lang *Language, src string, 
 			}
 		}
 		closeEnd := min(closeAt+len(closeMark), len(src))
-		dst = s.emitSpan(dst, closeStart, closeEnd, Tag)
+		dst = s.emitSpan(dst, closeStart, closeEnd, closeCls)
 		return dst, closeEnd, true
 	}
-	stack.push(level, embedFrame{lang: lang, close: closeMark, state: initSt})
+	stack.push(level, embedFrame{lang: lang, close: closeMark, openCls: openCls, closeCls: closeCls, state: initSt})
 	if openEnd < len(src) {
 		if lang != nil {
 			in := &stack.frames[level]
@@ -478,7 +510,7 @@ func (s *Scanner) scanTagBodyWithInline(dst []Span, host *Language, src string, 
 			e := &hostEmbeds[bestIdx]
 			dst = s.scanFrameRange(dst, f0, src, base, bestAt, false)
 			var closed bool
-			dst, base, closed = s.scanInlineEmbed(dst, host, e.Lang, src, bestAt, e.Open, e.Close, stack, 1)
+			dst, base, closed = s.scanInlineEmbed(dst, host, e.Lang, src, bestAt, e.Open, e.Close, embedOpenClass(e), embedCloseClassOf(e), stack, 1)
 			if closed {
 				continue
 			}
@@ -842,7 +874,7 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 				dst, st = s.scanShifted(dst, host, src, base, absAt, st, hds)
 			}
 			var closed bool
-			dst, base, closed = s.scanInlineEmbed(dst, host, bestPicked, src, absAt, e.Open, e.Close, stack, level)
+			dst, base, closed = s.scanInlineEmbed(dst, host, bestPicked, src, absAt, e.Open, e.Close, embedOpenClass(e), embedCloseClassOf(e), stack, level)
 			if closed {
 				continue
 			}

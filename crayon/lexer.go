@@ -104,6 +104,11 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 
 func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int, st scanState, dels *[]string, hds **heredocSet, depth, maxEmit int) ([]Span, scanState) {
 	n := len(src)
+	if start == 0 {
+		if out, ret, ok := l.lineSpecialLang(dst, src, st, maxEmit); ok {
+			return out, ret
+		}
+	}
 	i := start
 	resumePos := start
 
@@ -148,6 +153,22 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		for first < n && isSpaceByte(src[first]) {
 			first++
 		}
+	}
+	if l == racketLang && start == 0 && first+5 <= n && src[first] == '#' &&
+		foldAt(src, first, "#lang") && (first+5 == n || !isIdentCont(src[first+5])) {
+		dst = emitCold(dst, first, first+5, Keyword, maxEmit)
+		j := first + 5
+		for j < n && isSpaceByte(src[j]) {
+			j++
+		}
+		k := j
+		for k < n && !isSpaceByte(src[k]) && src[k] != '\r' && src[k] != ')' && src[k] != ';' {
+			k++
+		}
+		if k > j {
+			dst = emitCold(dst, j, k, Builtin, maxEmit)
+		}
+		i = k
 	}
 
 	if p.has(pfHasLineStart) && start == 0 {
@@ -201,10 +222,56 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			}
 			goto handlePunct
 		case dispOp:
+			if l == turtleLang || l == sparqlLang {
+				if c == '<' && i+1 < n {
+					k := i + 1
+					for k < n && src[k] != '>' && src[k] != '<' && !isSpaceByte(src[k]) && src[k] != '\r' {
+						k++
+					}
+					if k < n && src[k] == '>' {
+						if l == turtleLang {
+							dst = emitCold(dst, i, i+1, Type, maxEmit)
+							dst = emitCold(dst, k, k+1, Type, maxEmit)
+						}
+						i = k + 1
+						continue
+					}
+				}
+				if l == sparqlLang && c == '?' && i+1 < n && isIdentStart(src[i+1]) {
+					i = scanIdent(src, i+1, false, 0)
+					continue
+				}
+			}
 			goto handleOp
 		case dispDigit:
 			goto handleDigit
 		case dispOther:
+			if c == '@' && l == capnpLang && i+1 < n {
+				j := i + 1
+				if j+1 < n && src[j] == '0' && (src[j+1] == 'x' || src[j+1] == 'X') {
+					k := j + 2
+					for k < n && (isHex(src[k]) || src[k] == '_') {
+						k++
+					}
+					dst = emitCold(dst, i, k, Directive, maxEmit)
+					i = k
+					continue
+				}
+				if isDigit(src[j]) {
+					k := j + 1
+					for k < n && isDigit(src[k]) {
+						k++
+					}
+					i = k
+					continue
+				}
+				if isIdentStart(src[j]) {
+					k := scanIdent(src, j, false, 0)
+					dst = emitCold(dst, i, k, Attribute, maxEmit)
+					i = k
+					continue
+				}
+			}
 			if c == '#' {
 				if l == luaLang || l == typstLang {
 					dst = emitCold(dst, i, i+1, Operator, maxEmit)
@@ -287,6 +354,17 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				continue
 			}
 		}
+		if l == turtleLang && c == '@' {
+			end := i + 1
+			for end < n && isASCIILetter(src[end]) {
+				end++
+			}
+			if equalFoldASCIIWord(src[i+1:end], "prefix") || equalFoldASCIIWord(src[i+1:end], "base") {
+				dst = emitCold(dst, i, end, Keyword, maxEmit)
+				i = end
+				continue
+			}
+		}
 		if p.atPrefix != atNone && c == '@' {
 			var next scanState
 			var handled, retNow bool
@@ -350,7 +428,11 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			end, closed, special := scanString(src, i+open, scanRule, triple, rule.Interp, lits, p.has(pfLcSlash), p.has(pfHasCBlock))
 			inTern := ternTop > 0 && ternDepths[ternTop-1] == braceDepth
 			if keySep != 0 && closed && !triple && !inTern && !afterCase && i <= maxEmit && keyFollowsSep(src, end, keySep, lits) {
-				dst = pushSpan(dst, i, end, Key)
+				kcls := Key
+				if l == json5Lang {
+					kcls = Constant
+				}
+				dst = pushSpan(dst, i, end, kcls)
 				i = end
 				continue
 			}
@@ -369,7 +451,11 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		}
 		if p.has(pfAtoms) && c == ':' && i+1 < n && isIdentStart(src[i+1]) {
 			end := scanIdent(src, i+1, p.has(pfHyphen), lits)
-			dst = emitCold(dst, i, end, Constant, maxEmit)
+			cls := Constant
+			if l == rubyLang || l == elixirLang {
+				cls = String
+			}
+			dst = emitCold(dst, i, end, cls, maxEmit)
 			i = end
 			continue
 		}
@@ -474,7 +560,11 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 				if slot := (*hds).open(word, fl); slot >= 0 {
 					if i <= maxEmit {
-						dst = pushSpan(dst, i, opEnd, Operator)
+						opCls := Operator
+						if l == rubyLang && opEnd >= i+3 && (src[i+2] == '~' || src[i+2] == '-') {
+							opCls = String
+						}
+						dst = pushSpan(dst, i, opEnd, opCls)
 						dst = pushSpan(dst, strStart, strEnd, String)
 					}
 					i = strEnd
@@ -492,6 +582,28 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		continue
 
 	handlePunct:
+		if l == asmLang && c == '.' && i+1 < n && isIdentStart(src[i+1]) {
+			end := scanIdent(src, i+1, false, 0)
+			cls := Function
+			if end < n && src[end] == ':' {
+				cls = Label
+			}
+			dst = emitCold(dst, i, end, cls, maxEmit)
+			i = end
+			continue
+		}
+		if l == forthLang {
+			if c == ';' {
+				dst = emitCold(dst, i, i+1, Keyword, maxEmit)
+				i++
+				continue
+			}
+			if c == '.' {
+				dst = emitCold(dst, i, i+1, Function, maxEmit)
+				i++
+				continue
+			}
+		}
 		if l == iniLang && c == '[' && i == first {
 			if closeAt := strings.IndexByte(src[i+1:], ']'); closeAt > 0 {
 				closePos := i + 1 + closeAt
@@ -547,6 +659,15 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		continue
 
 	handleOp:
+		if l == forthLang && c == ':' {
+			dst = emitCold(dst, i, i+1, Keyword, maxEmit)
+			i++
+			continue
+		}
+		if l == textprotoLang && c == ':' {
+			i++
+			continue
+		}
 		if l == markdownLang || l == rstLang || l == asciidocLang {
 			if l == rstLang && i == first && (c == '=' || c == '-' || c == '~' || c == '^' || c == '+') && isRSTAdornment(src, i) {
 				end := n
@@ -624,6 +745,16 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 
 	scanIdentFull:
 		end := scanIdent(src, i, p.has(pfHyphen), lits)
+		if (l == turtleLang || l == sparqlLang) && end < n && src[end] == ':' && (end+1 >= n || src[end+1] != ':') {
+			dst = emitCold(dst, i, end+1, Type, maxEmit)
+			i = end + 1
+			continue
+		}
+		if l == promqlLang {
+			for end < n && src[end] == ':' && end+1 < n && isIdentStart(src[end+1]) {
+				end = scanIdent(src, end+1, false, 0)
+			}
+		}
 		if i > maxEmit {
 			i = end
 			continue
@@ -644,6 +775,9 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			end++
 		}
 		class := l.classify(p, src, i, end, first, braceDepth)
+		if l == asmLang && end < n && src[end] == ':' {
+			class = Label
+		}
 		if p.has(pfIsLisp) && class == Plain && i > 0 && src[i-1] == '(' && (i < 2 || src[i-2] != '(') {
 			class = Function
 		} else if p.has(pfIsPerl) && class == Plain && ((end < n && src[end] == '(') || perlFollowsSub(src, i)) {
@@ -719,6 +853,15 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		} else if lits&litShell != 0 && class == Plain && end < n && src[end] == '=' && (end+1 >= n || src[end+1] != '=') &&
 			(i == first || isSpaceByte(src[i-1]) || src[i-1] == ';' || src[i-1] == '&' || src[i-1] == '|') {
 			class = Key
+		}
+		if l == json5Lang && class == Key {
+			class = Constant
+		}
+		if l == elixirLang && class == Key {
+			class = String
+		}
+		if l == textprotoLang && class == Key {
+			class = Attribute
 		}
 		if keySep == ':' && class == Keyword && src[i:end] == "case" {
 			afterCase = true
@@ -1057,6 +1200,13 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 	}
 	if p.has(pfVars) {
 		if end := scanVar(src, i, p.has(pfHyphen)); end > 0 {
+			if l == puppetLang {
+				dst = emitCold(dst, i, i+1, Operator, maxEmit)
+				return dst, end, 0, true, false
+			}
+			if l == tclLang {
+				return dst, end, 0, true, false
+			}
 			if i <= maxEmit {
 				cls := Constant
 				if c2, ok := p.lookupWord(src[i:end]); ok {
@@ -1578,6 +1728,15 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 //go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8) Class {
 	word := src[start:end]
+	if l == gnLang && gnCallable(word) {
+		j := end
+		for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+			j++
+		}
+		if j < len(src) && src[j] == '(' {
+			return Function
+		}
+	}
 	if p.has(pfPlainHooks) {
 		if p.l.ctxRule != ctxNone {
 			if class, ok := p.lookupWordCtx(word); ok {
@@ -1608,6 +1767,15 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		}
 	} else if class, ok := p.lookupWord(word); ok {
 		return class
+	}
+	if l == forthLang {
+		return classifyForth(word)
+	}
+	if l == erlangLang {
+		return classifyErlang(src, start, end, first)
+	}
+	if l == promqlLang {
+		return classifyPromQL(src, start, end)
 	}
 	if !l.hasFlag(lfHints) {
 		return classifyLangFallback(l, src, start, end, first)

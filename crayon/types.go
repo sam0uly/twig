@@ -2,7 +2,7 @@ package crayon
 
 import (
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"samouly.fun/twig/crayon/internal/slab"
 )
@@ -394,6 +394,9 @@ type embedRule struct {
 	// a line whose trimmed content equals Open starts the region and a matching
 	// trimmed Close line ends it.
 	LineFence bool
+	// OpenClass and CloseClass set the token classes for inline Open and Close
+	// delimiters. Zero (Plain) selects the default Tag class.
+	OpenClass, CloseClass Class
 }
 
 // langFlags packs per-language boolean options into a single uint32.
@@ -433,8 +436,7 @@ type Language struct {
 	extFiles string // ".ext1 .ext2" or ".ext1 .ext2|File1 File2"
 	words    string // "kw|ty|co|bo|bi" (trailing empty sections omitted)
 	base     *Language
-	p        *prepared
-	once     sync.Once
+	p        atomic.Pointer[prepared]
 	literals literalFlags
 	flags    langFlags
 	rawMask  uint16

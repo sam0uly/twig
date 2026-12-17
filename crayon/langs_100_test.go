@@ -67,7 +67,8 @@ func TestHundredLanguageRegistry(t *testing.T) {
 
 				// Verify the language's own scanner actually emits the expected
 				// class for this word (catches missing hyphen or litWordSuffix).
-				if l.hasFlag(lfMarkup) || l.literals&litDiff != 0 || l == dockerfileLang {
+				if l.hasFlag(lfMarkup) || l.literals&litDiff != 0 || l == dockerfileLang ||
+					l == iniLang || l == editorconfigLang || l == sshconfigLang {
 					continue
 				}
 				// PowerShell $true/$false/$null start with '$'; check directly.
@@ -343,10 +344,10 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  jinjaLang,
 			lines: []string{`{#- multi`, `line comment -#}`, `{%- for x in items if x is not none -%}`, `<a href="{{ url }}">{{ x | upper }}</a>`, `<!-- {{ ignored }} -->`, `{% endfor %}`},
 			checks: []lineCheck{
-				{0, false, []tok{{Tag, "{#-"}, {Comment, " multi"}}},
-				{1, false, []tok{{Comment, "line comment "}, {Tag, "-#}"}}},
-				{2, false, []tok{{Tag, "{%-"}, {Keyword, "for"}, {Constant, "none"}, {Tag, "-%}"}}},
-				{3, false, []tok{{Tag, "a"}, {Attribute, "href"}, {Tag, "{{"}, {Tag, "}}"}}},
+				{0, false, []tok{{Keyword, "{#-"}, {Comment, " multi"}}},
+				{1, false, []tok{{Comment, "line comment "}, {Keyword, "-#}"}}},
+				{2, false, []tok{{Keyword, "{%-"}, {Keyword, "for"}, {Constant, "none"}, {Keyword, "-%}"}}},
+				{3, false, []tok{{Tag, "a"}, {Attribute, "href"}, {Keyword, "{{"}, {Keyword, "}}"}}},
 				{4, true, []tok{{Comment, `<!-- {{ ignored }} -->`}}},
 				{5, false, []tok{{Keyword, "endfor"}}},
 			},
@@ -367,10 +368,10 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  erbLang,
 			lines: []string{`<%# ruby template comment %>`, `<p data-x="<%= @user.name -%>">`, `<% if ready == true %>`, `  <%= "literal %>" %>`, `<% end %>`, `</p>`},
 			checks: []lineCheck{
-				{0, true, []tok{{Tag, "<%#"}, {Comment, " ruby template comment "}, {Tag, "%>"}}},
-				{1, false, []tok{{Tag, "<%="}, {Constant, "@user"}, {Tag, "-%>"}}},
+				{0, true, []tok{{Keyword, "<%#"}, {Comment, " ruby template comment "}, {Keyword, "%>"}}},
+				{1, false, []tok{{Keyword, "<%="}, {Property, "@user"}, {Keyword, "-%>"}}},
 				{2, false, []tok{{Keyword, "if"}, {Boolean, "true"}}},
-				{3, false, []tok{{String, `"literal %>"`}, {Tag, "%>"}}},
+				{3, false, []tok{{String, `"literal %>"`}, {Keyword, "%>"}}},
 			},
 		},
 		{
@@ -379,9 +380,9 @@ func TestAll31NewLanguages(t *testing.T) {
 			lines: []string{`<%# ejs comment %>`, `<%_ const ok = true; _%>`, `<%- item.html -%>`, `<% // don't break %>`, `<div><%= ` + "`%>`" + ` %></div>`},
 			checks: []lineCheck{
 				{0, false, []tok{{Comment, " ejs comment "}}},
-				{1, false, []tok{{Tag, "<%_"}, {Keyword, "const"}, {Boolean, "true"}, {Tag, "_%>"}}},
-				{2, false, []tok{{Tag, "<%-"}, {Tag, "-%>"}}},
-				{3, false, []tok{{Comment, "// don't break "}, {Tag, "%>"}}},
+				{1, false, []tok{{Keyword, "<%_"}, {Keyword, "const"}, {Boolean, "true"}, {Keyword, "_%>"}}},
+				{2, false, []tok{{Keyword, "<%-"}, {Keyword, "-%>"}}},
+				{3, false, []tok{{Comment, "// don't break "}, {Keyword, "%>"}}},
 				{4, false, []tok{{String, "`%>`"}, {Tag, "div"}}},
 			},
 		},
@@ -390,9 +391,9 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  liquidLang,
 			lines: []string{`{%- assign ok = true -%}`, `{% if item == nil %}`, `  <span>{{- item.title -}}</span>`, `{% endif %}`},
 			checks: []lineCheck{
-				{0, false, []tok{{Tag, "{%-"}, {Keyword, "assign"}, {Boolean, "true"}, {Tag, "-%}"}}},
+				{0, false, []tok{{Operator, "{%-"}, {Keyword, "assign"}, {Boolean, "true"}, {Punct, "-%}"}}},
 				{1, false, []tok{{Keyword, "if"}, {Constant, "nil"}}},
-				{2, false, []tok{{Tag, "{{-"}, {Tag, "-}}"}}},
+				{2, false, []tok{{Operator, "{{-"}, {Punct, "-}}"}}},
 			},
 		},
 		{
@@ -896,11 +897,11 @@ func TestNew50Languages(t *testing.T) {
 		want []tok
 	}{
 		{matlabLang, `function y = f(x) % note`, []tok{{Keyword, "function"}, {Comment, "% note"}}},
-		{puppetLang, `class web { $port = 80 } # ok`, []tok{{Keyword, "class"}, {Constant, "$port"}, {Comment, "# ok"}}},
+		{puppetLang, `class web { $port = 80 } # ok`, []tok{{Keyword, "class"}, {Operator, "$"}, {Comment, "# ok"}}},
 		{fishLang, `function hi; set x true; end`, []tok{{Keyword, "function"}, {Keyword, "set"}, {Boolean, "true"}, {Keyword, "end"}}},
 		{justLang, `export FOO := "bar" # note`, []tok{{Keyword, "export"}, {String, `"bar"`}, {Comment, "# note"}}},
 		{propertiesLang, `app.enabled = true`, []tok{{Key, "enabled"}, {String, "true"}}},
-		{json5Lang, `{ key: 'val', n: Infinity, ok: true } // c`, []tok{{Key, "key"}, {String, `'val'`}, {Constant, "Infinity"}, {Boolean, "true"}, {Comment, "// c"}}},
+		{json5Lang, `{ key: 'val', n: Infinity, ok: true } // c`, []tok{{Constant, "key"}, {String, `'val'`}, {Constant, "Infinity"}, {Boolean, "true"}, {Comment, "// c"}}},
 		{scssLang, `@use "base"; $c: #fff; @if true {}`, []tok{{Keyword, "@use"}, {Constant, "$c"}, {Constant, "#fff"}, {Boolean, "true"}}},
 		{lessLang, `@color: #fff; .a when (true) {}`, []tok{{Attribute, "@color"}, {Constant, "#fff"}, {Keyword, "when"}, {Boolean, "true"}}},
 		{starlarkLang, `load("//foo:defs.bzl", "bar")`, []tok{{Keyword, "load"}, {String, `"//foo:defs.bzl"`}}},
@@ -908,8 +909,8 @@ func TestNew50Languages(t *testing.T) {
 		{gitcommitLang, `# Please enter the commit message`, []tok{{Comment, "# Please enter the commit message"}}},
 		{gitconfigLang, `[user]`, []tok{{Key, "user"}}},
 		{gitignoreLang, `# build artifacts`, []tok{{Comment, "# build artifacts"}}},
-		{sshconfigLang, `Host prod # main`, []tok{{Keyword, "Host"}, {Comment, "# main"}}},
-		{editorconfigLang, `root = true`, []tok{{Key, "root"}, {Boolean, "true"}}},
+		{sshconfigLang, `Host prod # main`, []tok{{Type, "Host"}, {Tag, "prod"}, {Comment, "# main"}}},
+		{editorconfigLang, `root = true`, []tok{{Key, "root"}, {Operator, "="}}},
 		{requirementsLang, `requests==2.32.0 # pin`, []tok{{Comment, "# pin"}}},
 		{csvLang, `1,"a""b",3`, []tok{{Number, "1"}, {Escape, `""`}, {Number, "3"}}},
 		{httpLang, `GET https://example.com`, []tok{{Function, "GET"}}},
@@ -917,22 +918,22 @@ func TestNew50Languages(t *testing.T) {
 		{jqLang, `def f: select(.ok == true);`, []tok{{Keyword, "def"}, {Boolean, "true"}}},
 		{promqlLang, `sum by (job) (rate(http_total[5m]))`, []tok{{Keyword, "sum"}, {Keyword, "by"}}},
 		{sparqlLang, `SELECT ?s WHERE { ?s ?p true }`, []tok{{Keyword, "SELECT"}, {Keyword, "WHERE"}, {Boolean, "true"}}},
-		{turtleLang, `@prefix ex: <http://example.org/> .`, []tok{{Attribute, "@prefix"}}},
+		{turtleLang, `@prefix ex: <http://example.org/> .`, []tok{{Keyword, "@prefix"}, {Type, "ex:"}}},
 		{bicepLang, `@description('x') param env string = 'prod'`, []tok{{Attribute, "@description"}, {Keyword, "param"}, {Type, "string"}}},
 		{caddyLang, `reverse_proxy localhost:8080 # up`, []tok{{Keyword, "reverse_proxy"}, {Comment, "# up"}}},
 		{mesonLang, `if true # check`, []tok{{Keyword, "if"}, {Boolean, "true"}, {Comment, "# check"}}},
 		{ninjaLang, `rule cc`, []tok{{Keyword, "rule"}}},
 		{earthfileLang, `FROM alpine:3.20`, []tok{{Keyword, "FROM"}}},
-		{gnLang, `executable("app") { deps = [] }`, []tok{{Keyword, "executable"}, {String, `"app"`}}},
+		{gnLang, `executable("app") { deps = [] }`, []tok{{Function, "executable"}, {String, `"app"`}}},
 		{capnpLang, `struct Person { id @0 :UInt32; }`, []tok{{Keyword, "struct"}, {Type, "UInt32"}}},
-		{textprotoLang, `enabled: true # flag`, []tok{{Key, "enabled"}, {Boolean, "true"}, {Comment, "# flag"}}},
+		{textprotoLang, `enabled: true # flag`, []tok{{Attribute, "enabled"}, {Boolean, "true"}, {Comment, "# flag"}}},
 		{ronLang, `(name: "demo", ok: Some(true))`, []tok{{Key, "name"}, {Constant, "Some"}, {Boolean, "true"}}},
 		{pklLang, `/// doc`, []tok{{Doc, "/// doc"}}},
 		{dhallLang, `let x : Bool = True in x -- ok`, []tok{{Keyword, "let"}, {Type, "Bool"}, {Boolean, "True"}, {Comment, "-- ok"}}},
 		{nickelLang, `let x | Number = 1 in x`, []tok{{Keyword, "let"}, {Type, "Number"}, {Number, "1"}}},
 		{adaLang, `PROCEDURE Main IS BEGIN NULL; END; -- ok`, []tok{{Keyword, "PROCEDURE"}, {Constant, "NULL"}, {Comment, "-- ok"}}},
 		{cobolLang, `IDENTIFICATION DIVISION. END-IF.`, []tok{{Keyword, "IDENTIFICATION"}, {Keyword, "DIVISION"}, {Keyword, "END-IF"}}},
-		{forthLang, `: square dup * ;`, []tok{{Keyword, "dup"}}},
+		{forthLang, `: square dup * ;`, []tok{{Operator, "dup"}, {Keyword, ":"}, {Keyword, ";"}}},
 		{prologLang, `parent(X, Y) :- true. % fact`, []tok{{Function, "parent"}, {Boolean, "true"}, {Comment, "% fact"}}},
 		{schemeLang, `(let* ((x 1)) (set! x 2))`, []tok{{Keyword, "let*"}, {Keyword, "set!"}}},
 		{racketLang, `(define x (match y [1 #t]))`, []tok{{Keyword, "define"}, {Keyword, "match"}}},

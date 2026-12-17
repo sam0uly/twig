@@ -171,7 +171,6 @@ var iniLang = &Language{
 	words:    "|||true false yes no on off",
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
-	fastScan: fsTOML,
 	keySep:   '=',
 	flags:    lfHyphen | lfHashSpace,
 }

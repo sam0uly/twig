@@ -92,7 +92,7 @@ func TestHeredocs(t *testing.T) {
 			lang:  rubyLang,
 			lines: []string{"sql = <<~SQL", "  SELECT 1", "SQL"},
 			want: [][]tok{
-				{{Operator, "="}, {Operator, "<<~"}, {String, "SQL"}},
+				{{Operator, "="}, {String, "<<~"}, {String, "SQL"}},
 				{{String, "  SELECT 1"}},
 				{{String, "SQL"}},
 			},
@@ -102,7 +102,7 @@ func TestHeredocs(t *testing.T) {
 			lang:  rubyLang,
 			lines: []string{"a = <<-TXT", "  hi", "  TXT"},
 			want: [][]tok{
-				{{Operator, "="}, {Operator, "<<-"}, {String, "TXT"}},
+				{{Operator, "="}, {String, "<<-"}, {String, "TXT"}},
 				{{String, "  hi"}},
 				{{String, "  TXT"}},
 			},

@@ -228,12 +228,12 @@ var jinjaExprLang = &Language{
 }
 
 var jinjaEmbeds = []embedRule{
-	{Open: "{#-", Close: "#}", Lang: nil},
-	{Open: "{#", Close: "#}", Lang: nil},
-	{Open: "{%-", Close: "%}", Lang: jinjaExprLang},
-	{Open: "{%", Close: "%}", Lang: jinjaExprLang},
-	{Open: "{{-", Close: "}}", Lang: jinjaExprLang},
-	{Open: "{{", Close: "}}", Lang: jinjaExprLang},
+	{Open: "{#-", Close: "#}", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{#", Close: "#}", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{%-", Close: "%}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{%", Close: "%}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{{-", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{{", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
 	htmlEmbeds[0],
 	htmlEmbeds[1],
 }
@@ -279,11 +279,11 @@ var handlebarsLang = &Language{
 }
 
 var erbEmbeds = []embedRule{
-	{Open: "<%#", Close: "%>", Lang: nil},
-	{Open: "<%==", Close: "%>", Lang: rubyLang},
-	{Open: "<%=", Close: "%>", Lang: rubyLang},
-	{Open: "<%-", Close: "%>", Lang: rubyLang},
-	{Open: "<%", Close: "%>", Lang: rubyLang},
+	{Open: "<%#", Close: "%>", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%==", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%=", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%-", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
 	htmlEmbeds[0],
 	htmlEmbeds[1],
 }
@@ -298,11 +298,11 @@ var erbLang = &Language{
 }
 
 var ejsEmbeds = []embedRule{
-	{Open: "<%#", Close: "%>", Lang: nil},
-	{Open: "<%=", Close: "%>", Lang: javascriptLang},
-	{Open: "<%-", Close: "%>", Lang: javascriptLang},
-	{Open: "<%_", Close: "%>", Lang: javascriptLang},
-	{Open: "<%", Close: "%>", Lang: javascriptLang},
+	{Open: "<%#", Close: "%>", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%=", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%-", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%_", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%", Close: "%>", Lang: javascriptLang, OpenClass: Keyword, CloseClass: Keyword},
 	htmlEmbeds[0],
 	htmlEmbeds[1],
 }
@@ -329,10 +329,10 @@ var liquidExprLang = &Language{
 }
 
 var liquidEmbeds = []embedRule{
-	{Open: "{%-", Close: "%}", Lang: liquidExprLang},
-	{Open: "{%", Close: "%}", Lang: liquidExprLang},
-	{Open: "{{-", Close: "}}", Lang: liquidExprLang},
-	{Open: "{{", Close: "}}", Lang: liquidExprLang},
+	{Open: "{%-", Close: "%}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
+	{Open: "{%", Close: "%}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
+	{Open: "{{-", Close: "}}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
+	{Open: "{{", Close: "}}", Lang: liquidExprLang, OpenClass: Operator, CloseClass: Punct},
 	htmlEmbeds[0],
 	htmlEmbeds[1],
 }

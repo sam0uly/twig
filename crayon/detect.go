@@ -189,6 +189,18 @@ func DetectContent(path, head string) *Language {
 		}
 		return lang
 	}
+	if lang != nil && hasMore {
+		if isDotMExt(path) && (lang == objcLang || lang == matlabLang) {
+			if l := disambiguateDotMContent(head); l != nil {
+				return l
+			}
+		}
+		if isDotPPExt(path) && (lang == pascalLang || lang == puppetLang) {
+			if l := disambiguateDotPPContent(head); l != nil {
+				return l
+			}
+		}
+	}
 	if lang == nil && hasMore {
 		// Check lines 2..5 (line 1 was already inspected by Detect).
 		off := strings.IndexByte(head, '\n') + 1
@@ -234,6 +246,242 @@ func isDotH(path string) bool {
 	return end >= 2 && path[end-2] == '.' && lowerASCII(path[end-1]) == 'h'
 }
 
+func isDotMExt(path string) bool {
+	end := len(path)
+	for end > 0 && isPathSep(path[end-1]) {
+		end--
+	}
+	return end >= 2 && path[end-2] == '.' && lowerASCII(path[end-1]) == 'm'
+}
+
+func isDotPPExt(path string) bool {
+	end := len(path)
+	for end > 0 && isPathSep(path[end-1]) {
+		end--
+	}
+	return end >= 3 && path[end-3] == '.' && lowerASCII(path[end-2]) == 'p' && lowerASCII(path[end-1]) == 'p'
+}
+
+// hasWordBoundary reports whether s contains word on identifier boundaries,
+// matching ASCII case-insensitively.
+func hasWordFold(s, word string) bool {
+	if len(word) == 0 || len(word) > len(s) {
+		return false
+	}
+	for i := 0; i+len(word) <= len(s); i++ {
+		if !foldAt(s, i, word) {
+			continue
+		}
+		if i > 0 && isIdentCont(s[i-1]) {
+			continue
+		}
+		if end := i + len(word); end < len(s) && isIdentCont(s[end]) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && foldAt(s, 0, prefix)
+}
+
+func hasPrefixWordFold(s, word string) bool {
+	if !hasPrefixFold(s, word) {
+		return false
+	}
+	return len(s) == len(word) || !isIdentCont(s[len(word)])
+}
+
+// classifyDotMLine returns objcLang or matlabLang for a significant line, or nil.
+func classifyDotMLine(line string) *Language {
+	t := trimLeadingSpaceBOM(line)
+	if t == "" || t[0] == '\r' {
+		return nil
+	}
+	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || strings.HasPrefix(t, "*") {
+		return nil
+	}
+	if t[0] == '%' {
+		return matlabLang
+	}
+	if strings.HasPrefix(t, "#import") || hasMarker(t, "@interface", true, false) ||
+		hasMarker(t, "@implementation", true, false) || hasMarker(t, "@property", true, false) ||
+		hasMarker(t, "@end", true, false) || hasMarker(t, "@protocol", true, false) ||
+		hasMarker(t, "NSLog", false, false) || strings.Contains(t, "[[") {
+		return objcLang
+	}
+	if hasPrefixWordFold(t, "function") || hasPrefixWordFold(t, "classdef") ||
+		hasPrefixFold(t, "disp(") || hasPrefixFold(t, "zeros(") || hasPrefixFold(t, "ones(") ||
+		hasPrefixFold(t, "size(") || hasPrefixFold(t, "fprintf(") || hasPrefixFold(t, "printf(") ||
+		hasPrefixWordFold(t, "end") || hasMarker(t, "disp(", false, false) ||
+		hasMarker(t, "zeros(", false, false) {
+		return matlabLang
+	}
+	return nil
+}
+
+// classifyDotPPLine returns puppetLang or pascalLang for a significant line, or nil.
+func classifyDotPPLine(line string) *Language {
+	t := trimLeadingSpaceBOM(line)
+	if t == "" || t[0] == '\r' {
+		return nil
+	}
+	if t[0] == '#' {
+		return nil
+	}
+	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || t[0] == '*' {
+		return nil
+	}
+	if strings.HasPrefix(t, "{$") || strings.HasPrefix(t, "(*") {
+		return pascalLang
+	}
+	for _, w := range [...]string{"program", "unit", "uses", "interface", "implementation", "begin"} {
+		if hasPrefixWordFold(t, w) {
+			return pascalLang
+		}
+	}
+	if strings.Contains(t, "=>") {
+		return puppetLang
+	}
+	if p := strings.IndexByte(t, '$'); p >= 0 && p+1 < len(t) {
+		j := p + 1
+		for j < len(t) && (isIdentCont(t[j]) || t[j] == ':') {
+			j++
+		}
+		for j < len(t) && (t[j] == ' ' || t[j] == '\t') {
+			j++
+		}
+		if j < len(t) && t[j] == '=' && (j+1 >= len(t) || t[j+1] != '>') {
+			return puppetLang
+		}
+	}
+	for _, w := range [...]string{"include", "define", "plan", "site", "node"} {
+		if hasPrefixWordFold(t, w) {
+			return puppetLang
+		}
+	}
+	if hasPrefixWordFold(t, "class") && strings.Contains(t, "{") {
+		return puppetLang
+	}
+	// Puppet resource declaration: a lowercase resource type followed by '{'.
+	i := 0
+	for i < len(t) && (isIdentCont(t[i]) || t[i] == ':' || t[i] == '-') {
+		i++
+	}
+	if i > 0 && !hasWordFold(t[:i], "class") && isASCIILower(t[0]) {
+		j := i
+		for j < len(t) && (t[j] == ' ' || t[j] == '\t') {
+			j++
+		}
+		if j < len(t) && t[j] == '{' {
+			return puppetLang
+		}
+	}
+	return nil
+}
+
+func isASCIILower(c byte) bool { return c >= 'a' && c <= 'z' }
+
+// disambiguateDotMContent scans head for strong ObjC or MATLAB markers.
+func disambiguateDotMContent(head string) *Language {
+	scan := head
+	if len(scan) > 2048 {
+		scan = scan[:2048]
+	}
+	off := 0
+	inBlock := false
+	found := (*Language)(nil)
+	for lines := 0; lines < 40 && off < len(scan); lines++ {
+		var line string
+		if nl := strings.IndexByte(scan[off:], '\n'); nl >= 0 {
+			line = scan[off : off+nl]
+			off += nl + 1
+		} else {
+			line = scan[off:]
+			off = len(scan)
+		}
+		line = strings.TrimSuffix(line, "\r")
+		if inBlock {
+			if k := strings.Index(line, "*/"); k >= 0 {
+				inBlock = false
+				line = line[k+2:]
+			} else {
+				continue
+			}
+		}
+		if k := strings.Index(line, "/*"); k >= 0 {
+			if closeRel := strings.Index(line[k+2:], "*/"); closeRel >= 0 {
+				line = line[:k] + line[k+2+closeRel+2:]
+			} else {
+				line = line[:k]
+				inBlock = true
+			}
+		}
+		if l := classifyDotMLine(line); l != nil {
+			if l == objcLang {
+				return objcLang
+			}
+			if found == nil {
+				found = l
+			}
+		}
+	}
+	return found
+}
+
+// disambiguateDotPPContent scans head for strong Puppet or Pascal markers.
+func disambiguateDotPPContent(head string) *Language {
+	scan := head
+	if len(scan) > 2048 {
+		scan = scan[:2048]
+	}
+	off := 0
+	inBlock := false
+	found := (*Language)(nil)
+	for lines := 0; lines < 40 && off < len(scan); lines++ {
+		var line string
+		if nl := strings.IndexByte(scan[off:], '\n'); nl >= 0 {
+			line = scan[off : off+nl]
+			off += nl + 1
+		} else {
+			line = scan[off:]
+			off = len(scan)
+		}
+		line = strings.TrimSuffix(line, "\r")
+		if inBlock {
+			if k := strings.Index(line, "*)"); k >= 0 {
+				inBlock = false
+				line = line[k+2:]
+			} else if k := strings.Index(line, "}"); k >= 0 {
+				inBlock = false
+				line = line[k+1:]
+			} else {
+				continue
+			}
+		}
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "(*") {
+			return pascalLang
+		}
+		if k := strings.Index(line, "(*"); k >= 0 {
+			line = line[:k]
+			if !strings.Contains(line, "*)") {
+				inBlock = true
+			}
+		}
+		if l := classifyDotPPLine(line); l != nil {
+			if l == puppetLang {
+				return puppetLang
+			}
+			if found == nil {
+				found = l
+			}
+		}
+	}
+	return found
+}
+
 func trimLeadingSpaceBOM(s string) string {
 	s = strings.TrimPrefix(s, "\xef\xbb\xbf")
 	i := 0
@@ -253,16 +501,18 @@ func disambiguateFirstLine(lang *Language, ext, firstLine string) *Language {
 		}
 	case objcLang:
 		if len(ext) == 2 && lowerASCII(ext[1]) == 'm' {
-			t := trimLeadingSpaceBOM(firstLine)
-			if len(t) > 0 && (t[0] == '%' || strings.HasPrefix(t, "function ") || strings.HasPrefix(t, "function\t")) {
-				return matlabLang
+			if l := classifyDotMLine(firstLine); l != nil {
+				return l
 			}
 		}
 	case pascalLang:
 		if len(ext) == 3 && lowerASCII(ext[1]) == 'p' && lowerASCII(ext[2]) == 'p' {
 			t := trimLeadingSpaceBOM(firstLine)
-			if len(t) > 0 && (t[0] == '#' || strings.HasPrefix(t, "class ") || strings.HasPrefix(t, "define ") || strings.HasPrefix(t, "node ")) {
+			if len(t) > 0 && t[0] == '#' {
 				return puppetLang
+			}
+			if l := classifyDotPPLine(firstLine); l != nil {
+				return l
 			}
 		}
 	}

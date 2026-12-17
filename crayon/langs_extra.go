@@ -132,7 +132,7 @@ var gitcommitLang = &Language{
 
 var gitconfigLang = &Language{
 	name:     "gitconfig",
-	extFiles: "|.gitconfig .gitmodules",
+	extFiles: ".gitconfig .gitmodules|.gitconfig .gitmodules",
 	base:     iniLang,
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
@@ -171,7 +171,6 @@ var editorconfigLang = &Language{
 	words:    "||unset|",
 	lineCmt:  cmtSemiHash,
 	strRule:  strSet34,
-	fastScan: fsTOML,
 	literals: litTOML,
 	keySep:   '=',
 	flags:    lfHyphen,
@@ -203,11 +202,11 @@ var httpLang = &Language{
 var hurlLang = &Language{
 	name:     "hurl",
 	extFiles: ".hurl",
-	words: "GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT HTTP as base64 body bytes " +
+	words: "GET POST PUT PATCH DELETE HEAD OPTIONS TRACE CONNECT HTTP as||null|true false|base64 body bytes " +
 		"certificate contains cookie count duration endsWith equals exists file header hex " +
 		"includes isBoolean isCollection isDate isEmpty isFloat isInteger isIpv4 isIpv6 " +
 		"isIsoDate isList isNumber isObject isString jsonpath matches md5 not nth regex " +
-		"sha256 startsWith status url xpath||null|true false",
+		"sha256 startsWith status url xpath",
 	lineCmt: cmtHash,
 	strRule: strSet7,
 	keySep:  ':',
@@ -350,10 +349,9 @@ var capnpLang = &Language{
 	words: "annotation const enum extends group import in interface struct union using|AnyList " +
 		"AnyPointer AnyStruct Bool Data Float32 Float64 Int8 Int16 Int32 Int64 List Text UInt8 " +
 		"UInt16 UInt32 UInt64 Void||true false",
-	lineCmt:  cmtHash,
-	strRule:  strSet7,
-	fastScan: fsCode,
-	flags:    lfHints,
+	lineCmt: cmtHash,
+	strRule: strSet7,
+	flags:   lfHints,
 }
 
 var textprotoLang = &Language{
@@ -458,15 +456,11 @@ var cobolLang = &Language{
 var forthLang = &Language{
 	name:     "forth",
 	extFiles: ".fth .4th .forth",
-	words: "abs again allot and begin case cell cells compile-only constant cr create defer " +
-		"depth do does drop dup else emit endcase endof exit here if immediate include invert " +
-		"is leave loop lshift max min mod negate nip of or over pick postpone rdrop recurse " +
-		"repeat require roll rot rshift space spaces swap then to tuck type unloop until " +
-		"value variable while xor|||true false",
-	lineCmt: cmtBackslash,
-	block:   blkForth,
-	strRule: strSet7,
-	flags:   lfNoCase | lfHyphen,
+	words:    "|||true false",
+	lineCmt:  cmtBackslash,
+	block:    blkForth,
+	strRule:  strSet7,
+	flags:    lfNoCase | lfHyphen,
 }
 
 var prologLang = &Language{

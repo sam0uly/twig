@@ -430,15 +430,21 @@ func (p *prepared) quoteRule(c byte) int8 {
 
 var emptyStringRule stringRule
 
-// prepared returns the language's lookup tables, initializing them once on
-// first use. sync.Once guarantees initPrepared completes before any caller
-// reads l.p.
+// prepared returns the language's lookup tables, initializing them lazily on
+// first use. An atomic.Pointer publishes the fully built immutable table to all
+// concurrent readers without locking.
 func (l *Language) prepared() *prepared {
-	l.once.Do(l.buildPrepared)
-	return l.p
+	if p := l.p.Load(); p != nil {
+		return p
+	}
+	p := l.buildPrepared()
+	if l.p.CompareAndSwap(nil, p) {
+		return p
+	}
+	return l.p.Load()
 }
 
-func (l *Language) buildPrepared() {
+func (l *Language) buildPrepared() *prepared {
 	p := new(prepared)
 	p.l = l
 	flags := uint64(l.flags)
@@ -753,7 +759,7 @@ func (l *Language) buildPrepared() {
 			p.dispatch['"'] = dispQuote
 		}
 	}
-	l.p = p
+	return p
 }
 
 // wordHash computes a fast inline hash for short identifier lookups without

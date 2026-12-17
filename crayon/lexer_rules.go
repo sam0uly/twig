@@ -507,7 +507,9 @@ func inParenScope(src string, i int) bool {
 func isDotPropLang(l *Language) bool {
 	return l.literals&litJS != 0 || l == rustLang || l == luaLang || l == luauLang ||
 		l == swiftLang || l == juliaLang || l == ocamlLang || l == mojoLang ||
-		l == scalaLang || l == solidityLang || l == hclLang || l == powershellLang
+		l == scalaLang || l == solidityLang || l == hclLang || l == powershellLang ||
+		l == zigLang || l == cLang || l == cppLang || l == objcLang ||
+		l == cudaLang || l == glslLang || l == hlslLang
 }
 
 // classifyPostDot classifies an identifier that follows '.' (or '->' in C/C++)
@@ -558,6 +560,19 @@ func classifyLangPreCall(l *Language, src string, start, end, first int) Class {
 	word := src[start:end]
 	if l == erlangLang && start == first+1 && src[first] == '-' && wordInList(erlangAttrs, word) {
 		return Keyword
+	}
+	if l == gnLang && end < len(src) && src[end] == '(' && gnCallable(word) {
+		return Function
+	}
+	if l == powershellLang && isASCIILetter(word[0]) && hasHyphenByte(word) {
+		return Function
+	}
+	if l == tclLang && (word == "expr" || word == "puts") && tclCommandPosAllowBrace(src, start, first) {
+		return Function
+	}
+	if l == puppetLang && (prevSigIs(src, start, "::") || prevWordIs(src, start, "class") ||
+		prevWordIs(src, start, "define") || prevWordIs(src, start, "node")) {
+		return Type
 	}
 	if word[0] >= 'A' && word[0] <= 'Z' {
 		if prevWordIs(src, start, "new") {
@@ -612,7 +627,17 @@ func classifyLangFallback(l *Language, src string, start, end, first int) Class 
 		if start > 0 && src[start-1] == '[' && end < n && src[end] == ']' && word == "void" {
 			return Type
 		}
-		if word[0] >= 'A' && word[0] <= 'Z' && strings.IndexByte(word, '-') > 0 {
+		if isASCIILetter(word[0]) && hasHyphenByte(word) {
+			return Function
+		}
+	case l == capnpLang:
+		if capnpFieldName(src, end) {
+			return Property
+		}
+	case l == puppetLang:
+		return classifyPuppet(src, start, end)
+	case l == tclLang:
+		if tclCommandPos(src, start, first) {
 			return Function
 		}
 	case l == rubyLang:

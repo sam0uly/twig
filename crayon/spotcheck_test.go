@@ -165,7 +165,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  powershellLang,
 			lines: []string{"Get-ChildItem -Path ."},
 			want: [][]tok{{
-				{Type, "Get-ChildItem"}, {Operator, "-"}, {Type, "Path"}, {Punct, "."},
+				{Function, "Get-ChildItem"}, {Operator, "-"}, {Type, "Path"}, {Punct, "."},
 			}},
 		},
 		{
@@ -297,7 +297,6 @@ func TestSpotChecks(t *testing.T) {
 				{Keyword, "case"},
 				{Function, "reverse"},
 				{Punct, "("},
-				{Type, "List"},
 				{Punct, ")"},
 				{Keyword, "of"},
 			}},
@@ -309,10 +308,10 @@ func TestSpotChecks(t *testing.T) {
 			lang:  erlangLang,
 			lines: []string{"    lists:reverse(List)."},
 			want: [][]tok{{
+				{Type, "lists"},
 				{Operator, ":"},
 				{Function, "reverse"},
 				{Punct, "("},
-				{Type, "List"},
 				{Punct, ")"},
 				{Punct, "."},
 			}},

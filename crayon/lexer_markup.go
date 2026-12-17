@@ -304,7 +304,7 @@ func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []
 			dst = emitCold(dst, i, i+2, Punct, maxEmit)
 			start, end, cls, enteredTag = i+2, scanIdent(src, i+2, hyphen, 0), Keyword, true
 		} else {
-			end, cls, enteredTag = scanIdent(src, i+2, hyphen, 0), Keyword, true
+			end, cls, enteredTag = scanIdent(src, i+2, hyphen, 0), Constant, true
 		}
 	} else if i+1 < n {
 		// Real opening or closing tag: only enter tag state when '<' is
@@ -392,6 +392,15 @@ func (l *Language) scanMarkupAttrString(dst []Span, src string, i int, rule *str
 			dst = appendMustaches(dst, src, i+1, end-1)
 			dst = emitCold(dst, end-1, end, String, maxEmit)
 		}
+		return dst, end, true, attrVue
+	}
+	if closedHere {
+		// Attribute quotes are punctuation delimiters; the body is String.
+		dst = emitCold(dst, i, i+1, Punct, maxEmit)
+		if end-1 > i+1 {
+			dst = emitCold(dst, i+1, end-1, String, maxEmit)
+		}
+		dst = emitCold(dst, end-1, end, Punct, maxEmit)
 		return dst, end, true, attrVue
 	}
 	dst = emitScannedString(dst, l, src, i, i+1, end, closed, rule, false, false, maxEmit)

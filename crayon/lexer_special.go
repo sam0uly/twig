@@ -537,6 +537,9 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 	case '@':
 		if lits&litRuby != 0 && i+1 < n {
 			idStart, cls = i+1, Constant
+			if l == rubyLang {
+				cls = Property
+			}
 			if src[idStart] == '@' {
 				idStart++
 			}

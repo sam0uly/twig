@@ -74,8 +74,8 @@ var rubyLang = &Language{
 	extFiles: ".rb .rake .gemspec|Gemfile Rakefile Vagrantfile Podfile Fastfile Brewfile",
 	words: "alias and begin break case class def defined do else elsif end ensure for if in " +
 		"module next not or redo rescue retry return then undef unless until when " +
-		"while yield require require_relative attr_accessor attr_reader attr_writer include " +
-		"extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false||self super",
+		"while yield include extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false|" +
+		"require require_relative attr_accessor attr_reader attr_writer|self super",
 	lineCmt:  cmtHash,
 	strRule:  strSet11,
 	literals: litRuby | litPrintf,
@@ -195,6 +195,7 @@ var elixirLang = &Language{
 		"Float Function Integer List Map PID Port Range Reference Tuple|nil|true false",
 	lineCmt:  cmtHash,
 	strRule:  strSet16,
+	keySep:   ':',
 	atPrefix: atDecorator,
 	flags:    lfAtoms | lfHints,
 }
@@ -231,7 +232,7 @@ var haskellLang = &Language{
 	words: "as case class data default deriving do else family forall foreign hiding if import " +
 		"in infix infixl infixr instance let mdo module newtype qualified then type where|" +
 		"Bool Char Double Either Float IO Int Integer List Maybe Ordering String Word|" +
-		"Nothing|True False",
+		"Nothing|True False otherwise",
 	lineCmt:  cmtDash,
 	block:    blkHaskell,
 	strRule:  strSet7,
@@ -369,8 +370,8 @@ var tclLang = &Language{
 	name:     "tcl",
 	extFiles: ".tcl .tk .exp .itcl",
 	words: "proc return global upvar set unset if then else elseif for foreach while switch " +
-		"expr catch error eval source namespace variable uplevel list lappend lindex llength " +
-		"lrange lset array dict incr append string regexp puts package require after file " +
+		"catch error eval source namespace variable uplevel list lappend lindex llength " +
+		"lrange lset array dict incr append string regexp package require after file " +
 		"open close format scan subst join split break continue",
 	lineCmt: cmtHash,
 	strRule: strSet7,

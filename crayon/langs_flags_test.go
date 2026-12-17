@@ -188,11 +188,15 @@ func TestHyphenKeys(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got, _ := c.lang.line(nil, "my-key = 1", 0)
-			if words := tokens("my-key = 1", got); !equalTokens(words, []tok{
+			want := []tok{
 				{Key, "my-key"},
 				{Operator, "="},
 				{Number, "1"},
-			}) {
+			}
+			if c.lang == iniLang {
+				want = []tok{{Key, "my-key"}, {Operator, "="}}
+			}
+			if words := tokens("my-key = 1", got); !equalTokens(words, want) {
 				t.Fatalf("tokens = %v", words)
 			}
 		})
@@ -298,12 +302,12 @@ func TestSQLKeywordsNoCase(t *testing.T) {
 // parameter's leading hyphen stays an operator.
 func TestPowerShellCmdletHyphen(t *testing.T) {
 	got, _ := powershellLang.line(nil, "Get-ChildItem", 0)
-	if words := tokens("Get-ChildItem", got); !equalTokens(words, []tok{{Type, "Get-ChildItem"}}) {
+	if words := tokens("Get-ChildItem", got); !equalTokens(words, []tok{{Function, "Get-ChildItem"}}) {
 		t.Fatalf("cmdlet tokens = %v", words)
 	}
 	got, _ = powershellLang.line(nil, "Get-ChildItem -Path", 0)
 	if words := tokens("Get-ChildItem -Path", got); !equalTokens(words, []tok{
-		{Type, "Get-ChildItem"},
+		{Function, "Get-ChildItem"},
 		{Operator, "-"},
 		{Type, "Path"},
 	}) {
