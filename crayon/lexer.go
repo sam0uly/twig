@@ -1630,7 +1630,7 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		case '(':
 			isCall = true
 		case ' ', '\t':
-			if !p.has(pfNoSpaceCall) && !(p.has(pfPreproc) && prevWordIs(src, start, "define")) {
+			if !p.has(pfNoSpaceCall) && (!p.has(pfPreproc) || !prevWordIs(src, start, "define")) {
 				for i := end + 1; i < len(src); i++ {
 					if src[i] == ' ' || src[i] == '\t' {
 						continue
@@ -1780,7 +1780,7 @@ func precededByTypeDecl(l *Language, p *prepared, src string, start int) bool {
 		}
 		key = string(buf[:wLen])
 	}
-	if !wordInList(declKeywords, key) && !(l == haskellLang && decl == "default") {
+	if !wordInList(declKeywords, key) && (l != haskellLang || decl != "default") {
 		return false
 	}
 	// Python's `type` is a soft declaration keyword listed as a built-in

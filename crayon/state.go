@@ -1068,8 +1068,8 @@ func (p *prepared) lookupWordProbe(word string, h uint32) (Class, bool, bool) {
 }
 
 // lookupWordFast probes a case-sensitive language's word table directly,
-// returning (class, isTypeDecl, hit). Contextual entries return (ctxSentinel, false, true).
-func (p *prepared) lookupWordFast(word string) (Class, bool, bool) {
+// returning (class, hit). Contextual entries return (ctxSentinel, true).
+func (p *prepared) lookupWordFast(word string) (Class, bool) {
 	n := len(word)
 	if n <= 7 && len(p.fastTab) > 0 {
 		key := packWord7(word)
@@ -1078,17 +1078,19 @@ func (p *prepared) lookupWordFast(word string) (Class, bool, bool) {
 		slot := ((key * fastFibMul) >> 54) & fmask
 		e := ftab[slot]
 		if e == 0 {
-			return Plain, false, false
+			return Plain, false
 		}
 		if e&fastKeyMask == key {
-			return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
+			return Class((e >> fastClsShift) & 0x1f), true
 		}
-		return p.lookupFastProbe(key, slot)
+		cls, _, hit := p.lookupFastProbe(key, slot)
+		return cls, hit
 	}
 	if len(p.wordTab) == 0 {
-		return Plain, false, false
+		return Plain, false
 	}
-	return p.lookupWordProbe(word, wordHash(word))
+	cls, _, hit := p.lookupWordProbe(word, wordHash(word))
+	return cls, hit
 }
 
 // lookupWord looks up word in p's word tables using the per-first-byte length
@@ -1101,7 +1103,7 @@ func (p *prepared) lookupWord(word string) (Class, bool) {
 	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
-	cls, _, hit := p.lookupWordFast(word)
+	cls, hit := p.lookupWordFast(word)
 	if !hit || cls == ctxSentinel {
 		return Plain, false
 	}
@@ -1118,8 +1120,7 @@ func (p *prepared) lookupWordCtx(word string) (Class, bool) {
 	if p.has(pfNoCase) {
 		return p.lookupWordNoCase(word)
 	}
-	cls, _, hit := p.lookupWordFast(word)
-	return cls, hit
+	return p.lookupWordFast(word)
 }
 
 func (p *prepared) lookupWordNoCase(word string) (Class, bool) {

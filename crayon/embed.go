@@ -174,12 +174,12 @@ func (s *Scanner) emitSpan(dst []Span, start, end int, class Class) []Span {
 }
 
 //go:noinline
-func (s *Scanner) emitTrimmedSpan(dst []Span, src string, class Class) []Span {
+func (s *Scanner) emitTrimmedPunct(dst []Span, src string) []Span {
 	if s.noEmit {
 		return dst
 	}
 	first, end := trimBlankBounds(src)
-	return emitCold(dst, first, end, class, slab.TokenMax)
+	return emitCold(dst, first, end, Punct, slab.TokenMax)
 }
 
 func hasInlineEmbed(host *Language) bool {
@@ -389,7 +389,7 @@ func (s *Scanner) scanOuter(dst []Span, src string, st scanState, stack *embedSt
 		f0 := &stack.frames[0]
 		if fenceCloses(src, f0.fc, int(f0.fn)) {
 			stack.popTo(0)
-			dst = s.emitTrimmedSpan(dst, src, Punct)
+			dst = s.emitTrimmedPunct(dst, src)
 			return dst, st &^ stateOpenMask
 		}
 		if f0.lang == nil {
@@ -567,7 +567,7 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 				if seenHost != nil {
 					*seenHost = true
 				}
-				dst = s.emitTrimmedSpan(dst, src, Punct)
+				dst = s.emitTrimmedPunct(dst, src)
 				return dst, st &^ stateOpenMask
 			}
 			return s.scanFrameLine(dst, in, src), st
@@ -580,7 +580,7 @@ func (s *Scanner) scanLevel(dst []Span, host *Language, src string, st scanState
 			// Punct without running markdown's triple-backtick rule so 6+
 			// backtick closers cannot leave host stateTriple stuck open.
 			stack.popTo(level)
-			dst = s.emitTrimmedSpan(dst, src, Punct)
+			dst = s.emitTrimmedPunct(dst, src)
 			return dst, st &^ stateOpenMask
 		}
 		// Embedded heredoc closing on the same line as an inline close marker
@@ -829,7 +829,7 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 
 		e := &hostEmbeds[bestIdx]
 		if e.LineFence {
-			dst = s.emitTrimmedSpan(dst, src, Punct)
+			dst = s.emitTrimmedPunct(dst, src)
 			stack.push(level, embedFrame{lang: bestPicked, close: e.Close, lineFence: true})
 			return dst, st &^ stateOpenMask
 		}

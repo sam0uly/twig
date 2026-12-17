@@ -88,7 +88,7 @@ func (c *strCtx) emitInterp(dst []Span, openAt, openLen, braceCount int, flags u
 		lcSlash, lcHash, hasCBlock, rawPython, hashSpace = c.p.has(pfLcSlash), c.p.has(pfLcHash), c.p.has(pfHasCBlock), c.p.has(pfRawPython), c.p.has(pfHashSpace)
 	}
 	exprStart := openAt + openLen
-	closeAt := -1
+	var closeAt int
 	if braceCount > 1 {
 		closeAt = scanInterpCloseN(c.src, exprStart, c.bodyEnd, braceCount, lcSlash, hasCBlock)
 	} else {
@@ -921,14 +921,9 @@ func splitFormatSpec(src string, from, to int, allowConv bool) int {
 	return to
 }
 
-// appendChild scans src[from:to] with inner and appends its spans, shifted by
-// from, to dst. A child region is a fresh expression: it carries no state into
-// the next line.
-func appendChild(dst []Span, inner *Language, src string, from, to int) []Span {
-	return appendChildDepth(dst, inner, src, from, to, 1)
-}
-
-// appendChildDepth is appendChild with an explicit interpolation nesting depth.
+// appendChildDepth scans src[from:to] with inner and appends its spans, shifted
+// by from, to dst at the given interpolation nesting depth. A child region is a
+// fresh expression: it carries no state into the next line.
 func appendChildDepth(dst []Span, inner *Language, src string, from, to, depth int) []Span {
 	if from >= to || inner == nil {
 		return dst
@@ -1083,10 +1078,11 @@ func scanString(src string, i int, rule *stringRule, triple bool, interp interpK
 		case interpShell:
 			if c == '$' && j+1 < n {
 				special = true
-				if src[j+1] == '{' {
+				switch src[j+1] {
+				case '{':
 					cFrom, cSlash, cBlock = j+2, false, false
 					goto scanClose
-				} else if src[j+1] == '(' {
+				case '(':
 					cFrom, cOpen, cClose, cSlash, cBlock, cRetMulti = j+2, '(', ')', false, false, false
 					goto scanClose
 				}

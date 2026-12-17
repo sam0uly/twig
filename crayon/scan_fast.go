@@ -292,7 +292,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 	i := 0
 	if st != 0 {
 		if st.inBlock() && p.has(pfHasCBlock) {
-			if p.has(pfNest) && strings.Index(src, "/*") >= 0 {
+			if p.has(pfNest) && strings.Contains(src, "/*") {
 				return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
 			cls := Comment
@@ -415,7 +415,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				if (nb == '"' || nb == '\'' || nb == '#') &&
 					((hasRaw && p.rawFirst.has(c)) || (lits&litRust != 0 && c == 'r' && nb == '#')) {
 					if p.has(pfRawPython) && ln == 1 && (c == 'f' || c == 'F') && (nb == '"' || nb == '\'') &&
-						!(end+2 < n && src[end+1] == nb && src[end+2] == nb) {
+						(end+2 >= n || src[end+1] != nb || src[end+2] != nb) {
 						if dst2, end2, _, ok := scanFastInterp(l, p, out[:pos], src, i, end+1, nb, false); ok {
 							out = dst2[:cap(dst2)]
 							pos = len(dst2)
@@ -596,7 +596,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				return appendSpanGrow(out[:pos], i, n, cls), 0
 			}
 			if uint(i+1) < uint(n) && src[i+1] == '*' {
-				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Index(src[i+2:], "/*") >= 0) {
+				if (p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/")) || (p.has(pfNest) && strings.Contains(src[i+2:], "/*")) {
 					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
 				if k := strings.Index(src[i+2:], "*/"); k >= 0 {
@@ -711,7 +711,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					}
 					return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
-				if p.quoteSgl != 0 && !(i+2 < n && src[i+1] == '\'' && src[i+2] == '\'') {
+				if p.quoteSgl != 0 && (i+2 >= n || src[i+1] != '\'' || src[i+2] != '\'') {
 					sglMask := smSgl | smBackslash
 					if lits&litPrintf != 0 {
 						sglMask |= smPercent
@@ -781,14 +781,14 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 		} else if st.inString() && st.rule() == int(p.quoteTick) && !st.inInterp() && st&stateJSXMask == 0 {
 			if k := strings.IndexByte(src, '`'); k >= 0 {
 				body := src[:k]
-				if strings.IndexByte(body, '\\') < 0 && strings.Index(body, "${") < 0 {
+				if strings.IndexByte(body, '\\') < 0 && !strings.Contains(body, "${") {
 					dst = pushSpan(dst, 0, k+1, String)
 					i = k + 1
 					st = 0
 				} else {
 					return l.lineJSPrepared(p, dst, src, 0, st, dels, nil, 0, slab.TokenMax)
 				}
-			} else if strings.IndexByte(src, '\\') < 0 && strings.Index(src, "${") < 0 {
+			} else if strings.IndexByte(src, '\\') < 0 && !strings.Contains(src, "${") {
 				if n > 0 {
 					dst = pushSpan(dst, 0, n, String)
 				}
@@ -961,7 +961,7 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 								for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
 									k++
 								}
-								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && !(isIdentStart(src[k]) && strings.Index(src[k:], "=>") >= 0)) {
+								if uint(k) >= uint(n) || (src[k] != '(' && src[k] != 'a' && src[k] != 'f' && (!isIdentStart(src[k]) || !strings.Contains(src[k:], "=>"))) {
 									if i == first && i > 0 && (end+2 >= n || (src[end+2] != '=' && src[end+2] != '>')) {
 										cls = Property
 										goto emit
@@ -1077,19 +1077,20 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				return l.lineJSPrepared(p, out[:baseLen], src, 0, st, dels, nil, 0, slab.TokenMax)
 			}
 			end = i + 1
-			if c == '?' {
+			switch c {
+			case '?':
 				if uint(end) < uint(n) && src[end] == '?' {
 					end++
 					if uint(end) < uint(n) && src[end] == '=' {
 						end++
 					}
 				}
-			} else if c == ':' {
+			case ':':
 				afterCase = false
 				if uint(end) < uint(n) && (src[end] == ':' || src[end] == '=') {
 					end++
 				}
-			} else {
+			default:
 				for uint(end) < uint(n) && disp[src[end]] == dispOp && src[end] != '?' && src[end] != ':' {
 					end++
 				}
@@ -1638,10 +1639,10 @@ func lineYAMLFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							cls = Constant
 						}
 					case 4:
-						w := src[i:end]
-						if w == "true" || w == "True" || w == "TRUE" {
+						switch w := src[i:end]; w {
+						case "true", "True", "TRUE":
 							cls = Boolean
-						} else if w == "null" {
+						case "null":
 							cls = Constant
 						}
 					case 5:
