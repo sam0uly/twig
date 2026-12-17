@@ -10,8 +10,8 @@ import (
 )
 
 // A File is one corpus input, read once and shared by every engine. Lang and
-// TSLang are set only for suites that ship a manifest (new50) where filename
-// detection alone picks the wrong grammar or engine language.
+// TSLang are set from overrides.json where filename detection alone picks the
+// wrong grammar or engine language.
 type File struct {
 	Suite     string
 	Path      string
@@ -73,9 +73,9 @@ func ReadFile(suite, path string) (File, error) {
 }
 
 // Suites lists the corpus suites in reporting order.
-var Suites = [...]string{"main", "longtail", "new50", "conformance", "bench", "upstream"}
+var Suites = [...]string{"main", "longtail", "conformance", "bench", "upstream"}
 
-var corpusSuites = [...]string{"main", "longtail", "new50"}
+var corpusSuites = [...]string{"main", "longtail"}
 
 type manifestEntry struct {
 	File string `json:"file"`
@@ -84,10 +84,10 @@ type manifestEntry struct {
 }
 
 // LoadCorpus reads the standard suite directories under root: main (the 15
-// headline languages), longtail (the rest of crayon/testdata), and new50 (the
-// 50 added languages with explicit engine language and grammar names from
-// new50.json). Missing suite directories or an incomplete manifest are errors
-// so a partial corpus cannot silently produce numbers.
+// headline languages) and longtail (the rest of crayon/testdata plus the 50
+// added languages, with explicit engine language and grammar names from
+// overrides.json where needed). Missing suite directories are errors so a
+// partial corpus cannot silently produce numbers.
 func LoadCorpus(root string) ([]File, error) {
 	var all []File
 	for _, suite := range corpusSuites {
@@ -99,11 +99,7 @@ func LoadCorpus(root string) ([]File, error) {
 		if len(files) == 0 {
 			return nil, fmt.Errorf("corpus suite %s is empty", dir)
 		}
-		if suite == "new50" {
-			if err := applyManifest(files, filepath.Join(root, "new50.json"), true); err != nil {
-				return nil, fmt.Errorf("load new50 manifest: %w", err)
-			}
-		} else if err := applyManifest(files, filepath.Join(root, "overrides.json"), false); err != nil {
+		if err := applyOverrides(files, filepath.Join(root, "overrides.json")); err != nil {
 			return nil, fmt.Errorf("load overrides manifest: %w", err)
 		}
 		all = append(all, files...)
@@ -111,13 +107,13 @@ func LoadCorpus(root string) ([]File, error) {
 	return all, nil
 }
 
-// applyManifest assigns manifest entries to matching files. When complete is
-// true every corpus file must have an entry (new50); otherwise the manifest is
-// an override list and entries that do not match any file are an error.
-func applyManifest(files []File, path string, complete bool) error {
+// applyOverrides assigns language and grammar names to matching files. The
+// manifest is an override list; missing files are fine, unreadable manifests
+// are not.
+func applyOverrides(files []File, path string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		if !complete && os.IsNotExist(err) {
+		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
@@ -139,9 +135,6 @@ func applyManifest(files []File, path string, complete bool) error {
 		files[i].Lang = e.Lang
 		files[i].TSLang = e.TS
 		matched++
-	}
-	if complete && matched != len(files) {
-		return fmt.Errorf("manifest %s matches %d of %d corpus files", path, matched, len(files))
 	}
 	return nil
 }

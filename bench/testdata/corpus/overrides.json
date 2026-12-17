@@ -1,5 +1,220 @@
 [
   {
+    "file": ".editorconfig",
+    "lang": "editorconfig",
+    "ts": "editorconfig"
+  },
+  {
+    "file": ".gitconfig",
+    "lang": "gitconfig",
+    "ts": "git_config"
+  },
+  {
+    "file": ".gitignore",
+    "lang": "gitignore",
+    "ts": "gitignore"
+  },
+  {
+    "file": "App.res",
+    "lang": "rescript",
+    "ts": "rescript"
+  },
+  {
+    "file": "BUILD.bazel",
+    "lang": "starlark",
+    "ts": "starlark"
+  },
+  {
+    "file": "BUILD.gn",
+    "lang": "gn",
+    "ts": "gn"
+  },
+  {
+    "file": "COMMIT_EDITMSG",
+    "lang": "gitcommit",
+    "ts": "gitcommit"
+  },
+  {
+    "file": "Caddyfile",
+    "lang": "caddy",
+    "ts": "caddy"
+  },
+  {
+    "file": "Earthfile",
+    "lang": "earthfile",
+    "ts": "earthfile"
+  },
+  {
+    "file": "Justfile",
+    "lang": "just",
+    "ts": "just"
+  },
+  {
+    "file": "Main.hx",
+    "lang": "haxe",
+    "ts": "haxe"
+  },
+  {
+    "file": "alert.promql",
+    "lang": "promql",
+    "ts": "promql"
+  },
+  {
+    "file": "app.hack",
+    "lang": "hack",
+    "ts": "hack"
+  },
+  {
+    "file": "app.janet",
+    "lang": "janet",
+    "ts": "janet"
+  },
+  {
+    "file": "app.pkl",
+    "lang": "pkl",
+    "ts": "pkl"
+  },
+  {
+    "file": "app.properties",
+    "lang": "properties",
+    "ts": "properties"
+  },
+  {
+    "file": "app.rkt",
+    "lang": "racket",
+    "ts": "racket"
+  },
+  {
+    "file": "build.ninja",
+    "lang": "ninja",
+    "ts": "ninja"
+  },
+  {
+    "file": "coin.move",
+    "lang": "move",
+    "ts": "move"
+  },
+  {
+    "file": "config.dhall",
+    "lang": "dhall",
+    "ts": "dhall"
+  },
+  {
+    "file": "config.json5",
+    "lang": "json5",
+    "ts": "json5"
+  },
+  {
+    "file": "config.ncl",
+    "lang": "nickel",
+    "ts": "nickel"
+  },
+  {
+    "file": "data.csv",
+    "lang": "csv",
+    "ts": "csv"
+  },
+  {
+    "file": "data.ttl",
+    "lang": "turtle",
+    "ts": "turtle"
+  },
+  {
+    "file": "demo.m",
+    "lang": "matlab",
+    "ts": "matlab"
+  },
+  {
+    "file": "filter.jq",
+    "lang": "jq",
+    "ts": "jq"
+  },
+  {
+    "file": "go.mod",
+    "lang": "gomod",
+    "ts": "gomod"
+  },
+  {
+    "file": "hello.cob",
+    "lang": "cobol",
+    "ts": "cobol"
+  },
+  {
+    "file": "init.fish",
+    "lang": "fish",
+    "ts": "fish"
+  },
+  {
+    "file": "init.fnl",
+    "lang": "fennel",
+    "ts": "fennel"
+  },
+  {
+    "file": "lib.cairo",
+    "lang": "cairo",
+    "ts": "cairo"
+  },
+  {
+    "file": "main.adb",
+    "lang": "ada",
+    "ts": "ada"
+  },
+  {
+    "file": "main.bicep",
+    "lang": "bicep",
+    "ts": "bicep"
+  },
+  {
+    "file": "main.ha",
+    "lang": "hare",
+    "ts": "hare"
+  },
+  {
+    "file": "main.vala",
+    "lang": "vala",
+    "ts": ""
+  },
+  {
+    "file": "math.fth",
+    "lang": "forth",
+    "ts": "forth"
+  },
+  {
+    "file": "math.scm",
+    "lang": "scheme",
+    "ts": "scheme"
+  },
+  {
+    "file": "meson.build",
+    "lang": "meson",
+    "ts": "meson"
+  },
+  {
+    "file": "msg.textproto",
+    "lang": "textproto",
+    "ts": "textproto"
+  },
+  {
+    "file": "query.sparql",
+    "lang": "sparql",
+    "ts": "sparql"
+  },
+  {
+    "file": "req.http",
+    "lang": "http",
+    "ts": "http"
+  },
+  {
+    "file": "requirements.txt",
+    "lang": "requirements",
+    "ts": "requirements"
+  },
+  {
+    "file": "rules.pro",
+    "lang": "prolog",
+    "ts": "prolog"
+  },
+  {
     "file": "sample.fs",
     "lang": "fsharp",
     "ts": "fsharp"
@@ -8,5 +223,40 @@
     "file": "sample.m",
     "lang": "objc",
     "ts": "objc"
+  },
+  {
+    "file": "scene.ron",
+    "lang": "ron",
+    "ts": "ron"
+  },
+  {
+    "file": "schema.capnp",
+    "lang": "capnp",
+    "ts": "capnp"
+  },
+  {
+    "file": "site.pp",
+    "lang": "puppet",
+    "ts": "puppet"
+  },
+  {
+    "file": "ssh_config",
+    "lang": "sshconfig",
+    "ts": "ssh_config"
+  },
+  {
+    "file": "test.hurl",
+    "lang": "hurl",
+    "ts": "hurl"
+  },
+  {
+    "file": "theme.less",
+    "lang": "less",
+    "ts": "less"
+  },
+  {
+    "file": "theme.scss",
+    "lang": "scss",
+    "ts": "scss"
   }
 ]

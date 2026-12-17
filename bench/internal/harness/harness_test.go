@@ -122,7 +122,7 @@ func TestCorpusCountsAndManifest(t *testing.T) {
 	for i := range files {
 		counts[files[i].Suite]++
 	}
-	want := map[string]int{"main": 15, "longtail": 79, "new50": 50}
+	want := map[string]int{"main": 15, "longtail": 129}
 	for suite, n := range want {
 		if counts[suite] != n {
 			t.Errorf("suite %s: got %d files, want %d", suite, counts[suite], n)
@@ -136,10 +136,11 @@ func TestCorpusCountsAndManifest(t *testing.T) {
 		if strings.Contains(f.Src, "\r\n") {
 			t.Errorf("%s/%s: CRLF not normalized", f.Suite, f.Name)
 		}
-		if f.Suite == "new50" {
-			if f.Lang == "" {
-				t.Errorf("new50/%s: missing manifest lang", f.Name)
-			}
+		if f.Suite == "longtail" && f.Name == "sample.fs" && f.TSLang != "fsharp" {
+			t.Errorf("sample.fs TSLang = %q, want fsharp", f.TSLang)
+		}
+		if f.Suite == "longtail" && f.Name == "site.pp" && (f.Lang != "puppet" || f.TSLang != "puppet") {
+			t.Errorf("site.pp mapping = %q/%q, want puppet/puppet", f.Lang, f.TSLang)
 		}
 	}
 }

@@ -37,10 +37,10 @@ Flags:
 | Flag | Default | Meaning |
 |---|---|---|
 | `-mode` | `all` | `speed`, `accuracy`, `all`, `footprint`, `heap` |
-| `-corpus` | `testdata/corpus` | Corpus root with `main/`, `longtail/`, `new50/` and `new50.json` |
-| `-speed-set` | `main` | `main` (15 files), `longtail`, `new50`, `conformance`, `bench`, `upstream`, or `all` (everything except the upstream highlight-test tree) |
+| `-corpus` | `testdata/corpus` | Corpus root with `main/`, `longtail/`, and `overrides.json` |
+| `-speed-set` | `main` | `main` (15 files), `longtail` (129 files), `conformance`, `bench`, `upstream`, or `all` (everything except the upstream highlight-test tree) |
 | `-speed-dir` | empty | Any directory of files for speed runs; overrides `-speed-set` |
-| `-accuracy-set` | `all` | `all`, `main`, `longtail`, `new50`, `conformance`, `bench`, or `upstream` |
+| `-accuracy-set` | `all` | `all`, `main`, `longtail`, `conformance`, `bench`, or `upstream` |
 | `-upstream` | `testdata/upstream` | Pinned upstream corpus root (manifest, licenses, bench, treesitter, nvim_treesitter, sublime) |
 | `-conformance` | `testdata/conformance` | Multi-feature conformance fixtures |
 | `-runs` | `6` | Number of median samples per file for speed |
@@ -83,9 +83,7 @@ Notes that affect reading the numbers:
 - The reference is the highlight query that ships in gotreesitter v0.59.0, not a hand-labeled ground truth. Some bundled queries are incomplete, so a language can score low even when the lexer is reasonable; `cmd/bench` originally listed those languages (for example wat, verilog, cobol, promql, forth).
 - Files for which gotreesitter has no grammar or no highlight query are counted in `Files` but not in `Scored` (the `known(c/g/ch/ts)` column shows coverage for each engine). An engine that does not know a language scores 0 for that file and is not in its `Known` count.
 - Crayon `Key` and `Property` share `Attribute` because tree-sitter grammars disagree on key vs property captures; `Directive` and `Attribute` share `Directive`; `Punct` and `Operator` share `Operator`; `Number`, `Constant`, and `Boolean` share `Number`; `String`, `Escape`, and `Regex` share `String`; `Comment` and `Doc` share `Comment`. The same conceptual mapping is applied to glint and chroma (see `coarse_map.go`).
-- Suites mirror the original repository reports: `main` is the 15 headline languages, `longtail` the remaining 72 scorable files of `crayon/testdata` (79 files total), `overall` combines main and longtail (87 scorable files of 94), and `new50` is the 50-language expansion (49 with queries). Manifest files supply explicit language and grammar names where filename detection or the upstream grammar mapping would guess wrong:
-  - `testdata/corpus/overrides.json` pins two longtail sample files: `sample.fs` is F# (`fsharp`) and `sample.m` is Objective-C (`objc`). The gotreesitter filename heuristics map `.fs` to Forth and `.m` to MATLAB, which would score against the wrong reference grammar.
-  - `testdata/corpus/new50.json` maps each new-language file to its language name and grammar name (for example `site.pp` to Puppet rather than Pascal, and `vala` to an empty grammar because no Vala grammar exists).
+- Suites: `main` is the 15 headline languages (15 scorable), `longtail` holds all remaining samples including the 50-language expansion (129 files, 121 scorable), and `overall` combines main and longtail (144 files, 136 scorable). `conformance`, `bench`, and `upstream` come from `testdata/conformance` and `testdata/upstream`. `overrides.json` supplies explicit language and grammar names wherever filename detection or the upstream grammar mapping would guess wrong: `sample.fs` is F# (`fsharp`), `sample.m` is Objective-C (`objc`), and the 50-language expansion files (for example `site.pp` to Puppet rather than Pascal, and `vala` to an empty grammar because no Vala grammar exists).
 - Each row records `ref_nonplain_pct`: the percentage of non-whitespace bytes that the tree-sitter query actually colors. Rows where the reference query colors under 50% are listed after the lowest scores; their percentages mostly measure agreement with a sparse or broken query, not lexer quality. Crayon and the other engines still report numbers for them, and the JSON contains the coverage value per row.
 - An engine that does not know a language is reported as `n/a` in printed tables, counts as 0 in that row's percentage, and is excluded from its `Known` coverage count. The summary prints per-engine known counts (`known(c/g/ch/ts)`) next to the averages.
 
@@ -102,7 +100,7 @@ Chart rendering needs a Python with matplotlib. The script uses `CHART_PYTHON` i
 
 ## Upstream and conformance corpora
 
-Besides `testdata/corpus/` (main, longtail, new50), the module carries the restored upstream fixture families under `testdata/upstream/` with their LICENSE notices and pinned manifest:
+Besides `testdata/corpus/` (main and longtail), the module carries the restored upstream fixture families under `testdata/upstream/` with their LICENSE notices and pinned manifest:
 
 | Tree | Files | What it is |
 |---|---:|---|
@@ -151,8 +149,8 @@ bench/
                           accuracy and speed measurement, tests
   chart.py                charm-styled PNG renderer for results/*.json
   tools/synccorpus/       verify/sync the pinned upstream fixtures by SHA-256
-  testdata/corpus/        checked-in samples: main/, longtail/, new50/,
-                          new50.json manifest, README.md
+  testdata/corpus/        checked-in samples: main/, longtail/,
+                          overrides.json manifest, README.md
   testdata/conformance/   multi-feature conformance fixtures
   testdata/upstream/      pinned upstream corpus: manifest.json, README.md,
                           licenses/, bench/, treesitter/, nvim_treesitter/,

@@ -54,10 +54,10 @@ type footprintReport struct {
 
 func main() {
 	mode := flag.String("mode", "all", "speed | accuracy | all | footprint | heap")
-	corpus := flag.String("corpus", "testdata/corpus", "corpus root containing core/, longtail/, new50/")
+	corpus := flag.String("corpus", "testdata/corpus", "corpus root containing main/, longtail/, and overrides.json")
 	speedSet := flag.String("speed-set", "main", "speed files: main | all")
 	speedDir := flag.String("speed-dir", "", "directory of files for speed runs (overrides -speed-set)")
-	accSet := flag.String("accuracy-set", "all", "accuracy suites: all | main | longtail | new50 | conformance | bench | upstream")
+	accSet := flag.String("accuracy-set", "all", "accuracy suites: all | main | longtail | conformance | bench | upstream")
 	upstreamDir := flag.String("upstream", "testdata/upstream", "pinned upstream corpus root")
 	conformanceDir := flag.String("conformance", "testdata/conformance", "conformance fixtures root")
 	runs := flag.Int("runs", 6, "median sample count for speed")
