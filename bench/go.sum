@@ -10,5 +10,5 @@ github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUq
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/odvcencio/gotreesitter v0.59.0 h1:dV+ToYtz58Kn6jnVko71TvwQeWPVIL9qnup2zA9axbU=
 github.com/odvcencio/gotreesitter v0.59.0/go.mod h1:hBVkghd0paaYAVwd2087vfwdeU984bQbMo9LvpE0moo=
-tuios.dev/glint v0.0.0-20261216122705-c2649299e521 h1:l3HIoiksOm63dXOxEdtYSUDzhChH1ka8fSrKewpbF2U=
-tuios.dev/glint v0.0.0-20261216122705-c2649299e521/go.mod h1:fpHLKxEQDo8YjcmFJEuAgyRu2EnrkPZYtE76IAjXBsk=
+tuios.dev/glint v0.0.0-20261218195248-964cb9760a52 h1:R7TgP4mSfRExjcKl9JEkxiCimrUfgZcNE0jFFScxeuo=
+tuios.dev/glint v0.0.0-20261218195248-964cb9760a52/go.mod h1:fpHLKxEQDo8YjcmFJEuAgyRu2EnrkPZYtE76IAjXBsk=
