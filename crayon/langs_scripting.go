@@ -100,10 +100,9 @@ var shellLang = &Language{
 }
 
 var luaLang = &Language{
-	name:   "lua",
-	extIdx: 81,
-	words: "and break do else elseif end for function goto if in local not or repeat return " +
-		"then until while||nil|true false",
+	name:    "lua",
+	extIdx:  81,
+	words:   "and break do else elseif end for function goto if in local not or repeat return then until while||nil|true false||assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs pcall print rawequal rawget rawlen rawset require select setmetatable tonumber tostring type warn xpcall _G _VERSION string table math os io debug coroutine utf8 package bit32 self",
 	lineCmt: cmtDash,
 	block:   blkLua,
 	strRule: strSet3,
@@ -271,12 +270,9 @@ var ocamlLang = &Language{
 }
 
 var clojureLang = &Language{
-	name:   "clojure",
-	extIdx: 92,
-	words: "case catch cond def defmacro defmethod defmulti defn defonce defprotocol defrecord " +
-		"defstruct deftype do doseq dotimes fn for future if if-let if-not import in let " +
-		"letfn loop ns quote recur refer require set! throw try use var when when-let " +
-		"when-not while||nil|true false",
+	name:     "clojure",
+	extIdx:   92,
+	words:    "case catch cond def defmacro defmethod defmulti defn defonce defprotocol defrecord defstruct deftype do doseq dotimes fn for future if if-let if-not import in let letfn loop ns quote recur refer require set! throw try use var when when-let when-not while||nil|true false||* + - -> ->> / < <= = == > >= accessor aclone add-watch agent alength alias all-ns alter alter-meta! alter-var-root amap ancestors and any? apply areduce array-map as-> assoc assoc! assoc-in associative? atom await await-for bean bigdec bigint biginteger bit-and bit-and-not bit-clear bit-flip bit-not bit-or bit-set bit-shift-left bit-shift-right bit-test bit-xor boolean boolean? bound-fn bound-fn* bounded-count butlast byte byte-array bytes? cat char char? chars class class? coll? comment compare comparator complement comp concat conj cons constantly contains? count counted? create-ns cycle dec dec' dedupe default-delimiter delay delimiter deny demo denumerate derive descendants destructure disj dissoc distinct doall dorun dosync doto double double? drop drop-last drop-while empty empty? ensure ensure-reduced even? every? ex-cause ex-data ex-info ex-message extend extend-protocol extend-type false? ffirst filter find find-keyword first flatten float float? flush fn? fnext fnil force format frequencies gensym get get-in get-method group-by hash hash-map hash-set ident? ifn? inc inc' indexed? inst? instance? int int? integer? interleave interpose into into-array iterate juice juxt keep keep-indexed key keyword keyword? keys last lazy-cat lazy-seq line-seq list list* list? long long? mappable? map map-indexed mapcat max max-key memfn memoize merge merge-with meta min min-key mod? name namespace nan? neg? newline next nfirst nil? nnext not not-any? not-empty not-every? nth nthnext nthrest num? number? object-array odd? parents partial partition partition-all partition-by peek persistent! pop pos? pr pr-str prefer-method prn prn-str promise qualified-keyword? qualified-symbol? quot rand rand-int rand-nth range ratio? rational? re-find re-groups re-matcher re-matches re-pattern re-seq read read-line read-string realized? record? reduce reduce-kv reduced reductions ref ref-set rem remove remove-all-methods remove-method remove-ns remove-watch repeat repeatedly replace replicate resolve rest reverse reversible? rseq rsubseq run! second select-keys seq seq? sequential? set set? short short? shuffle shutdown-agents simple-keyword? simple-symbol? some some-> some-fn sorted-map sorted-map-by sorted-set sorted-set-by sorted? special-symbol? spit split-at split-with str string? struct struct-map subs subvec supers swap! swap-vals! symbol symbol? tagged-literal take take-last take-nth take-while test the-ns thread-bound? time to-array to-array-2d trampoline transduce transient tree-seq true? type unchecked-add-int unchecked-multiply-int unchecked-subtract-int underive unquote unquote-splicing unreduced unsigned-bit-shift-right update update-in update-proxy uri? uuid? val vals var? vec vector vector-of vector? volatile! volatile? vswap! with-in-str with-local-vars with-meta with-open with-out-str with-precision xml-seq zero? zipmap",
 	lineCmt:  cmtSemi,
 	strRule:  strSet7,
 	literals: litWordSuffix,
@@ -328,12 +324,9 @@ var perlLang = &Language{
 }
 
 var powershellLang = &Language{
-	name:   "powershell",
-	extIdx: 96,
-	words: "begin break catch class continue data do dynamicparam else elseif end enum exit " +
-		"filter finally for foreach from function if in param process return switch throw " +
-		"trap try until using var while workflow|bool byte char decimal double float int " +
-		"long object string|$null|$true $false",
+	name:    "powershell",
+	extIdx:  96,
+	words:   "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from function if in param process return switch throw trap try until using var while workflow|bool byte char decimal double float int long object string hashtable scriptblock psobject psmoduleinfo datetime timespan guid regex version uri xml securestring credential semver pscredential|$null|$true $false",
 	lineCmt: cmtHash,
 	block:   blkPS,
 	strRule: strSet20,
@@ -411,13 +404,9 @@ var vimLang = &Language{
 // lispLang is Common Lisp and Emacs Lisp, whose :keywords and lists share one
 // shape. Scheme uses its own table (schemeLang).
 var lispLang = &Language{
-	name:   "lisp",
-	extIdx: 102,
-	words: "define define-syntax syntax-rules lambda let let* letrec if cond else and or not " +
-		"begin do quote quasiquote unquote unquote-splicing set! delay force cons car cdr " +
-		"list reverse append length map apply eval display error defun defmacro defvar " +
-		"defparameter defconstant setq setf progn when unless loop dolist dotimes catch " +
-		"throw block return-from return||nil",
+	name:     "lisp",
+	extIdx:   102,
+	words:    "define define-syntax syntax-rules lambda let let* letrec if cond else and or not begin do quote quasiquote unquote unquote-splicing set! delay force defun defmacro defvar defparameter defconstant setq setf progn when unless loop dolist dotimes catch throw block return-from return||nil|||abs acons append apply apply-map aref arrayp ash assoc atom boole butlast caar caddr cadr car cdar cdddr cddr cdr ceiling char char-code characterp close code-char coerce complement compose concatenate cons consp constantly cos count delete display elt endp eq eql equal equalp error eval evenp exp expt find floatp floor format funcall functionp gcd gethash hash-table identity integerp last lcm length list list* listp log logand logior lognot logxor make-array make-hash-table make-instance make-string map mapc mapcan mapcar maphash max member merge min minusp mod multiple-value-bind multiple-value-list nconc nreverse nth nthcdr null numberp oddp open pairlis plusp position prin1 princ print rassoc read read-from-string read-line rem remhash remove reverse round search sin slot-value sort sqrt stable-sort string string-equal string< string= string> stringp subseq subst subst-if subtypep symbolp tan terpri truncate type-of typep values vector with-accessors with-open-file with-slots write-to-string zerop",
 	lineCmt:  cmtSemi,
 	block:    blkLisp,
 	strRule:  strSet7,
@@ -477,11 +466,9 @@ var rakuLang = &Language{
 }
 
 var luauLang = &Language{
-	name:   "luau",
-	extIdx: 106,
-	words: "and break continue do else elseif end export for function if in local not or repeat " +
-		"return then type typeof until while|any boolean buffer never number string thread " +
-		"unknown userdata vector|nil|true false",
+	name:    "luau",
+	extIdx:  106,
+	words:   "and break continue do else elseif end export for function if in local not or repeat return then type typeof until while|any boolean buffer never number string thread unknown userdata vector|nil|true false||assert error getmetatable ipairs pairs pcall print require select setmetatable tonumber tostring warn xpcall _G _VERSION bit32 coroutine os math task debug utf8 table self",
 	lineCmt: cmtDash,
 	block:   blkLua,
 	strRule: strSet24,

@@ -305,6 +305,7 @@ const (
 	pfBackslashCmd     = uint64(lfBackslashCmd)
 	pfNumSuffix        = uint64(lfNumSuffix)
 	pfLineStrBackslash = uint64(lfLineStrBackslash)
+	pfNeutralPunct     = uint64(lfNeutralPunct)
 )
 
 const (
@@ -867,6 +868,16 @@ func (l *Language) buildPrepared() *prepared {
 	if p.lits&(litChar|litSized) != 0 {
 		p.dispatch['\''] = dispSpecial
 	}
+	if l == sqlLang || l == verilogLang {
+		p.dispatch['@'] = dispSpecial
+	}
+	if l == sqlLang {
+		p.dispatch['`'] = dispSpecial
+		p.dispatch['['] = dispSpecial
+	}
+	if l == verilogLang {
+		p.dispatch['$'] = dispSpecial
+	}
 	if p.lits&(litJS|litCSS) != 0 {
 		p.dispatch['#'] = dispSpecial
 	}
@@ -875,6 +886,7 @@ func (l *Language) buildPrepared() *prepared {
 	}
 	if p.lits&litRuby != 0 {
 		p.dispatch['?'] = dispSpecial
+		p.dispatch['%'] = dispSpecial
 	}
 	if p.lits&litCSS != 0 {
 		p.dispatch['!'] = dispSpecial

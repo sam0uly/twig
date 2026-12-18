@@ -270,7 +270,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  haskellLang,
 			lines: []string{"main :: IO ()"},
 			want: [][]tok{{
-				{Operator, "::"}, {Type, "IO"}, {Punct, "("}, {Punct, ")"},
+				{Function, "main"}, {Operator, "::"}, {Type, "IO"}, {Punct, "("}, {Punct, ")"},
 			}},
 		},
 		{
@@ -399,7 +399,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  tclLang,
 			lines: []string{"proc greet {name} {"},
 			want: [][]tok{{
-				{Keyword, "proc"}, {Punct, "{"}, {Punct, "}"}, {Punct, "{"},
+				{Keyword, "proc"}, {Function, "greet"}, {Punct, "{"}, {Punct, "}"}, {Punct, "{"},
 			}},
 		},
 		{

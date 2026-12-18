@@ -1,9 +1,5 @@
 package crayon
 
-import (
-	"samouly.fun/twig/crayon/internal/slab"
-)
-
 // stringBodyEnd returns the byte offset before the closing delimiter of a
 // closed string span [bodyStart, end).
 func stringBodyEnd(src string, bodyStart, end int, rule *stringRule, triple bool) int {
@@ -941,13 +937,13 @@ func appendChildDepth(dst []Span, inner *Language, src string, from, to, depth i
 	}
 	prev := len(dst)
 	if inner.hasFlag(lfMarkup) {
-		dst, _ = inner.lineMarkup(dst, src[from:to], 0, slab.TokenMax)
+		dst, _ = inner.lineMarkup(dst, src[from:to], 0, emitAll)
 	} else {
 		initSt := scanState(0)
 		if inner.hasFlag(lfRegex) || inner.hasFlag(lfJSX) {
 			initSt = stateExpr
 		}
-		dst, _ = inner.lineJS(dst, src[from:to], 0, initSt, nil, nil, depth, slab.TokenMax)
+		dst, _ = inner.lineJS(dst, src[from:to], 0, initSt, nil, nil, depth, emitAll)
 	}
 	for k := prev; k < len(dst); k++ {
 		dst[k].Start += int32(from)

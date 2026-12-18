@@ -159,6 +159,18 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		cls := Plain
 		end := i + 1
 		switch {
+		case inTag && (c == ':' || c == '@' || c == '.' || c == '#') && i+1 < n && isIdentStart(src[i+1]):
+			end = scanIdent(src, i+1, hyphen, 0)
+			for end+1 < n && src[end] == '.' && isIdentStart(src[end+1]) {
+				end = scanIdent(src, end+1, hyphen, 0)
+			}
+			if vue {
+				attrVue = vueAttrName(src, i, end)
+			}
+			cls = Key
+			if p.l != xmlLang {
+				cls = Attribute
+			}
 		case isIdentStart(c):
 			end = scanIdent(src, i, hyphen, 0)
 			if vue {
@@ -512,6 +524,12 @@ func mustacheClose(src string, from, limit int) int {
 func vueAttrName(src string, i, end int) bool {
 	if end-i >= 2 && src[i] == 'v' && src[i+1] == '-' {
 		return true
+	}
+	if i < len(src) {
+		switch src[i] {
+		case ':', '@', '#', '.':
+			return true
+		}
 	}
 	if i > 0 {
 		switch src[i-1] {

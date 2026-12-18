@@ -1,9 +1,5 @@
 package crayon
 
-import (
-	"samouly.fun/twig/crayon/internal/slab"
-)
-
 // lineCSSFast is a register-resident single-line scanner for CSS. It mirrors
 // the generic scanner's CSS rules for comments, strings, numbers, identifiers,
 // selectors, custom properties, at-rules, hex colors, and url() calls, falling
@@ -27,7 +23,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				return dst, stateBlock
 			}
 		} else {
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		}
 	}
 
@@ -56,7 +52,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 	for uint(i) < uint(n) {
 		c := src[i]
 		if c == '?' {
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		}
 		switch c {
 		case ' ', '\t', '\r':
@@ -68,7 +64,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 		case '/':
 			if uint(i+1) < uint(n) && src[i+1] == '/' {
 				if i > 0 && src[i-1] == ':' {
-					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 				}
 				if uint(pos) < uint(len(out)) {
 					out[pos] = Span{int32(i), int32(n), Comment}
@@ -78,7 +74,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			}
 			if uint(i+1) < uint(n) && src[i+1] == '*' {
 				if p.has(pfDocBlock) && isDocBlock(src[i:], "/*", "*/") {
-					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 				}
 				if k := strIndex(src[i+2:], "*/"); k >= 0 {
 					end = i + 2 + k + 2
@@ -88,14 +84,14 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				dst = pushSpan(out[:pos], i, n, Comment)
 				return dst, stateBlock
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '"', '\'':
 			q := c
 			j := i + 1
 			for uint(j) < uint(n) {
 				b := src[j]
 				if b == '\\' {
-					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 				}
 				if b == q {
 					break
@@ -103,7 +99,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				j++
 			}
 			if uint(j) >= uint(n) {
-				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 			}
 			end = j + 1
 			if keySep != 0 && keyFollows(src, end, keySep) {
@@ -127,7 +123,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				cls = Key
 				goto emit
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '-':
 			if uint(i+2) < uint(n) && src[i+1] == '-' && isIdentStart(src[i+2]) {
 				end = scanIdent(src, i+2, true, 0)
@@ -137,14 +133,14 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				}
 				goto emit
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '@':
 			if uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
 				end = scanIdent(src, i+1, true, 0)
 				cls = Keyword
 				goto emit
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '$':
 			if e := scanVar(src, i, p.has(pfVars)); e > 0 {
 				end = e
@@ -154,14 +150,14 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				}
 				goto emit
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '!':
 			if foldAt(src, i+1, "important") && (i+10 == n || !isIdentCont(src[i+10])) {
 				end = i + 10
 				cls = Keyword
 				goto emit
 			}
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		}
 		switch disp[c] {
 		case dispSpace:
@@ -179,7 +175,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				var emitted bool
 				var dst2 []Span
 				var nextI int
-				dst2, cls, nextI, emitted = scanCSSIdent(out[:pos], src, i, end, cls, slab.TokenMax)
+				dst2, cls, nextI, emitted = scanCSSIdent(out[:pos], src, i, end, cls, emitAll)
 				if emitted {
 					out = dst2[:cap(dst2)]
 					pos = len(dst2)
@@ -233,7 +229,7 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			cls = Number
 			goto emit
 		default:
-			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, slab.TokenMax)
+			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		}
 	emit:
 		if uint(pos) < uint(len(out)) {

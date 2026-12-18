@@ -2,9 +2,11 @@ package crayon
 
 import (
 	"strings"
-
-	"samouly.fun/twig/crayon/internal/slab"
 )
+
+// emitAll is the sentinel maxEmit value that allows spans at any byte offset
+// on a line (up to the int32 Span limit).
+const emitAll = 1<<31 - 1
 
 //go:noinline
 func appendSpanGrow(dst []Span, start, end int, cls Class) []Span {
@@ -41,14 +43,14 @@ func (l *Language) line(dst []Span, src string, st scanState) ([]Span, scanState
 		return dst, 0
 	}
 	if !l.hasFlag(lfJSX) && !l.hasFlag(lfMarkup) {
-		return l.lineJS(dst, src, 0, st, nil, nil, 0, slab.TokenMax)
+		return l.lineJS(dst, src, 0, st, nil, nil, 0, emitAll)
 	}
-	return l.scanLine(dst, src, st, nil, nil, slab.TokenMax)
+	return l.scanLine(dst, src, st, nil, nil, emitAll)
 }
 
 // scanLine is like line, adding the scanner's raw-delimiter table and lazy
-// heredoc queue. maxEmit caps emitted spans by start offset (slab.TokenMax for
-// normal lines, -1 when only advancing scanner state).
+// heredoc queue. maxEmit caps emitted spans by start offset (emitAll for
+// unlimited spans, -1 when only advancing scanner state).
 func (l *Language) scanLine(dst []Span, src string, st scanState, dels *[]string, hds **heredocSet, maxEmit int) ([]Span, scanState) {
 	if l == nil {
 		return dst, 0
@@ -118,6 +120,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 	keySep := p.keySep
 	lits := p.lits
 	jsx := l.hasFlag(lfJSX)
+	neutralPunct := p.has(pfNeutralPunct)
 	inExpr := jsx && st.mode() == modeExpr
 	brace := 0
 	if inExpr {
@@ -188,6 +191,11 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 	dockerFrom := false
 	dockerChain := uint8(0) // 1: ONBUILD next instruction; 2: HEALTHCHECK CMD/NONE
 	hasRaw := p.has(pfHasRaw)
+	isShell := l == shellLang
+	shellCmd := isShell
+	shellWantIn := false
+	shellFuncName := false
+	shellCond := false
 
 	for i < n {
 		c := src[i]
@@ -466,8 +474,49 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			if l == rubyLang || l == elixirLang {
 				cls = String
 			}
+			if l == rubyLang && end < n && (src[end] == '?' || src[end] == '!') &&
+				(end+1 >= n || !identContTable[src[end+1]]) {
+				end++
+			}
 			dst = emitCold(dst, i, end, cls, maxEmit)
 			i = end
+			continue
+		}
+		if l == sqlLang && c == '@' && i+1 < n && (isIdentStart(src[i+1]) || src[i+1] == '@') {
+			j := i + 1
+			if src[j] == '@' {
+				j++
+			}
+			if j < n && isIdentStart(src[j]) {
+				end := scanIdent(src, j, false, 0)
+				dst = emitCold(dst, i, end, Constant, maxEmit)
+				i = end
+				continue
+			}
+		}
+		if l == sqlLang && (c == '`' || c == '[') {
+			closeCh := c
+			if c == '[' {
+				closeCh = ']'
+			}
+			if c == '`' || (i+1 < n && (isIdentStart(src[i+1]) || src[i+1] == '_')) {
+				if k := strIndexByte(src[i+1:], closeCh); k >= 0 {
+					end := i + 1 + k + 1
+					dst = emitCold(dst, i, end, String, maxEmit)
+					i = end
+					continue
+				}
+			}
+		}
+		if l == verilogLang && c == '$' && i+1 < n && isIdentStart(src[i+1]) {
+			end := scanIdent(src, i+1, false, 0)
+			dst = emitCold(dst, i, end, Builtin, maxEmit)
+			i = end
+			continue
+		}
+		if l == verilogLang && c == '@' {
+			dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			i++
 			continue
 		}
 		if c == '$' && (p.has(pfVars) || lits&(litShell|litMake) != 0) {
@@ -593,6 +642,22 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 		continue
 
 	handlePunct:
+		if isShell {
+			if c == '[' && i+1 < n && src[i+1] == '[' {
+				dst = emitCold(dst, i, i+2, Keyword, maxEmit)
+				i += 2
+				shellCond = true
+				shellCmd = false
+				continue
+			}
+			if c == ']' && shellCond && i+1 < n && src[i+1] == ']' {
+				dst = emitCold(dst, i, i+2, Keyword, maxEmit)
+				i += 2
+				shellCond = false
+				shellCmd = false
+				continue
+			}
+		}
 		if l == asmLang && c == '.' && i+1 < n && isIdentStart(src[i+1]) {
 			end := scanIdent(src, i+1, false, 0)
 			cls := Function
@@ -663,13 +728,40 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 			}
 		}
-		if l != markdownLang && l != rstLang && l != asciidocLang {
+		if isShell {
+			switch c {
+			case ';', '&', '|':
+				shellCmd = true
+				shellWantIn = false
+				shellCond = false
+			case '{':
+				shellCmd = true
+			case ')', '}':
+				shellCmd = false
+			}
+		}
+		if !neutralPunct && l != markdownLang && l != rstLang && l != asciidocLang {
 			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 		}
 		i++
 		continue
 
 	handleOp:
+		if isShell && !shellCond && (c == '<' || c == '>') && i+1 < n && src[i+1] == '(' {
+			dst = emitCold(dst, i, i+2, Punct, maxEmit)
+			i += 2
+			shellCmd = true
+			continue
+		}
+		if isShell && shellCond && c == '-' && i+1 < n && isASCIILetter(src[i+1]) {
+			end := i + 2
+			for end < n && identContTable[src[end]] {
+				end++
+			}
+			dst = emitCold(dst, i, end, Operator, maxEmit)
+			i = end
+			continue
+		}
 		if l == forthLang && c == ':' {
 			dst = emitCold(dst, i, i+1, Keyword, maxEmit)
 			i++
@@ -744,7 +836,13 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 					afterCase = false
 				}
 			}
-			dst = emitCold(dst, i, end, Operator, maxEmit)
+			if !neutralPunct {
+				dst = emitCold(dst, i, end, Operator, maxEmit)
+			}
+			if isShell && !shellCond && (c == '|' || c == '&') {
+				shellCmd = true
+				shellWantIn = false
+			}
 			i = end
 			continue
 		}
@@ -761,6 +859,73 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 
 	scanIdentFull:
 		end := scanIdent(src, i, p.has(pfHyphen), lits)
+		if l == watLang && end < n && src[end] == '.' {
+			for end < n && src[end] == '.' && end+1 < n && (isIdentStart(src[end+1]) || isDigit(src[end+1])) {
+				end = scanIdent(src, end+1, p.has(pfHyphen), lits)
+			}
+			dst = emitCold(dst, i, end, Builtin, maxEmit)
+			i = end
+			continue
+		}
+		if isShell {
+			w := src[i:end]
+			if end < n && src[end] == '=' && (end+1 >= n || src[end+1] != '=') &&
+				(i <= first || isSpaceByte(src[i-1]) || src[i-1] == ';' || src[i-1] == '&' || src[i-1] == '|' || src[i-1] == '(' || src[i-1] == '{') {
+				dst = emitCold(dst, i, end, Key, maxEmit)
+				shellCmd = false
+				i = end
+				continue
+			}
+			if shellFuncName {
+				shellFuncName = false
+				shellCmd = false
+				dst = emitCold(dst, i, end, Function, maxEmit)
+				i = end
+				continue
+			}
+			if shellCond {
+				i = end
+				continue
+			}
+			if shellCmd {
+				cls := Plain
+				if c2, ok := p.lookupWord(w); ok && c2 != ctxSentinel {
+					cls = c2
+				} else if end < n && src[end] == '(' {
+					cls = Function
+				}
+				switch w {
+				case "if", "then", "do", "else", "elif", "while", "until", "time":
+					shellCmd = true
+				case "for", "select", "case":
+					shellWantIn = true
+					shellCmd = false
+				case "function":
+					shellFuncName = true
+					shellCmd = false
+				case "in":
+					shellCmd = false
+					if shellWantIn {
+						shellWantIn = false
+					}
+				default:
+					shellCmd = false
+				}
+				if cls != Plain {
+					dst = emitCold(dst, i, end, cls, maxEmit)
+				}
+				i = end
+				continue
+			}
+			if shellWantIn && w == "in" {
+				shellWantIn = false
+				dst = emitCold(dst, i, end, Keyword, maxEmit)
+				i = end
+				continue
+			}
+			i = end
+			continue
+		}
 		if (l == turtleLang || l == sparqlLang) && end < n && src[end] == ':' && (end+1 >= n || src[end+1] != ':') {
 			dst = emitCold(dst, i, end+1, Type, maxEmit)
 			i = end + 1
@@ -1183,6 +1348,26 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 			return dst, end, nextSt, true, true
 		}
 		return dst, end, 0, true, false
+	}
+	if lits&litShell != 0 && i+2 < n && src[i+1] == '(' && src[i+2] == '(' {
+		if end := scanShellArithClose(src, i+3); end > 0 {
+			if i <= maxEmit {
+				dst = pushSpan(dst, i, i+3, Punct)
+				dst = appendShellArith(dst, src, i+3, end-2, maxEmit)
+				dst = pushSpan(dst, end-2, end, Punct)
+			}
+			return dst, end, 0, true, false
+		}
+	}
+	if lits&litShell != 0 && i+1 < n && src[i+1] == '(' {
+		if close := scanInterpClose(src, i+2, n, '(', ')', false, false); close >= 0 {
+			if i <= maxEmit {
+				dst = pushSpan(dst, i, i+2, Punct)
+				dst = appendChildDepth(dst, shellLang, src, i+2, close, depth+1)
+				dst = pushSpan(dst, close, close+1, Punct)
+			}
+			return dst, close + 1, 0, true, false
+		}
 	}
 	if lits&litShell != 0 && i+1 < n && src[i+1] == '\'' {
 		end, closed, special := scanString(src, i+2, &shellAnsiCRule, false, interpNone, lits, false, false)
@@ -1817,7 +2002,28 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 			return Type
 		}
 	} else if class, ok := p.lookupWord(word); ok {
-		return class
+		if p.has(pfIsLisp) && class == Builtin {
+			// Core Lisp/Clojure procedures are Builtin only in call-head position;
+			// parameters and data names that share a procedure spelling stay Plain.
+			if start > 0 && src[start-1] == '(' && (start < 2 || src[start-2] != '(') {
+				return Builtin
+			}
+		} else {
+			return class
+		}
+	}
+	if l == haskellLang && haskellFuncHead(src, start, end, first) {
+		return Function
+	}
+	if l == objcLang {
+		if end < len(src) && src[end] == ':' && (end+1 >= len(src) || src[end+1] != ':') &&
+			!prevWordIs(src, start, "case") && !prevWordIs(src, start, "default") &&
+			!prevWordIs(src, start, "goto") {
+			return Function
+		}
+		if start > 0 && src[start-1] == '(' && isObjCMemoryAttr(word) {
+			return Keyword
+		}
 	}
 	switch p.lookupPost {
 	case postForth:
@@ -1916,6 +2122,10 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		if isCall {
 			return Function
 		}
+	}
+	// Single-letter C++ template type parameters (T, N, K, V, ...).
+	if (l == cppLang || l == cudaLang) && end-start == 1 && word[0] >= 'A' && word[0] <= 'Z' {
+		return Type
 	}
 	// C# generic type parameters (single capital like T, or T-prefixed like TKey/T1).
 	if p.has(pfCsGenerics) && word[0] >= 'A' && word[0] <= 'Z' {
@@ -3337,3 +3547,71 @@ func isPunct(c byte) bool { return charClass[c]&ccPunct != 0 }
 
 // isASCIILetter reports whether c is an unaccented letter.
 func isASCIILetter(c byte) bool { return charClass[c]&ccLetter != 0 }
+
+// scanShellArithClose finds the matching '))' that closes a shell arithmetic
+// expansion whose body starts at from, returning the offset just past '))'.
+func scanShellArithClose(src string, from int) int {
+	depth := 0
+	for k := from; k < len(src); k++ {
+		switch src[k] {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 && k+1 < len(src) && src[k+1] == ')' {
+				return k + 2
+			}
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return 0
+}
+
+// appendShellArith tokenizes the simple arithmetic expression inside $((...)).
+func appendShellArith(dst []Span, src string, from, to, maxEmit int) []Span {
+	for i := from; i < to; {
+		c := src[i]
+		if isSpaceByte(c) {
+			i++
+			continue
+		}
+		if c == '$' {
+			if end := scanVar(src, i, false); end > 0 && end <= to {
+				dst = emitCold(dst, i, end, Constant, maxEmit)
+				i = end
+				continue
+			}
+		}
+		if isDigit(c) {
+			if end := scanNumber(src, i, 0, false); end > i && end <= to {
+				dst = emitCold(dst, i, end, Number, maxEmit)
+				i = end
+				continue
+			}
+		}
+		if isIdentStart(c) {
+			if end := scanIdent(src, i, false, 0); end > i && end <= to {
+				dst = emitCold(dst, i, end, Constant, maxEmit)
+				i = end
+				continue
+			}
+		}
+		if isOp(c) {
+			end := i + 1
+			for end < to && isOp(src[end]) {
+				end++
+			}
+			dst = emitCold(dst, i, end, Operator, maxEmit)
+			i = end
+			continue
+		}
+		if isPunct(c) {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
+			i++
+			continue
+		}
+		i++
+	}
+	return dst
+}

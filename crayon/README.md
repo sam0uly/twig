@@ -145,7 +145,7 @@ all  := crayon.Languages()                                 // all 100 built-in *
 - **`Class`:** `Plain`, `Keyword`, `Type`, `Function`, `String`, `Escape`, `Number`, `Constant`, `Boolean`, `Key`, `Tag`, `Comment`, `Doc`, `Operator`, `Punct` (`ClassCount` gives the enum size for sizing palette arrays).
 - **`Span`:** `{ Start, End int32; Class Class }` — half-open byte offsets into the scanned line (`Span.Pack()` encodes into a `Token`).
 - **`Token`:** 32-bit packed representation storing 14 bits for `Start`, 14 bits for length, and 4 bits for `Class` (`Unpack()`, `Start()`, `End()`, `Class()`, `Span()`).
-  - Packed `Token` storage covers byte offsets and lengths up to `16,383` bytes per line; bytes past that stay `Plain`.
+  - `Span` APIs (`ScanLine`, `Tokenize`) emit spans across the full line. Packed `Token`/`Index` storage covers start offsets up to `16,383` bytes and lengths up to `8,192` bytes per token; spans starting past `16,383` are omitted from a packed `Index`.
   - Calling `SetMaxLineBytes(n)` suppresses emission for lines longer than `n` bytes while still updating multiline comment/string state.
 - **Checkpoints (`Cursor`):** The zero `Cursor{}` represents start-of-file state. `Cursor.Equal(other)` rejects cross-language cursors and cursors whose `Degraded()` flag is set.
 

@@ -214,15 +214,10 @@ func TestLineClasses(t *testing.T) {
 			lang: jsonLang,
 			src:  `{"a": 1, "b": true}`,
 			want: []tok{
-				{Punct, "{"},
 				{Key, `"a"`},
-				{Operator, ":"},
 				{Number, "1"},
-				{Punct, ","},
 				{Key, `"b"`},
-				{Operator, ":"},
 				{Boolean, "true"},
-				{Punct, "}"},
 			},
 		},
 		{

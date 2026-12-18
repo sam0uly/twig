@@ -2,8 +2,6 @@ package crayon
 
 import (
 	"strings"
-
-	"samouly.fun/twig/crayon/internal/slab"
 )
 
 // A Scanner tokenizes a single source document one line at a time while
@@ -14,8 +12,8 @@ import (
 // All methods are safe to call on a nil *Scanner, acting as no-ops and returning
 // zero values. A Scanner is not safe for concurrent use by multiple goroutines.
 //
-// Spans starting past byte 16,383 on a line are omitted while scanner state
-// continues to advance across the full line.
+// ScanLine and Tokenize emit spans across the entire line; only packed
+// [Token] storage in [Index] is limited to 16,383-byte start offsets.
 type Scanner struct {
 	lang *Language
 	p    *prepared
@@ -77,7 +75,7 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 	if s == nil {
 		return dst
 	}
-	if !s.degraded && len(line) <= slab.TokenMax && (s.maxLineBytes <= 0 || len(line) <= s.maxLineBytes) {
+	if !s.degraded && (s.maxLineBytes <= 0 || len(line) <= s.maxLineBytes) {
 		// Fast path for active heredoc body lines (e.g. Bash <<EOF).
 		if s.in.depth == 0 && s.st.inHeredoc() && s.hd != nil && s.hd.n > 0 {
 			slot := &s.hd.slots[s.hd.q[0]]
@@ -220,7 +218,7 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 					return dst
 				}
 				if s.p.hd == hdNone && !s.lang.hasFlag(lfJSX|lfMarkup) {
-					dst, s.st = s.lang.lineJSPrepared(s.p, dst, line, 0, s.st, &s.dels, nil, 0, slab.TokenMax)
+					dst, s.st = s.lang.lineJSPrepared(s.p, dst, line, 0, s.st, &s.dels, nil, 0, emitAll)
 					if s.st&^stateExpr != 0 {
 						s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
 					}

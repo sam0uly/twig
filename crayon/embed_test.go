@@ -155,8 +155,7 @@ func TestVueAttributeExpression(t *testing.T) {
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
 		{Punct, "<"},
 		{Tag, "div"},
-		{Operator, ":"},
-		{Attribute, "class"},
+		{Attribute, ":class"},
 		{Operator, "="},
 		{Punct, `"`},
 		{Operator, "?"},
@@ -207,7 +206,7 @@ func TestVueAttributesOffInHTML(t *testing.T) {
 	lines := []string{`<div :class="a + b">`}
 	idx := indexLines(t, Detect("x.html", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {Punct, `"`}, {String, "a + b"}, {Punct, `"`}, {Punct, ">"},
+		{Punct, "<"}, {Tag, "div"}, {Attribute, ":class"}, {Operator, "="}, {Punct, `"`}, {String, "a + b"}, {Punct, `"`}, {Punct, ">"},
 	}) {
 		t.Fatalf("html attribute value = %v", got)
 	}
@@ -222,7 +221,7 @@ func TestVueMultiLineExpressionFallsBack(t *testing.T) {
 	}
 	idx := indexLines(t, Detect("comp.vue", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Punct, "<"}, {Tag, "div"}, {Operator, ":"}, {Attribute, "class"}, {Operator, "="}, {String, `"a ?`},
+		{Punct, "<"}, {Tag, "div"}, {Attribute, ":class"}, {Operator, "="}, {String, `"a ?`},
 	}) {
 		t.Fatalf("multi-line expression opener = %v", got)
 	}

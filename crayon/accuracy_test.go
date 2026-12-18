@@ -814,15 +814,21 @@ func TestAuditRegressions(t *testing.T) {
 			t.Fatalf("clamped[1] = (%d,%d,%v), want (%d,%d,Comment)", s, e, cls, slab.TokenMaxLen, slab.TokenMax)
 		}
 
-		// Huge minified line keeps EOL comment state without emitting past slab.TokenMax.
-		sp, st := goLang.line(nil, strings.Repeat("a + ", 5000)+"/* open", 0)
+		// Huge minified line keeps open block comment state and emits spans
+		// past slab.TokenMax (only packed Index tokens are capped).
+		longMin := strings.Repeat("a + ", 5000) + "/* open"
+		sp, st := goLang.line(nil, longMin, 0)
 		if !st.inBlock() {
 			t.Fatalf("expected open block comment state past slab.TokenMax")
 		}
+		sawPast := false
 		for _, s := range sp {
 			if s.Start > slab.TokenMax {
-				t.Fatalf("span past slab.TokenMax: %v", s)
+				sawPast = true
 			}
+		}
+		if !sawPast {
+			t.Fatalf("expected spans past slab.TokenMax on %d-byte line", len(longMin))
 		}
 	})
 }
@@ -1070,6 +1076,58 @@ func TestTypeDeclarationNames(t *testing.T) {
 			spans, _ := test.lang.line(nil, test.src, 0)
 			if got := tokens(test.src, spans); !equalTokens(got, test.want) {
 				t.Fatalf("tokens = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestJSONNeutralPunctuation(t *testing.T) {
+	// JSON/JSON5 keep keys, strings, numbers, booleans, and comments colored
+	// while delimiters/operators stay Plain, matching the reference query.
+	cases := []struct {
+		name string
+		lang *Language
+		src  string
+		want []tok
+	}{
+		{"json", jsonLang, `{"a": [1, -2, true, null], "b": "x"} // tail`, []tok{
+			{Key, `"a"`},
+			{Number, "1"},
+			{Number, "2"},
+			{Boolean, "true"},
+			{Constant, "null"},
+			{Key, `"b"`},
+			{String, `"x"`},
+			{Comment, "// tail"},
+		}},
+		{"json5", json5Lang, `{ key: 'val', n: -Infinity, ok: true } // c`, []tok{
+			{Constant, "key"}, {String, "'val'"}, {Constant, "Infinity"}, {Boolean, "true"}, {Comment, "// c"},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, generic := range []bool{false, true} {
+				oldFS := tc.lang.fastScan
+				oldP := tc.lang.p.Load()
+				if generic {
+					tc.lang.fastScan = fsNone
+				}
+				tc.lang.p.Store(nil)
+				s := NewScanner(tc.lang)
+				sp := s.ScanLine(nil, tc.src)
+				tc.lang.fastScan = oldFS
+				tc.lang.p.Store(oldP)
+				got := tokens(tc.src, sp)
+				for _, w := range tc.want {
+					if !hasTok(got, w) {
+						t.Fatalf("generic=%v missing %v in %v", generic, w, got)
+					}
+				}
+				for _, s := range sp {
+					if s.Class == Punct || s.Class == Operator {
+						t.Fatalf("generic=%v emitted %v for %q", generic, s, tc.src[s.Start:s.End])
+					}
+				}
 			}
 		})
 	}

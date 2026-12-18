@@ -19,6 +19,7 @@ const (
 	cmtDotDot
 	cmtDblPercent
 	cmtBackslash
+	cmtDashHash
 )
 
 var lineCmtPairs = [...][2]string{
@@ -39,6 +40,7 @@ var lineCmtPairs = [...][2]string{
 	cmtDotDot:     {"..", ""},
 	cmtDblPercent: {"%%", ""},
 	cmtBackslash:  {"\\ ", ""},
+	cmtDashHash:   {"--", "#"},
 }
 
 // Doc comment preset indices for Language.docCmt.
@@ -279,6 +281,7 @@ var (
 	phpPageEmbeds = []embedRule{
 		{Open: "<?php", Close: "?>", Lang: phpLang},
 		{Open: "<?=", Close: "?>", Lang: phpLang},
+		{Open: "<?", Close: "?>", Lang: phpLang},
 		{Open: "<script", Close: "</script", Lang: javascriptLang},
 		{Open: "<style", Close: "</style", Lang: cssLang},
 	}

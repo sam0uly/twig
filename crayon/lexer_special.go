@@ -333,7 +333,11 @@ func (l *Language) scanAtPrefix(p *prepared, dst []Span, src string, i int, st s
 				for end+1 < n && src[end] == '.' && (isIdentStart(src[end+1]) || (l == llvmLang && isDigit(src[end+1]))) {
 					end = scanIdent(src, end+1, false, 0)
 				}
-				return emitCold(dst, i, end, Attribute, maxEmit), end, 0, true, false
+				cls := Attribute
+				if l == lessLang && isCSSAtRule(src[idStart:end]) {
+					cls = Keyword
+				}
+				return emitCold(dst, i, end, cls, maxEmit), end, 0, true, false
 			}
 			if l == odinLang && start == i && i+1 < n && src[i+1] == '(' {
 				return emitCold(dst, i, i+1, Attribute, maxEmit), i + 1, 0, true, false
@@ -605,6 +609,12 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 		if lits&litCSS != 0 && i+2 < n && src[i+1] == '-' {
 			idStart, idHyphen, cls = i+2, true, Constant
 		}
+	case '%':
+		if lits&litRuby != 0 && (i == 0 || !identContTable[src[i-1]]) {
+			if e, rcls := scanRubyPercent(src, i); e > 0 {
+				end, cls = e, rcls
+			}
+		}
 	case '$':
 		if lits&litDollar != 0 {
 			if end = scanDollarLit(src, i); end > 0 {
@@ -622,4 +632,63 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 		return emitCold(dst, i, end, cls, maxEmit), end, true
 	}
 	return dst, i, false
+}
+
+// scanRubyPercent scans a Ruby percent literal (%q{}, %Q{}, %w[], %W[], %i(),
+// %I(), %r{}, %x(), %s()) starting at '%', returning its end offset and class,
+// or 0 when src[i:] is an ordinary modulo operator.
+func scanRubyPercent(src string, i int) (int, Class) {
+	n := len(src)
+	j := i + 1
+	if j >= n {
+		return 0, Plain
+	}
+	kind := byte(0)
+	if isASCIILetter(src[j]) {
+		switch src[j] {
+		case 'q', 'Q', 'w', 'W', 'i', 'I', 'r', 's', 'x':
+			kind = src[j]
+			j++
+		default:
+			return 0, Plain
+		}
+	}
+	if j >= n || src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n' || isDigit(src[j]) {
+		return 0, Plain
+	}
+	open := src[j]
+	closeCh := open
+	switch open {
+	case '(':
+		closeCh = ')'
+	case '[':
+		closeCh = ']'
+	case '{':
+		closeCh = '}'
+	case '<':
+		closeCh = '>'
+	}
+	depth := 0
+	for k := j + 1; k < n; k++ {
+		c := src[k]
+		if c == '\\' && k+1 < n {
+			k++
+			continue
+		}
+		if open != closeCh && c == open {
+			depth++
+			continue
+		}
+		if c == closeCh {
+			if depth == 0 {
+				cls := String
+				if kind == 'r' {
+					cls = Regex
+				}
+				return k + 1, cls
+			}
+			depth--
+		}
+	}
+	return 0, Plain
 }

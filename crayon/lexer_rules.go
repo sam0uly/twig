@@ -515,6 +515,8 @@ func cssSelectorName(src string, i, end, n int) bool {
 	if k > 0 {
 		switch c := src[k-1]; {
 		case c == ',' || c == '{' || c == '}' || c == '>' || c == '+' || c == '~' || c == '*':
+		case c == '.' || c == '#':
+			// Class and id selectors are named by the following identifier.
 		case c == '/' && k > 1 && src[k-2] == '*':
 		default:
 			return false
@@ -560,7 +562,62 @@ func isDotPropLang(l *Language) bool {
 		l == swiftLang || l == juliaLang || l == ocamlLang || l == mojoLang ||
 		l == scalaLang || l == solidityLang || l == hclLang || l == powershellLang ||
 		l == nushellLang || l == zigLang || l == cLang || l == cppLang || l == objcLang ||
-		l == cudaLang || l == glslLang || l == hlslLang
+		l == cudaLang || l == glslLang || l == hlslLang || l == javaLang ||
+		l == jinjaExprLang || l == liquidExprLang || l == handlebarsExprLang
+}
+
+// haskellFuncHead reports whether src[start:end] is a line-leading Haskell
+// function name in a type signature (`foo ::`) or an equation with arguments
+// (`foo x =`).
+func haskellFuncHead(src string, start, end, first int) bool {
+	if start != first || start >= end {
+		return false
+	}
+	if src[start] < 'a' || src[start] > 'z' {
+		return false
+	}
+	j := end
+	for j < len(src) && isSpaceByte(src[j]) {
+		j++
+	}
+	if j >= len(src) {
+		return false
+	}
+	if j+1 < len(src) && src[j] == ':' && src[j+1] == ':' {
+		return true
+	}
+	switch src[j] {
+	case '=', '|', '.', ':':
+		return false
+	}
+	c := src[j]
+	return isIdentStart(c) || c == '(' || c == '['
+}
+
+// isObjCMemoryAttr reports whether w is an Objective-C property memory or
+// ownership attribute inside @property(...).
+func isObjCMemoryAttr(w string) bool {
+	switch w {
+	case "copy", "assign", "retain", "strong", "weak", "unsafe_unretained",
+		"nonatomic", "atomic", "readonly", "readwrite", "getter", "setter",
+		"class", "nullable", "nonnull", "null_resettable", "null_unspecified":
+		return true
+	}
+	return false
+}
+
+// isCSSAtRule reports whether w names a CSS/Less at-rule that stays a Keyword
+// rather than a Less @variable.
+func isCSSAtRule(w string) bool {
+	switch w {
+	case "charset", "import", "namespace", "media", "supports", "document",
+		"page", "font-face", "keyframes", "viewport", "counter-style",
+		"font-feature-values", "swash", "ornaments", "annotation", "stylistic",
+		"styleset", "character-variant", "property", "layer", "container",
+		"scope", "starting-style", "view-transition":
+		return true
+	}
+	return false
 }
 
 // classifyPostDot classifies an identifier that follows '.' (or '->' in C/C++)
@@ -576,6 +633,16 @@ func classifyPostDot(p *prepared, l *Language, src string, start, end int) Class
 		return Plain
 	}
 	if start > 0 && src[start-1] == '.' && (start < 2 || (src[start-2] != '.' && src[start-2] != '?')) {
+		if l == javaLang {
+			if hasWordBefore(src[:start], "import") || hasWordBefore(src[:start], "package") {
+				return Plain
+			}
+			switch src[start:end] {
+			case "var", "record", "sealed", "permits", "yield":
+				return Plain
+			}
+			return Property
+		}
 		if l == rubyLang {
 			if src[start] >= 'a' && src[start] <= 'z' && (end >= len(src) || src[end] != '=') {
 				return Function
@@ -1119,6 +1186,9 @@ func classifyLangPreCall(p *prepared, l *Language, src string, start, end, first
 			return Function
 		}
 	case preTcl:
+		if prevWordIs(src, start, "proc") {
+			return Function
+		}
 		if (word == "expr" || word == "puts") && tclCommandPosAllowBrace(src, start, first) {
 			return Function
 		}

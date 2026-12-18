@@ -32,7 +32,7 @@ func TestHeredocs(t *testing.T) {
 				{{Operator, "<<"}, {String, "EOF"}},
 				{{String, "hello "}, {Constant, "$WORLD"}},
 				{{String, "EOF"}},
-				{{Function, "echo"}, {Keyword, "done"}},
+				{{Function, "echo"}},
 			},
 		},
 		{

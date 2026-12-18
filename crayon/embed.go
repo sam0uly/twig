@@ -2,8 +2,6 @@ package crayon
 
 import (
 	"strings"
-
-	"samouly.fun/twig/crayon/internal/slab"
 )
 
 // embedFrame is one open embedded region on a side. The inner language keeps
@@ -148,6 +146,9 @@ func lineOpensUnclosedPHP(line string) bool {
 		} else if strHasPrefix(line[i:], "<?=") {
 			openEnd = i + 3
 		}
+		if openEnd < 0 && strHasPrefix(line[i:], "<?") && !foldAt(line, i, "<?xml") {
+			openEnd = i + 2
+		}
 		if openEnd >= 0 {
 			closeRel := findEmbedClose(line[openEnd:], 0, "?>", phpLang)
 			if closeRel < 0 {
@@ -185,7 +186,7 @@ func (s *Scanner) maxEmit() int {
 	if s.noEmit {
 		return -1
 	}
-	return slab.TokenMax
+	return emitAll
 }
 
 //go:noinline
@@ -193,7 +194,7 @@ func (s *Scanner) emitSpan(dst []Span, start, end int, class Class) []Span {
 	if s.noEmit {
 		return dst
 	}
-	return emitCold(dst, start, end, class, slab.TokenMax)
+	return emitCold(dst, start, end, class, emitAll)
 }
 
 //go:noinline
@@ -202,7 +203,7 @@ func (s *Scanner) emitTrimmedPunct(dst []Span, src string) []Span {
 		return dst
 	}
 	first, end := trimBlankBounds(src)
-	return emitCold(dst, first, end, Punct, slab.TokenMax)
+	return emitCold(dst, first, end, Punct, emitAll)
 }
 
 func hasInlineEmbed(host *Language) bool {
@@ -295,7 +296,7 @@ func (s *Scanner) scanFrameRange(dst []Span, f *embedFrame, src string, from, to
 		}
 		me := -1
 		if !s.noEmit {
-			me = slab.TokenMax - from
+			me = emitAll
 		}
 		prev := len(dst)
 		dst, f.state = f.hd.line(dst, f.lang, src[from:to], f.state, &s.dels, me)
@@ -751,7 +752,7 @@ func (s *Scanner) scanShifted(dst []Span, lang *Language, src string, from, to i
 	}
 	me := -1
 	if !s.noEmit {
-		me = slab.TokenMax - from
+		me = emitAll
 	}
 	prev := len(dst)
 	dst, st = lang.scanLine(dst, src[from:to], st, &s.dels, hds, me)
@@ -862,13 +863,13 @@ func (s *Scanner) scanHostFrom(dst []Span, host *Language, src string, base int,
 			if !s.noEmit {
 				first, end := trimBlankBounds(src)
 				delimEnd := min(first+bestFN, end)
-				dst = emitCold(dst, first, delimEnd, Punct, slab.TokenMax)
+				dst = emitCold(dst, first, delimEnd, Punct, emitAll)
 				tagStart := delimEnd
 				for tagStart < end && blank(src[tagStart]) {
 					tagStart++
 				}
 				if tagStart < end {
-					dst = emitCold(dst, tagStart, end, String, slab.TokenMax)
+					dst = emitCold(dst, tagStart, end, String, emitAll)
 				}
 			}
 			if bestFN > 0xffff {
@@ -1429,6 +1430,22 @@ func foldIndexAfter(src string, off int, needle string, needBoundary bool) int {
 // (`<?=`, `<%=`, `<%`, `<%#`) match directly before identifiers (`<?=foo()?>`).
 func openAt(src, open string) int {
 	if open == "" {
+		return -1
+	}
+	if open == "<?" {
+		off := 0
+		for off < len(src) {
+			rel := foldIndexAfter(src[off:], 0, open, false)
+			if rel < 0 {
+				return -1
+			}
+			at := off + rel
+			if foldAt(src, at, "<?xml") {
+				off = at + 2
+				continue
+			}
+			return at
+		}
 		return -1
 	}
 	return foldIndexAfter(src, 0, open, nameByte(open[len(open)-1]))

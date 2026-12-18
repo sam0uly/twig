@@ -419,6 +419,9 @@ const (
 	lfBackslashCmd
 	lfNumSuffix
 	lfLineStrBackslash
+	// lfNeutralPunct omits punctuation and operator spans so data languages
+	// keep only semantic tokens (keys, strings, numbers, booleans, comments).
+	lfNeutralPunct
 )
 
 // A Language is an opaque, immutable lexical definition for a source language.

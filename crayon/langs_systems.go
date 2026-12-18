@@ -204,7 +204,7 @@ var objcLang = &Language{
 	name:     "objc",
 	extIdx:   120,
 	base:     cLang,
-	words:    "|BOOL id SEL Class instancetype|nil Nil|YES NO",
+	words:    "|BOOL id SEL Class instancetype NSInteger NSUInteger CGFloat NSObject NSString NSArray NSDictionary NSNumber NSData NSDate NSURL NSException NSRange NSError NSMutableArray NSMutableDictionary NSMutableString NSSet NSOrderedSet NSCountedSet AVAudioPlayer UIView UIViewController|nil Nil|YES NO",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
@@ -254,19 +254,9 @@ var fortranLang = &Language{
 // verilogLang is Verilog and SystemVerilog together: one keyword list, since
 // SystemVerilog only adds to Verilog's.
 var verilogLang = &Language{
-	name:   "verilog",
-	extIdx: 123,
-	words: "always always_comb always_ff always_latch and assign automatic begin buf case casex " +
-		"casez cmos config const deassign default defparam disable else end endcase " +
-		"endfunction endgenerate endmodule endprimitive endspecify endtable endtask event " +
-		"for force forever fork function generate genvar if ifnone include initial inout " +
-		"input instance join localparam module nand negedge nmos nor not notif0 notif1 or " +
-		"output parameter pmos posedge primitive pull0 pull1 pulldown pullup rcmos realtime " +
-		"reg release repeat rnmos rpmos rtran rtranif0 rtranif1 scalared signed small " +
-		"specify specparam strong0 strong1 supply0 supply1 table task tran tranif0 tranif1 " +
-		"tri tri0 tri1 triand trior trireg unsigned use vectored wait wand weak0 weak1 while " +
-		"wire wor xnor xor|bit byte chandle int integer logic longint real shortint " +
-		"shortreal string struct time union void",
+	name:     "verilog",
+	extIdx:   123,
+	words:    "always always_comb always_ff always_latch and assign automatic begin buf case casex casez cmos config const deassign default defparam disable else end endcase endfunction endgenerate endmodule endprimitive endspecify endtable endtask event for force forever fork function generate genvar if ifnone include initial inout input instance join localparam module nand negedge nmos nor not notif0 notif1 or output parameter pmos posedge primitive pull0 pull1 pulldown pullup rcmos realtime reg release repeat rnmos rpmos rtran rtranif0 rtranif1 scalared signed small specify specparam strong0 strong1 supply0 supply1 table task tran tranif0 tranif1 tri tri0 tri1 triand trior trireg unsigned use vectored wait wand weak0 weak1 while wire wor xnor xor assert assume bind bins checker class clocking cover covergroup coverpoint cross endchecker endclass endclocking endpackage endprogram endgroup endproperty endsequence enum extends extern final foreach iff illegal_bins ignore_bins implements import inside interface local modport package packed priority program property protected pure rand randc randcase randsequence ref return sequence solve static tagged typedef unique var virtual wildcard with within|bit byte chandle int integer logic longint real shortint shortreal string struct time union void uwire interconnect nettype",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet7,

@@ -73,6 +73,7 @@ var json5Lang = &Language{
 	block:   blkC,
 	strRule: strSet3,
 	keySep:  ':',
+	flags:   lfNeutralPunct,
 }
 
 var scssLang = &Language{

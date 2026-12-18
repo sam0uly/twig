@@ -52,8 +52,7 @@ func TestMarkupProseIsPlain(t *testing.T) {
 		{"vue attribute", vueLang, `<div :class="c">`, []tok{
 			{Punct, "<"},
 			{Tag, "div"},
-			{Operator, ":"},
-			{Attribute, "class"},
+			{Attribute, ":class"},
 			{Operator, "="},
 			{Punct, `"`},
 			{Punct, `"`},
@@ -137,7 +136,7 @@ func TestDollarSpecialVars(t *testing.T) {
 			{Punct, "}"},
 			{Key, "w"},
 			{Operator, "="},
-			{Punct, "("},
+			{Punct, "$("},
 			{Punct, ")"},
 		}},
 		{"awk field", awkLang, `print $1, $NF`, []tok{
