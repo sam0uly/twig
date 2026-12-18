@@ -262,6 +262,10 @@ func allocCell(v float64, known bool) string {
 	return fmt.Sprintf("%.2f", v)
 }
 
+func prfCell(s harness.AccuracySummary, e int) string {
+	return fmt.Sprintf("%.1f/%.1f/%.1f", s.Precision[e], s.Recall[e], s.F1[e])
+}
+
 func printAccuracy(rep harness.AccuracyReport) {
 	fmt.Println("=== ACCURACY vs tree-sitter highlight queries (per-byte agreement over non-whitespace bytes) ===")
 	fmt.Printf("%-10s %6s %7s %9s %9s %9s %11s\n", "Suite", "Files", "Scored", "crayon", "glint", "chroma", "known(c/g/ch/ts)")
@@ -286,6 +290,45 @@ func printAccuracy(rep harness.AccuracyReport) {
 			fmt.Printf("%-10s %6d %8.2f%% %8.2f%% %8.2f%%\n", s.Suite, s.HighCovScored,
 				s.HighCovAvg[harness.EngineCrayon], s.HighCovAvg[harness.EngineGlint],
 				s.HighCovAvg[harness.EngineChroma])
+		}
+	}
+	fmt.Println("\nColored-byte coverage and precision/recall/F1 (mean colored coverage % per row; P/R/F1 micro-averaged over non-whitespace bytes; unknown languages count 0):")
+	fmt.Printf("%-10s %6s %8s %8s %8s %8s %9s %-17s %-17s %-17s\n",
+		"Suite", "Scored", "refCov%", "crCov%", "glCov%", "chCov%", "crCoarse%", "crayon P/R/F1", "glint P/R/F1", "chroma P/R/F1")
+	for _, s := range rep.Summary {
+		fmt.Printf("%-10s %6d %7.2f%% %7.2f%% %7.2f%% %7.2f%% %8.2f%% %-17s %-17s %-17s\n",
+			s.Suite, s.Scored, s.RefCoverageMean,
+			s.CoverageMean[harness.EngineCrayon], s.CoverageMean[harness.EngineGlint],
+			s.CoverageMean[harness.EngineChroma], s.AvgCoarse[harness.EngineCrayon],
+			prfCell(s, harness.EngineCrayon), prfCell(s, harness.EngineGlint), prfCell(s, harness.EngineChroma))
+	}
+	fmt.Println("Coarse rollup accuracy (AvgCoarse; Attribute folds into Directive, Builtin into Function):")
+	fmt.Printf("%-10s %6s %9s %9s %9s\n", "Suite", "Scored", "crayon", "glint", "chroma")
+	for _, s := range rep.Summary {
+		fmt.Printf("%-10s %6d %8.2f%% %8.2f%% %8.2f%%\n",
+			s.Suite, s.Scored,
+			s.AvgCoarse[harness.EngineCrayon], s.AvgCoarse[harness.EngineGlint], s.AvgCoarse[harness.EngineChroma])
+	}
+	var crayonConf []harness.ConfusionCell
+	for _, c := range rep.Confusion {
+		if c.Engine == harness.EngineCrayon {
+			crayonConf = append(crayonConf, c)
+		}
+	}
+	if len(crayonConf) > 0 {
+		total := 0
+		for _, c := range crayonConf {
+			total += c.Bytes
+		}
+		n := min(12, len(crayonConf))
+		fmt.Printf("\nTop %d crayon-vs-reference confusion pairs (non-whitespace bytes where coarse classes differ):\n", n)
+		fmt.Printf("%-14s -> %-14s %10s %7s\n", "ref", "crayon", "bytes", "share")
+		for _, c := range crayonConf[:n] {
+			share := 0.0
+			if total > 0 {
+				share = 100 * float64(c.Bytes) / float64(total)
+			}
+			fmt.Printf("%-14s -> %-14s %10d %6.1f%%\n", c.Ref, c.Got, c.Bytes, share)
 		}
 	}
 	low := harness.SortRowsLowestFirst(rep.Rows)
