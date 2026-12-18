@@ -1044,9 +1044,6 @@ func cFieldDeclName(src string, start, end int) bool {
 	default:
 		return false
 	}
-	if strIndexByte(src[:start], '{') < 0 {
-		return false
-	}
 	depth := 0
 	open := -1
 	paren := 0

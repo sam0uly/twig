@@ -147,7 +147,7 @@ func typstScanCode(l *Language, p *prepared, dst []Span, src string, start, dept
 		}
 		if isIdentStart(c) {
 			end := scanIdent(src, i, false, 0)
-			cls := l.classify(p, src, i, end, first, 0)
+			cls := l.classify(p, src, i, end, first, 0, false)
 			if cls != Plain {
 				dst = emitCold(dst, i, end, cls, maxEmit)
 			}

@@ -126,7 +126,11 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '-':
 			if uint(i+2) < uint(n) && src[i+1] == '-' && isIdentStart(src[i+2]) {
-				end = scanIdent(src, i+2, true, 0)
+				end = i + 3
+				for uint(end) < uint(n) && (identContTable[src[end]] ||
+					(src[end] == '-' && uint(end)+1 < uint(n) && identContTable[src[end+1]])) {
+					end++
+				}
 				cls = Constant
 				if keyFollowsCSS(src, end) {
 					cls = Key
@@ -136,7 +140,11 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		case '@':
 			if uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
-				end = scanIdent(src, i+1, true, 0)
+				end = i + 2
+				for uint(end) < uint(n) && (identContTable[src[end]] ||
+					(src[end] == '-' && uint(end)+1 < uint(n) && identContTable[src[end+1]])) {
+					end++
+				}
 				cls = Keyword
 				goto emit
 			}
@@ -164,7 +172,17 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			i++
 			continue
 		case dispIdent:
-			end = scanIdent(src, i, hyphen, lits)
+			end = i + 1
+			if hyphen {
+				for uint(end) < uint(n) && (identContTable[src[end]] ||
+					(src[end] == '-' && uint(end)+1 < uint(n) && identContTable[src[end+1]])) {
+					end++
+				}
+			} else {
+				for uint(end) < uint(n) && identContTable[src[end]] {
+					end++
+				}
+			}
 			cls = Plain
 			if ln := end - i; ln <= 31 && p.wordLenMask[c&63]&wordLenBit(ln) != 0 {
 				if c2, ok := p.lookupWord(src[i:end]); ok {
@@ -172,21 +190,59 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				}
 			}
 			if lits&litCSS != 0 && (cls == Plain || cls == Type) {
-				var emitted bool
-				var dst2 []Span
-				var nextI int
-				dst2, cls, nextI, emitted = scanCSSIdent(out[:pos], src, i, end, cls, emitAll)
-				if emitted {
-					out = dst2[:cap(dst2)]
-					pos = len(dst2)
-					i = nextI
-					continue
+				if i > 0 && (src[i-1] == ':' || src[i-1] == '[') {
+					if src[i-1] == '[' {
+						cls = Key
+					} else if cssSelectorFollow(src, end, n) {
+						cls = Tag
+					}
+				} else {
+					e := end - i
+					if e >= 2 && e <= 3 && (c == 'a' || c == 'o' || c == 'n') && cssMediaLogical(src, i, end, n) {
+						cls = Keyword
+					} else if uint(end) < uint(n) {
+						nb := src[end]
+						if nb == '(' || ((nb == ' ' || nb == '\t') && cssSpacedCall(src, end, n)) {
+							if e == 3 && src[i:end] == "url" {
+								var emitted bool
+								var dst2 []Span
+								var nextI int
+								dst2, cls, nextI, emitted = scanCSSIdent(out[:pos], src, i, end, cls, emitAll)
+								if emitted {
+									out = dst2[:cap(dst2)]
+									pos = len(dst2)
+									i = nextI
+									continue
+								}
+							} else {
+								cls = Function
+							}
+						}
+					}
 				}
 			}
 			if keySep != 0 && lits&litCSS != 0 && (cls == Plain || cls == Type) {
-				if keyFollowsCSS(src, end) {
-					cls = Key
-				} else if cls == Plain && cssSelectorFollow(src, end, n) && cssSelectorName(src, i, end, n) {
+				k := end
+				for uint(k) < uint(n) && (src[k] == ' ' || src[k] == '\t') {
+					k++
+				}
+				if uint(k) < uint(n) && src[k] == ':' && (uint(k)+1 >= uint(n) || src[k+1] != ':') &&
+					(uint(k)+2 >= uint(n) || src[k+1] != '/' || src[k+2] != '/') {
+					if uint(k)+1 >= uint(n) || isSpaceByte(src[k+1]) || src[k+1] == '\r' {
+						cls = Key
+					} else {
+						for t := k + 1; uint(t) < uint(n); t++ {
+							if src[t] == ';' || src[t] == '}' {
+								cls = Key
+								break
+							}
+							if src[t] == '{' {
+								break
+							}
+						}
+					}
+				}
+				if cls == Plain && cssSelectorFollow(src, end, n) && cssSelectorName(src, i, end, n) {
 					cls = Tag
 				}
 			}
@@ -197,7 +253,10 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			goto emit
 		case dispPunct:
 			if c == '.' && uint(i+1) < uint(n) && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
-				end = scanNumber(src, i, lits, numSuffix)
+				end = scanFastNum(src, i, lits, numSuffix)
+				if uint(end) < uint(n) && (src[end] == '%' || isASCIILetter(src[end])) {
+					end = scanNumber(src, i, lits, numSuffix)
+				}
 				cls = Number
 				goto emit
 			}
@@ -225,7 +284,10 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			cls = Operator
 			goto emit
 		case dispDigit:
-			end = scanNumber(src, i, lits, numSuffix)
+			end = scanFastNum(src, i, lits, numSuffix)
+			if uint(end) < uint(n) && (src[end] == '%' || isASCIILetter(src[end])) {
+				end = scanNumber(src, i, lits, numSuffix)
+			}
 			cls = Number
 			goto emit
 		default:

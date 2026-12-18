@@ -331,6 +331,9 @@ const (
 	pfCtxRule
 	pfDotProp
 	pfSglSimple
+	pfSlashCmt
+	pfHashCmt
+	pfBlankNoop
 )
 
 // Precomputed per-language classification hooks. Each language has at most one
@@ -411,6 +414,7 @@ const (
 const (
 	fastKeyMask  = uint64(0x00ffffffffffffff)
 	fastFibMul   = uint64(0x9e3779b185ebca87)
+	fastFibMul2  = uint64(0xc2b2ae3d27d4eb4f)
 	fastClsShift = 56
 	fastTypeDecl = uint64(1) << 61
 )
@@ -467,6 +471,7 @@ var (
 	wordTabPool    [staticTabSlots]uint32
 	wordSortedPool [staticSortedEntries]uint32
 	preparedStore  [preparedLangCount]prepared
+	fastScratch    [256][2]uint64
 )
 
 // prepared holds precomputed lookup tables for a [Language]. Its persistent
@@ -479,6 +484,7 @@ type prepared struct {
 	wordTab      []uint32
 	wordSorted   []uint32
 	wordBase     string
+	fastSeed     uint64
 	flags        uint64
 	l            *Language
 	lcFirst      asciiSet
@@ -701,7 +707,7 @@ func initPreparedConfig(p *prepared, l *Language) {
 	case p.lits&litJS != 0:
 		p.docTag = Key
 	}
-	if l.ctxRule != ctxNone || p.lits&litJava != 0 || cWideStr {
+	if (l.ctxRule != ctxNone && l != javaLang) || cWideStr {
 		flags |= pfPlainHooks
 	}
 	if l.ctxRule != ctxNone {
@@ -799,6 +805,17 @@ func initPreparedConfig(p *prepared, l *Language) {
 			flags |= pfHasInlineEmbed
 			break
 		}
+	}
+	if flags&pfLcSlash != 0 && !p.docFirst.has('/') && flags&pfCmtFirst == 0 {
+		flags |= pfSlashCmt
+	}
+	if flags&pfLcHash != 0 && !p.docFirst.has('#') && flags&(pfAttrs|pfPreproc|pfCmtFirst) == 0 &&
+		(!hasBlock || blockOpen[0] != '#') && (!hasBlockAlt || blockAltOpen[0] != '#') &&
+		!p.rawFirst.has('#') && p.lits&(litRust|litJS|litCSS) == 0 {
+		flags |= pfHashCmt
+	}
+	if l.fastScan != fsNone || flags&pfMarkup != 0 {
+		flags |= pfBlankNoop
 	}
 	p.flags = flags
 
@@ -1026,19 +1043,57 @@ func setWordLenMask(mask *[64]uint16, ch byte, ln int, noCase bool) {
 	}
 }
 
-func insertFastSlot(tab []uint64, fastMask uint64, w string, cls Class, isDecl bool) {
-	key := packWord7(w)
-	packed := key | uint64(cls)<<fastClsShift
-	if isDecl {
-		packed |= fastTypeDecl
-	}
-	for slot := ((key * fastFibMul) >> 54) & fastMask; ; slot = (slot + 1) & fastMask {
-		e := tab[slot]
-		if e == 0 || e&fastKeyMask == key {
-			tab[slot] = packed
-			return
+// fastSlotPair returns the two cuckoo slots for key in a table of mask size.
+func fastSlotPair(key, seed, mask uint64) (uint64, uint64) {
+	h := (key ^ seed) * fastFibMul
+	return (h >> 32) & mask, ((h * fastFibMul2) >> 32) & mask
+}
+
+func insertFastEntry(tab []uint64, key, val, seed uint64) bool {
+	mask := uint64(len(tab) - 1)
+	curKey, curVal := key, val
+	for kicks := 0; kicks < 64; kicks++ {
+		s1, s2 := fastSlotPair(curKey, seed, mask)
+		if e := tab[s1]; e&fastKeyMask == curKey {
+			tab[s1] = curVal
+			return true
 		}
+		if e := tab[s2]; e&fastKeyMask == curKey {
+			tab[s2] = curVal
+			return true
+		}
+		if tab[s1] == 0 {
+			tab[s1] = curVal
+			return true
+		}
+		if tab[s2] == 0 {
+			tab[s2] = curVal
+			return true
+		}
+		slot := s1
+		if kicks&1 != 0 {
+			slot = s2
+		}
+		old := tab[slot]
+		tab[slot] = curVal
+		curKey, curVal = old&fastKeyMask, old
 	}
+	return false
+}
+
+// fastLookupTab probes the two cuckoo slots for key and returns its class,
+// type-declaration flag, and hit status.
+func fastLookupTab(ftab []uint64, mask, seed, key uint64) (Class, bool, bool) {
+	h := (key ^ seed) * fastFibMul
+	e := ftab[(h>>32)&mask]
+	if e&fastKeyMask == key {
+		return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
+	}
+	e = ftab[((h*fastFibMul2)>>32)&mask]
+	if e&fastKeyMask == key {
+		return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
+	}
+	return Plain, false, false
 }
 
 func insertWordSlot(tab []uint32, mask uint32, base string, ctx []ctxRule, w string, cls Class, isDecl bool, off int) {
@@ -1143,14 +1198,12 @@ func initHashWordTables(p *prepared, l *Language, srcs []string, ctx []ctxRule, 
 		return
 	}
 
-	var fastMask uint64
 	if nShort > 0 {
 		fsize := uint64(8)
 		fneed := uint64(nShort*2 + 1)
 		for fsize < fneed {
 			fsize <<= 1
 		}
-		fastMask = fsize - 1
 		p.fastTab = fastPool[*fastUsed : *fastUsed+int(fsize)]
 		*fastUsed += int(fsize)
 	}
@@ -1166,6 +1219,7 @@ func initHashWordTables(p *prepared, l *Language, srcs []string, ctx []ctxRule, 
 		*tabUsed += int(size)
 	}
 
+	nFast := 0
 	for si := range srcs {
 		s := srcs[si]
 		sec := 0
@@ -1192,7 +1246,13 @@ func initHashWordTables(p *prepared, l *Language, srcs []string, ctx []ctxRule, 
 			cls := wordSectionClass[sec]
 			isDecl := (cls == Keyword || (l == pythonLang && w == "type")) && isTypeDeclWord(w)
 			if useFast && ln <= 7 {
-				insertFastSlot(p.fastTab, fastMask, w, cls, isDecl)
+				key := packWord7(w)
+				val := key | uint64(cls)<<fastClsShift
+				if isDecl {
+					val |= fastTypeDecl
+				}
+				fastScratch[nFast][0], fastScratch[nFast][1] = key, val
+				nFast++
 			} else {
 				insertWordSlot(p.wordTab, mask, wordBase, ctx, w, cls, isDecl, start)
 			}
@@ -1205,11 +1265,35 @@ func initHashWordTables(p *prepared, l *Language, srcs []string, ctx []ctxRule, 
 			continue
 		}
 		if useFast && len(w) <= 7 {
-			insertFastSlot(p.fastTab, fastMask, w, ctxSentinel, false)
+			key := packWord7(w)
+			fastScratch[nFast][0] = key
+			fastScratch[nFast][1] = key | uint64(ctxSentinel)<<fastClsShift
+			nFast++
 		} else {
 			insertCtxSlot(p.wordTab, mask, wordBase, ctx, k)
 		}
 		setWordLenMask(&p.wordLenMask, w[0], len(w), noCase)
+	}
+	if nFast > 0 {
+		seed := uint64(0x9e3779b97f4a7c15)
+		for attempt := 0; ; attempt++ {
+			clear(p.fastTab)
+			ok := true
+			for j := 0; j < nFast; j++ {
+				if !insertFastEntry(p.fastTab, fastScratch[j][0], fastScratch[j][1], seed) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				p.fastSeed = seed
+				break
+			}
+			if attempt == 63 {
+				panic("crayon: no collision-free fast word table seed")
+			}
+			seed = seed*0x9e3779b97f4a7c15 + 0xbf58476d1ce4e5b9
+		}
 	}
 }
 
@@ -1366,24 +1450,6 @@ func isTypeDeclWord(w string) bool {
 	return false
 }
 
-// lookupFastProbe continues linear probing fastTab from (slot+1)&fastMask
-// after a first-slot collision.
-//
-//go:noinline
-func (p *prepared) lookupFastProbe(key, start uint64) (Class, bool, bool) {
-	ftab := p.fastTab
-	fmask := uint64(len(ftab) - 1)
-	for slot := (start + 1) & fmask; ; slot = (slot + 1) & fmask {
-		e := ftab[slot]
-		if e == 0 {
-			return Plain, false, false
-		}
-		if e&fastKeyMask == key {
-			return Class((e >> fastClsShift) & 0x1f), e&fastTypeDecl != 0, true
-		}
-	}
-}
-
 // lookupWordProbe continues probing wordTab from (h+1)&mask after a first-slot
 // hash collision or handles a ctxSentinel match on the first slot.
 //
@@ -1493,17 +1559,7 @@ func (p *prepared) lookupWordFast(word string) (Class, bool) {
 	n := len(word)
 	if n <= 7 && len(p.fastTab) > 0 {
 		key := packWord7(word)
-		ftab := p.fastTab
-		fmask := uint64(len(ftab) - 1)
-		slot := ((key * fastFibMul) >> 54) & fmask
-		e := ftab[slot]
-		if e == 0 {
-			return Plain, false
-		}
-		if e&fastKeyMask == key {
-			return Class((e >> fastClsShift) & 0x1f), true
-		}
-		cls, _, hit := p.lookupFastProbe(key, slot)
+		cls, _, hit := fastLookupTab(p.fastTab, uint64(len(p.fastTab)-1), p.fastSeed, key)
 		return cls, hit
 	}
 	if len(p.wordTab) == 0 {

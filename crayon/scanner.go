@@ -15,9 +15,15 @@ import (
 // ScanLine and Tokenize emit spans across the entire line; only packed
 // [Token] storage in [Index] is limited to 16,383-byte start offsets.
 type Scanner struct {
-	lang *Language
-	p    *prepared
-	st   scanState
+	lang     *Language
+	p        *prepared
+	fs       uint8
+	embed    uint8
+	markup   bool
+	slashCmt bool
+	hashCmt  bool
+	blankOK  bool
+	st       scanState
 	// hd holds open heredocs allocated lazily on the first heredoc opener so
 	// files without heredocs pay only a nil check.
 	hd *heredocSet
@@ -45,7 +51,20 @@ func NewScanner(lang *Language) *Scanner {
 	if lang == nil {
 		return nil
 	}
-	return &Scanner{lang: lang, p: lang.prepared()}
+	s := &Scanner{lang: lang, p: lang.prepared()}
+	s.initProfile()
+	return s
+}
+
+// initProfile caches the language's immutable scan profile on the scanner so
+// each ScanLine dispatches without reloading flags from Language and prepared.
+func (s *Scanner) initProfile() {
+	s.fs = s.lang.fastScan
+	s.embed = s.lang.embed
+	s.markup = s.lang.hasFlag(lfMarkup)
+	s.slashCmt = s.p.has(pfSlashCmt)
+	s.hashCmt = s.p.has(pfHashCmt)
+	s.blankOK = s.p.has(pfBlankNoop)
 }
 
 // Language returns the [Language] configured for s, or nil if s is nil.
@@ -120,7 +139,31 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 			}
 		}
 		if s.in.depth == 0 && (s.hd == nil || s.hd.n == 0) {
-			fs := s.lang.fastScan
+			if s.blankOK && s.st == 0 {
+				first := 0
+				for first < len(line) && (line[first] == ' ' || line[first] == '\t') {
+					first++
+				}
+				if first >= len(line) {
+					return dst
+				}
+				c0 := line[first]
+				if s.slashCmt && c0 == '/' && first+1 < len(line) && line[first+1] == '/' {
+					dst = append(dst, Span{int32(first), int32(len(line)), Comment})
+					if !s.seenHost {
+						s.seenHost = true
+					}
+					return dst
+				}
+				if s.hashCmt && c0 == '#' && (first+1 >= len(line) || line[first+1] != '!') {
+					dst = append(dst, Span{int32(first), int32(len(line)), Comment})
+					if !s.seenHost {
+						s.seenHost = true
+					}
+					return dst
+				}
+			}
+			fs := s.fs
 			if fs == fsMarkdown {
 				first := 0
 				for first < len(line) && (line[first] == ' ' || line[first] == '\t') {
@@ -159,14 +202,24 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 						return dst
 					}
 				}
-			} else if s.lang.hasFlag(lfMarkup) && (s.lang.embed == embNone || (s.lang.embed == embHtml && !lineMayOpenHtmlEmbed(line))) {
+			} else if s.markup && (s.embed == embNone || s.embed == embHtml) {
+				origDst := dst
+				var lst scanState
+				var embedded bool
+				dst, lst, embedded = s.lang.lineMarkup(dst, line, s.st, s.maxEmit())
+				if embedded && s.embed == embHtml {
+					dst, s.st = s.scan(origDst, line, s.st, &s.in, &s.hd, &s.seenHost)
+					return dst
+				}
 				if !s.seenHost && !isBlankLine(line) {
 					s.seenHost = true
 				}
-				dst, s.st = s.lang.lineMarkup(dst, line, s.st, s.maxEmit())
-				s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+				s.st = lst
+				if s.st != 0 {
+					s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+				}
 				return dst
-			} else if s.lang.embed == embNone {
+			} else if s.embed == embNone {
 				if !s.seenHost && !isBlankLine(line) {
 					s.seenHost = true
 				}

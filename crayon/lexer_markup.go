@@ -3,16 +3,18 @@ package crayon
 // lineMarkup scans a line of a markup language: HTML, XML, a Vue, Svelte, or
 // Astro component, or a template page. It is kept out of lineJS so non-markup
 // languages pay nothing for tags, CDATA, mustaches, or template expressions.
-func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanState) {
+func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanState, bool) {
 	p := l.prepared()
 	n := len(src)
 	i := 0
 
 	blockOpen, blockClose, hasBlock := p.blockOpen, p.blockClose, p.has(pfHasBlock)
-	rules := p.l.stringRules()
+	rules := l.stringRules()
 	hyphen := p.has(pfHyphen)
 	mustache, vue := p.has(pfMustache), p.has(pfVue)
 	braceExpr := p.has(pfSvelte) || p.has(pfHeex) || p.has(pfAstro)
+	embedTag := l.embed == embHtml
+	embedded := false
 
 	// Resume whatever the previous line left open.
 	switch {
@@ -20,7 +22,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		var closed bool
 		dst, i, closed = scanBlockComment(dst, src, 0, 0, blockClose, Comment, maxEmit)
 		if !closed {
-			return dst, st
+			return dst, st, false
 		}
 		st = 0
 	case st.raw():
@@ -28,7 +30,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		var closed bool
 		dst, i, closed = scanCDATA(dst, src, 0, maxEmit)
 		if !closed {
-			return dst, st
+			return dst, st, false
 		}
 		st = 0
 	case st.inString():
@@ -36,71 +38,147 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			var closed bool
 			dst, i, closed = scanEmitString(dst, l, src, 0, 0, &rules[idx], st.triple(), false, maxEmit)
 			if !closed {
-				return dst, st
+				return dst, st, false
 			}
 		}
 		st &^= stateOpenMask
 	}
 
+	out := dst[:cap(dst)]
+	pos := len(dst)
 	inTag := st.inTag()
 	attrVue := false
 
-	for i < n {
+	for uint(i) < uint(n) {
 		c := src[i]
 
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
-			for i < n && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r') {
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r') {
 				i++
 			}
 			continue
 		}
 		if hasBlock && c == blockOpen[0] &&
-			(len(blockOpen) == 1 || (i+1 < n && src[i+1] == blockOpen[1])) &&
-			strHasPrefix(src[i:], blockOpen) {
-			var closed bool
-			dst, i, closed = scanBlockComment(dst, src, i, i+len(blockOpen), blockClose, Comment, maxEmit)
-			if !closed {
-				return dst, stateBlock
+			(uint(i)+uint(len(blockOpen)) <= uint(n)) && strHasPrefix(src[i:], blockOpen) {
+			if k := strIndex(src[i+len(blockOpen):], blockClose); k >= 0 {
+				end := i + len(blockOpen) + k + len(blockClose)
+				if i <= maxEmit {
+					out, pos = appendSpanAt(out, pos, i, end, Comment)
+				}
+				i = end
+				continue
 			}
-			continue
+			if i <= maxEmit && i < n {
+				out, pos = appendSpanAt(out, pos, i, n, Comment)
+			}
+			return out[:pos], stateBlock, embedded
 		}
 		if c == '<' {
-			var enteredTag, rawOpen bool
-			dst, i, enteredTag, rawOpen = scanMarkupLT(dst, p, src, i, maxEmit)
-			if rawOpen {
-				return dst, stateRaw
+			// CDATA block: <![CDATA[ ... ]]>; DOCTYPE/PI start with <!/<? too.
+			if uint(i)+1 < uint(n) && src[i+1] == '!' && uint(i)+9 <= uint(n) && src[i:i+9] == "<![CDATA[" {
+				openEnd := i + 9
+				if i <= maxEmit {
+					out, pos = appendSpanAt(out, pos, i, openEnd, Keyword)
+				}
+				if k := strIndex(src[openEnd:], "]]>"); k >= 0 {
+					end := openEnd + k
+					if openEnd <= maxEmit {
+						if end > openEnd {
+							out, pos = appendSpanAt(out, pos, openEnd, end, String)
+						}
+						out, pos = appendSpanAt(out, pos, end, end+3, Punct)
+					}
+					i = end + 3
+					continue
+				}
+				if openEnd <= maxEmit && openEnd < n {
+					out, pos = appendSpanAt(out, pos, openEnd, n, String)
+				}
+				return out[:pos], stateRaw, embedded
 			}
+			start, end, cls := i, i+1, Operator
+			enteredTag := false
+			if uint(i)+1 < uint(n) && (src[i+1] == '!' || src[i+1] == '?') && uint(i)+2 < uint(n) && isIdentStart(src[i+2]) {
+				if src[i+1] == '?' {
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, i+2, Punct)
+					}
+					start = i + 2
+					end = scanIdent(src, start, hyphen, 0)
+					cls = Keyword
+					enteredTag = true
+				} else {
+					end = scanIdent(src, i+2, hyphen, 0)
+					cls = Constant
+					enteredTag = true
+				}
+			} else if uint(i)+1 < uint(n) {
+				j := i + 1
+				closing := src[j] == '/'
+				if closing {
+					j++
+				}
+				heex := p.has(pfHeex)
+				tagStart := j
+				if heex && uint(j)+1 < uint(n) && (src[j] == '.' || src[j] == ':') && isIdentStart(src[j+1]) {
+					j++
+				}
+				if uint(j) < uint(n) && isIdentStart(src[j]) {
+					if embedTag && !closing && j == tagStart && (foldAt(src, j, "script") || foldAt(src, j, "style")) {
+						embedded = true
+					}
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, tagStart, Punct)
+					}
+					start = tagStart
+					end = scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte) || l == xmlLang)
+					cls = Tag
+					enteredTag = true
+				}
+			}
+			if start <= maxEmit && end > start {
+				out, pos = appendSpanAt(out, pos, start, end, cls)
+			}
+			i = end
 			if enteredTag {
 				inTag = true
 				attrVue = false
 			}
 			continue
 		}
-		if inTag && c == '/' && i+1 < n && src[i+1] == '>' {
-			dst = emitCold(dst, i, i+2, Punct, maxEmit)
+		if inTag && c == '/' && uint(i)+1 < uint(n) && src[i+1] == '>' {
+			if i <= maxEmit {
+				out, pos = appendSpanAt(out, pos, i, i+2, Punct)
+			}
 			inTag = false
 			attrVue = false
 			i += 2
 			continue
 		}
 		if inTag && c == '>' {
-			dst = emitCold(dst, i, i+1, Punct, maxEmit)
+			if i <= maxEmit {
+				out, pos = appendSpanAt(out, pos, i, i+1, Punct)
+			}
 			inTag = false
 			attrVue = false
 			i++
 			continue
 		}
-		if inTag && c == '?' && i+1 < n && src[i+1] == '>' {
-			dst = emitCold(dst, i, i+2, Punct, maxEmit)
+		if inTag && c == '?' && uint(i)+1 < uint(n) && src[i+1] == '>' {
+			if i <= maxEmit {
+				out, pos = appendSpanAt(out, pos, i, i+2, Punct)
+			}
 			inTag = false
 			attrVue = false
 			i += 2
 			continue
 		}
-		if mustache && !inTag && c == '{' && i+1 < n && src[i+1] == '{' {
+		if mustache && !inTag && c == '{' && uint(i)+1 < uint(n) && src[i+1] == '{' {
 			if close := mustacheClose(src, i+2, n); close >= 0 {
-				dst = emitDelimChild(dst, javascriptLang, src, i, close, 2, Punct, maxEmit)
+				d2 := emitDelimChild(out[:pos], javascriptLang, src, i, close, 2, Punct, maxEmit)
+				out = d2[:cap(d2)]
+				pos = len(d2)
 				i = close + 2
 				continue
 			}
@@ -109,17 +187,41 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		// Svelte template blocks ({#if cond}, {:else if}, {/if}, {@html x})
 		// and single-brace expressions ({count + 1}, disabled={loading}); HEEx / Astro {expr}.
 		if braceExpr && c == '{' {
-			if nextDst, nextI, ok := scanMarkupBrace(dst, p, src, i, inTag, maxEmit); ok {
-				dst, i = nextDst, nextI
+			if nextDst, nextI, ok := scanMarkupBrace(out[:pos], p, src, i, inTag, maxEmit); ok {
+				out = nextDst[:cap(nextDst)]
+				pos = len(nextDst)
+				i = nextI
 				continue
 			}
 		}
 		if inTag && c < 128 {
 			if r := p.quoteRule(c); r != 0 {
+				rule := &rules[r-1]
+				if rule.Quote == c && rule.Escape == 0 && !rule.Pair && !rule.Repeat &&
+					!rule.DoubleEscape && rule.Interp == interpNone && (!vue || !attrVue) {
+					if k := strIndexByte(src[i+1:], c); k >= 0 {
+						end := i + 1 + k + 1
+						bodyStart, bodyEnd := i+1, end-1
+						if !mustache || !strContains(src[bodyStart:bodyEnd], "{{") {
+							if i <= maxEmit {
+								out, pos = appendSpanAt(out, pos, i, bodyStart, Punct)
+								if bodyEnd > bodyStart {
+									out, pos = appendSpanAt(out, pos, bodyStart, bodyEnd, String)
+								}
+								out, pos = appendSpanAt(out, pos, bodyEnd, end, Punct)
+							}
+							i = end
+							continue
+						}
+					}
+				}
 				var closed bool
-				dst, i, closed, attrVue = l.scanMarkupAttrString(dst, src, i, &rules[r-1], vue, attrVue, mustache, maxEmit)
+				d2 := []Span(nil)
+				d2, i, closed, attrVue = l.scanMarkupAttrString(out[:pos], src, i, rule, vue, attrVue, mustache, maxEmit)
+				out = d2[:cap(d2)]
+				pos = len(d2)
 				if !closed {
-					return dst, stringState(int(r)-1, false) | stateTag
+					return out[:pos], stringState(int(r)-1, false) | stateTag, embedded
 				}
 				continue
 			}
@@ -127,52 +229,51 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		if !inTag {
 			if c == '&' {
 				if el := htmlEntityLen(src, i, n); el > 0 {
-					dst = emitCold(dst, i, i+el, Escape, maxEmit)
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, i+el, Escape)
+					}
 					i += el
 					continue
 				}
 			}
 			i++
-			for i < n {
+			for uint(i) < uint(n) {
 				b := src[i]
-				switch b {
-				case '<', '&':
-					goto proseStop
-				case '{':
-					if mustache || braceExpr {
-						goto proseStop
-					}
-				case ' ', '\t', '\r':
-					// Prose whitespace emits nothing; keep scanning the run.
-					goto nextProse
-				default:
-					if hasBlock && b == blockOpen[0] && blockOpen[0] != '<' {
-						goto proseStop
-					}
+				if b == '<' || b == '&' || (b == '{' && (mustache || braceExpr)) ||
+					(hasBlock && b == blockOpen[0] && blockOpen[0] != '<') {
+					break
 				}
-			nextProse:
 				i++
 			}
-		proseStop:
 			continue
 		}
 		cls := Plain
 		end := i + 1
 		switch {
-		case inTag && (c == ':' || c == '@' || c == '.' || c == '#') && i+1 < n && isIdentStart(src[i+1]):
-			end = scanIdent(src, i+1, hyphen, 0)
-			for end+1 < n && src[end] == '.' && isIdentStart(src[end+1]) {
-				end = scanIdent(src, end+1, hyphen, 0)
+		case inTag && (c == ':' || c == '@' || c == '.' || c == '#') && uint(i)+1 < uint(n) && isIdentStart(src[i+1]):
+			end = i + 1
+			for uint(end) < uint(n) && identContTable[src[end]] {
+				end++
+			}
+			for uint(end)+1 < uint(n) && src[end] == '.' && isIdentStart(src[end+1]) {
+				end++
+				for uint(end) < uint(n) && identContTable[src[end]] {
+					end++
+				}
 			}
 			if vue {
 				attrVue = vueAttrName(src, i, end)
 			}
 			cls = Key
-			if p.l != xmlLang {
+			if l != xmlLang {
 				cls = Attribute
 			}
 		case isIdentStart(c):
-			end = scanIdent(src, i, hyphen, 0)
+			end = i + 1
+			for uint(end) < uint(n) && (identContTable[src[end]] ||
+				(hyphen && src[end] == '-' && uint(end)+1 < uint(n) && identContTable[src[end+1]])) {
+				end++
+			}
 			if vue {
 				// A dot keeps a directive's value flag across its
 				// modifiers: @click.prevent="go" is still an expression.
@@ -181,23 +282,25 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				}
 			}
 			cls = Key
-			if p.l != xmlLang {
+			if l != xmlLang {
 				cls = Attribute
 			}
-		case isDigit(c) || (c == '.' && i+1 < n && isDigit(src[i+1]) && dotStartsFloat(src, i)):
-			end = scanNumber(src, i, 0, false)
+		case isDigit(c) || (c == '.' && uint(i)+1 < uint(n) && isDigit(src[i+1]) && dotStartsFloat(src, i)):
+			end = scanFastNum(src, i, 0, false)
 			cls = Number
 		case c == '=':
-			dst = emitCold(dst, i, i+1, Operator, maxEmit)
+			if i <= maxEmit {
+				out, pos = appendSpanAt(out, pos, i, i+1, Operator)
+			}
 			i++
-			for i < n && (src[i] == ' ' || src[i] == '\t') {
+			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
 				i++
 			}
 			end = i
 			// Unquoted HTML attribute value (e.g. onclick=tap, title=foo"/>).
-			if i < n && (src[i] >= 128 || p.quoteRule(src[i]) == 0) && src[i] != '>' && src[i] != '<' &&
+			if uint(i) < uint(n) && (src[i] >= 128 || p.quoteRule(src[i]) == 0) && src[i] != '>' && src[i] != '<' &&
 				(!braceExpr || src[i] != '{') && !isTagClose2(src, i) && src[i] != '\r' {
-				for end < n && !isSpaceByte(src[end]) && src[end] != '\r' && src[end] != '>' && src[end] != '<' {
+				for uint(end) < uint(n) && !isSpaceByte(src[end]) && src[end] != '\r' && src[end] != '>' && src[end] != '<' {
 					if isTagClose2(src, end) {
 						break
 					}
@@ -206,7 +309,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				cls = String
 			}
 		case isOp(c):
-			for end < n && isOp(src[end]) && src[end] != '<' && src[end] != '>' {
+			for uint(end) < uint(n) && isOp(src[end]) && src[end] != '<' && src[end] != '>' {
 				if isTagClose2(src, end) {
 					break
 				}
@@ -216,8 +319,8 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		case isPunct(c):
 			cls = Punct
 		}
-		if cls != Plain {
-			dst = emitCold(dst, i, end, cls, maxEmit)
+		if cls != Plain && i <= maxEmit && end > i {
+			out, pos = appendSpanAt(out, pos, i, end, cls)
 		}
 		i = end
 	}
@@ -226,7 +329,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 	if inTag {
 		end |= stateTag
 	}
-	return dst, end
+	return out[:pos], end, embedded
 }
 
 // isTagClose2 reports whether src[i:i+2] is "/>" or "?>".
@@ -306,55 +409,6 @@ func scanTagName(src string, j int, hyphen, allowDot bool) int {
 		end = scanIdent(src, end+1, hyphen, 0)
 	}
 	return end
-}
-
-// scanMarkupLT handles '<' in lineMarkup: CDATA, DOCTYPE/PI, opening/closing
-// tags, or a bare '<' operator.
-//
-//go:noinline
-func scanMarkupLT(dst []Span, p *prepared, src string, i, maxEmit int) (spans []Span, next int, enteredTag, rawOpen bool) {
-	n := len(src)
-	// CDATA block: <![CDATA[ ... ]]>; DOCTYPE/PI start with <!/<? too.
-	if i+1 < n && src[i+1] == '!' {
-		if strHasPrefix(src[i:], "<![CDATA[") {
-			openEnd := i + len("<![CDATA[")
-			dst = emitCold(dst, i, openEnd, Keyword, maxEmit)
-			var closed bool
-			dst, next, closed = scanCDATA(dst, src, openEnd, maxEmit)
-			return dst, next, false, !closed
-		}
-	}
-	hyphen := p.has(pfHyphen)
-	start, end, cls := i, i+1, Operator
-	// DOCTYPE or XML processing instruction: <!DOCTYPE html>, <?xml ... ?>
-	if i+1 < n && (src[i+1] == '!' || src[i+1] == '?') && i+2 < n && isIdentStart(src[i+2]) {
-		if src[i+1] == '?' {
-			dst = emitCold(dst, i, i+2, Punct, maxEmit)
-			start, end, cls, enteredTag = i+2, scanIdent(src, i+2, hyphen, 0), Keyword, true
-		} else {
-			end, cls, enteredTag = scanIdent(src, i+2, hyphen, 0), Constant, true
-		}
-	} else if i+1 < n {
-		// Real opening or closing tag: only enter tag state when '<' is
-		// followed by a tag name or '/' + tag name, so bare '<' in text
-		// (such as "<p>if a < b</p>") does not corrupt subsequent prose.
-		j := i + 1
-		if src[j] == '/' {
-			j++
-		}
-		heex := p.has(pfHeex)
-		// Phoenix HEEx components (<.button>) and slots (<:header>)
-		// lead the tag name with '.' or ':'.
-		tagStart := j
-		if heex && j+1 < n && (src[j] == '.' || src[j] == ':') && isIdentStart(src[j+1]) {
-			j++
-		}
-		if j < n && isIdentStart(src[j]) {
-			dst = emitCold(dst, i, tagStart, Punct, maxEmit)
-			start, end, cls, enteredTag = tagStart, scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte) || p.l == xmlLang), Tag, true
-		}
-	}
-	return emitCold(dst, start, end, cls, maxEmit), end, enteredTag, false
 }
 
 // scanMarkupBrace scans Svelte blocks ({#if}, {:else}, {/if}, {@html}) and

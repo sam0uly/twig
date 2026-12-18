@@ -81,6 +81,7 @@ func NewIndexBuilderCap(lang *Language, lines int) *IndexBuilder {
 		s:   Scanner{lang: lang, p: lang.prepared()},
 		idx: idx,
 	}
+	b.s.initProfile()
 	b.buf = b.bufArr[:0]
 	return b
 }

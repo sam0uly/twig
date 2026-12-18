@@ -23,6 +23,18 @@ func emitSpan(dst []Span, start, end int, cls Class) []Span {
 	return appendSpanGrow(dst, start, end, cls)
 }
 
+// appendSpanAt writes a span into out[pos] when spare capacity exists, growing
+// out and returning the new capacity slice and position otherwise. Callers
+// keep out as dst[:cap(dst)] and pos as the logical end for direct-write loops.
+func appendSpanAt(out []Span, pos, start, end int, cls Class) ([]Span, int) {
+	if uint(pos) < uint(len(out)) {
+		out[pos] = Span{int32(start), int32(end), cls}
+		return out, pos + 1
+	}
+	out = appendSpanGrow(out, start, end, cls)
+	return out[:cap(out)], len(out)
+}
+
 //go:noinline
 func pushSpan(dst []Span, start, end int, cls Class) []Span {
 	return append(dst, Span{int32(start), int32(end), cls})
@@ -63,7 +75,8 @@ func (l *Language) scanLine(dst []Span, src string, st scanState, dels *[]string
 		before = (*hds).n
 	}
 	if l.hasFlag(lfMarkup) {
-		return l.lineMarkup(dst, src, st, maxEmit)
+		dst, st, _ = l.lineMarkup(dst, src, st, maxEmit)
+		return dst, st
 	}
 	dst, st = l.lineJS(dst, src, 0, st, dels, hds, 0, maxEmit)
 	if hds != nil && *hds != nil && (*hds).n > before {
@@ -955,7 +968,7 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 			(end+1 >= n || (!identContTable[src[end+1]] && src[end+1] != '=')) {
 			end++
 		}
-		class := l.classify(p, src, i, end, first, braceDepth)
+		class := l.classify(p, src, i, end, first, braceDepth, false)
 		if l == asmLang && end < n && src[end] == ':' {
 			class = Label
 		}
@@ -1954,26 +1967,40 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 // classify names an identifier.
 //
 //go:noinline
-func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8) Class {
+func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8, lookedUp bool) Class {
 	word := src[start:end]
-	switch p.lookupPre {
-	case prePsLookup:
-		if cls := classifyPowerShellPre(src, start, end); cls != Plain {
-			return cls
-		}
-	case preGNLookup:
-		if gnCallable(word) {
-			j := end
-			for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
-				j++
+	if !lookedUp {
+		switch p.lookupPre {
+		case prePsLookup:
+			if cls := classifyPowerShellPre(src, start, end); cls != Plain {
+				return cls
 			}
-			if j < len(src) && src[j] == '(' {
-				return Function
+		case preGNLookup:
+			if gnCallable(word) {
+				j := end
+				for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+					j++
+				}
+				if j < len(src) && src[j] == '(' {
+					return Function
+				}
 			}
 		}
-	}
-	if p.has(pfPlainHooks) {
-		if p.has(pfCtxRule) {
+		if p.has(pfPlainHooks) {
+			if p.has(pfCtxRule) {
+				if class, ok := p.lookupWordCtx(word); ok {
+					if class == ctxSentinel {
+						if cls, matched := ctxClass(p, src, start, end, first); matched {
+							return cls
+						}
+					} else {
+						return class
+					}
+				}
+			} else if class, ok := p.lookupWord(word); ok {
+				return class
+			}
+		} else if p.has(pfCtxRule) {
 			if class, ok := p.lookupWordCtx(word); ok {
 				if class == ctxSentinel {
 					if cls, matched := ctxClass(p, src, start, end, first); matched {
@@ -1984,33 +2011,31 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 				}
 			}
 		} else if class, ok := p.lookupWord(word); ok {
-			return class
-		}
-		if p.lits&litJava != 0 {
-			if javaTypeChain(src, start) {
-				return Type
-			}
-			if start > 0 && isSpaceByte(src[start-1]) && prevWordIs(src, start, "new") {
-				return Type
-			}
-			if start >= 2 && ((src[start-1] == ':' && src[start-2] == ':') ||
-				(isSpaceByte(src[start-1]) && prevSigIs(src, start, "::"))) {
-				return Function
+			if p.has(pfIsLisp) && class == Builtin {
+				// Core Lisp/Clojure procedures are Builtin only in call-head position;
+				// parameters and data names that share a procedure spelling stay Plain.
+				if start > 0 && src[start-1] == '(' && (start < 2 || src[start-2] != '(') {
+					return Builtin
+				}
+			} else {
+				return class
 			}
 		}
-		if p.has(pfCWideStr) && len(word) > 2 && word[len(word)-2] == '_' && word[len(word)-1] == 't' {
+	}
+	if p.lits&litJava != 0 {
+		if javaTypeChain(src, start) {
 			return Type
 		}
-	} else if class, ok := p.lookupWord(word); ok {
-		if p.has(pfIsLisp) && class == Builtin {
-			// Core Lisp/Clojure procedures are Builtin only in call-head position;
-			// parameters and data names that share a procedure spelling stay Plain.
-			if start > 0 && src[start-1] == '(' && (start < 2 || src[start-2] != '(') {
-				return Builtin
-			}
-		} else {
-			return class
+		if start > 0 && isSpaceByte(src[start-1]) && prevWordIs(src, start, "new") {
+			return Type
 		}
+		if start >= 2 && ((src[start-1] == ':' && src[start-2] == ':') ||
+			(isSpaceByte(src[start-1]) && prevSigIs(src, start, "::"))) {
+			return Function
+		}
+	}
+	if p.has(pfCWideStr) && len(word) > 2 && word[len(word)-2] == '_' && word[len(word)-1] == 't' {
+		return Type
 	}
 	if l == haskellLang && haskellFuncHead(src, start, end, first) {
 		return Function

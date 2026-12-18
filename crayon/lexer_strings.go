@@ -937,7 +937,7 @@ func appendChildDepth(dst []Span, inner *Language, src string, from, to, depth i
 	}
 	prev := len(dst)
 	if inner.hasFlag(lfMarkup) {
-		dst, _ = inner.lineMarkup(dst, src[from:to], 0, emitAll)
+		dst, _, _ = inner.lineMarkup(dst, src[from:to], 0, emitAll)
 	} else {
 		initSt := scanState(0)
 		if inner.hasFlag(lfRegex) || inner.hasFlag(lfJSX) {
