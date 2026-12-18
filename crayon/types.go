@@ -1,8 +1,6 @@
 package crayon
 
 import (
-	"sync/atomic"
-
 	"samouly.fun/twig/crayon/internal/slab"
 )
 
@@ -431,7 +429,7 @@ type Language struct {
 	name     string
 	words    string // "kw|ty|co|bo|bi" (trailing empty sections omitted)
 	base     *Language
-	p        atomic.Pointer[prepared]
+	p        *prepared
 	literals literalFlags
 	flags    langFlags
 	rawMask  uint16

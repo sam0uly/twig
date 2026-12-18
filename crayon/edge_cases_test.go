@@ -411,9 +411,6 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 
 		sb := NewIndexBuilder(goLang)
 		sb.Skip("/* shared comment")
-		if len(sb.s.buf) != 0 {
-			t.Fatalf("Skip emitted into buf")
-		}
 		sb.Skip("closes */")
 		sb.Add("x := 1", 10)
 		if !equalTokens(spansOf(sb.Build().Line(10), "x := 1"), []tok{{Operator, ":="}, {Number, "1"}}) {

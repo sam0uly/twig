@@ -693,8 +693,8 @@ func TestAll31NewLanguages(t *testing.T) {
 	}
 }
 
-// TestLazyPreparedConcurrency exercises concurrent first-use initialization of
-// Language's lazy atomic.Pointer[prepared] across all 150 tables under -race.
+// TestLazyPreparedConcurrency exercises concurrent use of the static prepared
+// tables across all 150 languages under -race.
 func TestLazyPreparedConcurrency(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {

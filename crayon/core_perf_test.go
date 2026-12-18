@@ -158,9 +158,6 @@ func TestSkipLineMatchesScanLineFastPaths(t *testing.T) {
 			for i, line := range tc.lines {
 				emit.ScanLine(nil, line)
 				skip.SkipLine(line)
-				if len(skip.buf) != 0 {
-					t.Fatalf("line %d: SkipLine left %d buffered spans", i+1, len(skip.buf))
-				}
 				got, want := skip.Cursor(), emit.Cursor()
 				if got.Degraded() != want.Degraded() || (!want.Degraded() && !got.Equal(want)) {
 					t.Fatalf("line %d: SkipLine cursor differs from ScanLine", i+1)

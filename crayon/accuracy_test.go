@@ -1108,15 +1108,12 @@ func TestJSONNeutralPunctuation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, generic := range []bool{false, true} {
 				oldFS := tc.lang.fastScan
-				oldP := tc.lang.p.Load()
 				if generic {
 					tc.lang.fastScan = fsNone
 				}
-				tc.lang.p.Store(nil)
 				s := NewScanner(tc.lang)
 				sp := s.ScanLine(nil, tc.src)
 				tc.lang.fastScan = oldFS
-				tc.lang.p.Store(oldP)
 				got := tokens(tc.src, sp)
 				for _, w := range tc.want {
 					if !hasTok(got, w) {

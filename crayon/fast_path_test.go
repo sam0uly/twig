@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestFenceTagFastMatchesTable verifies that the compiled fenceTag switch
-// produces the exact same language mapping as the sorted table for every tag,
-// including case-folded tags and unknown input.
+// TestFenceTagFastMatchesTable verifies that fenceTag produces the exact same
+// language mapping as the sorted table for every tag, including case-folded
+// tags and unknown input.
 func TestFenceTagFastMatchesTable(t *testing.T) {
 	for _, e := range fenceTagTab {
 		tag := fenceTagBlob[e.off() : e.off()+uint16(e.n())]
@@ -105,14 +105,11 @@ func TestFastPathMatchesGeneric(t *testing.T) {
 func checkFastPathParity(t *testing.T, lang *Language, label string, lines []string) {
 	t.Helper()
 	oldFS := lang.fastScan
-	oldP := lang.p.Load()
 	defer func() {
 		lang.fastScan = oldFS
-		lang.p.Store(oldP)
 	}()
 
 	lang.fastScan = fsNone
-	lang.p.Store(nil)
 	cold := NewScanner(lang)
 	type snap struct {
 		spans  []Span
@@ -132,7 +129,6 @@ func checkFastPathParity(t *testing.T, lang *Language, label string, lines []str
 	}
 
 	lang.fastScan = oldFS
-	lang.p.Store(nil)
 	hot := NewScanner(lang)
 	for i, line := range lines {
 		got := hot.ScanLine(nil, line)

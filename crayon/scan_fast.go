@@ -481,6 +481,8 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				} else if len(p.wordTab) > 0 {
 					w := src[i:end]
 					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
+				} else {
+					cls, isDecl, hit = p.lookupWordSorted(src[i:end])
 				}
 				if hit && cls != ctxSentinel {
 					maybeTypeDecl = isDecl
@@ -976,6 +978,8 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 				} else if len(p.wordTab) > 0 {
 					w := src[i:end]
 					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
+				} else {
+					cls, isDecl, hit = p.lookupWordSorted(src[i:end])
 				}
 				if hit {
 					if cls == ctxSentinel {
@@ -2256,6 +2260,8 @@ func lineShellFast(l *Language, p *prepared, dst []Span, src string, st scanStat
 					} else if len(p.wordTab) > 0 {
 						w := src[i:end]
 						cls, _, _ = p.lookupWordProbe(w, wordHash(w))
+					} else {
+						cls, _, _ = p.lookupWordSorted(src[i:end])
 					}
 					if cls == ctxSentinel {
 						cls = Plain

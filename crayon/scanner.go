@@ -34,9 +34,10 @@ type Scanner struct {
 	noEmit       bool
 	// dels interns open C++ raw string and PostgreSQL dollar-quote delimiters
 	// across line boundaries; scanState carries only the 1-based index.
-	dels   []string
-	buf    []Span
-	bufArr [32]Span
+	dels []string
+	// buf is allocated lazily on the first SkipLine so scanners that only use
+	// ScanLine keep a smaller persistent footprint.
+	buf []Span
 }
 
 // NewScanner returns a new [Scanner] for lang, or nil if lang is nil.
@@ -44,9 +45,7 @@ func NewScanner(lang *Language) *Scanner {
 	if lang == nil {
 		return nil
 	}
-	s := &Scanner{lang: lang, p: lang.prepared()}
-	s.buf = s.bufArr[:0]
-	return s
+	return &Scanner{lang: lang, p: lang.prepared()}
 }
 
 // Language returns the [Language] configured for s, or nil if s is nil.
@@ -236,6 +235,9 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 func (s *Scanner) SkipLine(line string) {
 	if s == nil {
 		return
+	}
+	if s.buf == nil {
+		s.buf = make([]Span, 0, 32)
 	}
 	s.noEmit = true
 	out := s.ScanLine(s.buf[:0], line)
