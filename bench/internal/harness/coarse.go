@@ -36,6 +36,22 @@ func (c Coarse) CoarseName() string {
 	return "Unknown"
 }
 
+// Fallback returns the coarse fallback grouping used for the AvgCoarse /
+// PercentCoarse metrics. It folds distinctions that highlight queries and
+// lexers commonly disagree on: Attribute folds into Directive, and Builtin
+// folds into Function (matching the Function/Builtin/Macro grouping). All
+// other classes, including Plain, are unchanged.
+func (c Coarse) Fallback() Coarse {
+	switch c {
+	case Attribute:
+		return Directive
+	case Builtin:
+		return Function
+	default:
+		return c
+	}
+}
+
 var coarseNames = [...]string{
 	Plain:     "Plain",
 	Keyword:   "Keyword",
