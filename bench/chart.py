@@ -109,6 +109,12 @@ def panel_title(fig, x, y, text, size=12.5):
     fig.text(x, y, text, color=TXT, fontproperties=fp("bold", size), va="top")
 
 
+def panel_caption(fig, x, y, text, width=78, size=6.2):
+    import textwrap
+    fig.text(x, y, "\n".join(textwrap.wrap(text, width)), color=SUB,
+             fontproperties=fp("body", size), va="top", linespacing=1.18)
+
+
 def axes_for(fig, rect, grid="y"):
     ax = new_axes(fig, rect)
     if grid == "x":
@@ -186,7 +192,7 @@ def render_summary(bench, footprint, out):
     total_files = sum(v for v in corpus.values() if isinstance(v, int) and v > 0)
     max_alloc = max([r["allocs_per_line"][0] for r in rows] or [0])
 
-    fig = new_fig(h=10.2)
+    fig = new_fig(h=12.0)
     header(fig, "crayon benchmark",
            "Direct comparison of crayon, glint, chroma, and tree-sitter on the same files \u00b7 "
            "accuracy, speed, binary size, and retained heap")
@@ -204,11 +210,15 @@ def render_summary(bench, footprint, out):
         x0 = .05 + i * .19
         fig.text(x0, .822, big, color=color, fontproperties=fp("title", 20), va="baseline")
         fig.text(x0, .799, small, color=SUB, fontproperties=fp("body", 8.3), va="baseline")
+    panel_caption(fig, .05, .784,
+                  "Colors: mint = crayon measurements, blue = crayon language-registry count, "
+                  "lilac = total fixture files across all suites.",
+                  width=140, size=6.0)
 
     # Accuracy by suite.
     panel_title(fig, .07, .762, "Accuracy by suite (higher is better)")
     if suites:
-        ax = axes_for(fig, (.07, .445, .52, .25))
+        ax = axes_for(fig, (.07, .49, .52, .22))
         x = np.arange(len(suites))
         w = .26
         for k, (name, idx) in enumerate([("crayon", 0), ("glint", 1), ("chroma", 2)]):
@@ -228,14 +238,22 @@ def render_summary(bench, footprint, out):
                       fontproperties=fp("body", 7.8), color=SUB, labelpad=5)
         style_ticks(ax)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.00), ncol=3, size=8.4)
+        panel_caption(fig, .07, .445,
+                      "Per-byte token-class agreement vs gotreesitter v0.59.0 highlight queries "
+                      "(higher is better). Suites: main 15 hand-written samples; longtail 129 "
+                      "remaining-language samples; overall main+longtail; conformance 21 multi-feature "
+                      "fixtures; real bench 11 vscode-textmate/syntect files; upstream tests 227 mapped "
+                      "tree-sitter/nvim-treesitter/Sublime assertion fixtures (bench/testdata). "
+                      "Colors: mint crayon, blue glint, lilac chroma.",
+                      width=108, size=5.5)
     else:
-        ax = axes_for(fig, (.07, .445, .52, .25))
+        ax = axes_for(fig, (.07, .49, .52, .22))
         ax.text(.5, .5, "no accuracy summary", color=SUB, ha="center", va="center",
                 transform=ax.transAxes, fontproperties=fp("body", 10))
 
     # Suite scorecard (direct accuracy + coverage).
     panel_title(fig, .625, .762, "Suite scorecard (higher is better)")
-    axt = fig.add_axes((.625, .445, .35, .25))
+    axt = fig.add_axes((.625, .49, .35, .22))
     if suites:
         cols = [0.00, 0.22, 0.47, 0.70, 0.95]
         headers = ["suite", "files", "crayon", "glint", "chroma"]
@@ -251,12 +269,16 @@ def render_summary(bench, footprint, out):
                    note="tree-sitter is the 100% reference where a query exists.\n"
                         "known/scored: file coverage per engine, higher is better.",
                    note_size=6.1)
+        panel_caption(fig, .625, .455,
+                      "Mean accuracy + known/scored file coverage per engine; unsupported engines "
+                      "count 0 in averages. Suites and bench/testdata sources match the left chart.",
+                      width=56, size=5.5)
     else:
         axt.axis("off")
 
     # Bottom row: direct geomean ns/line, binary delta, heap (all absolute values).
-    panel_title(fig, .07, .398, "Geomean ns/line (lower is better)", size=11.2)
-    axg = axes_for(fig, (.12, .135, .19, .195), grid="x")
+    panel_title(fig, .07, .395, "Geomean ns/line (lower is better)", size=11.2)
+    axg = axes_for(fig, (.12, .20, .19, .14), grid="x")
     if rows:
         gm_vals = []
         for idx, name in enumerate(NAMES):
@@ -278,12 +300,17 @@ def render_summary(bench, footprint, out):
         axg.xaxis.set_minor_formatter(NullFormatter())
         style_ticks(axg)
         axg.set_xlabel("ns/line (log scale)", fontproperties=fp("body", 7), color=SUB, labelpad=3)
+        panel_caption(fig, .06, .16,
+                      "Speed test: median ns/line scanning the 15 main-suite files via each public "
+                      "API at GOMAXPROCS=1 (lower is better). Bars: mint crayon, blue glint, "
+                      "lilac chroma, yellow tree-sitter.",
+                      width=48, size=5.5)
     else:
         axg.text(.5, .5, "no speed rows", color=SUB, ha="center", va="center",
                  transform=axg.transAxes, fontproperties=fp("body", 9))
 
-    panel_title(fig, .355, .398, "Stripped binary (lower is better)", size=11.2)
-    axb = axes_for(fig, (.405, .135, .20, .195), grid="x")
+    panel_title(fig, .355, .395, "Stripped binary (lower is better)", size=11.2)
+    axb = axes_for(fig, (.405, .20, .20, .14), grid="x")
     if deltas:
         order = [n for n in NAMES if n in deltas and deltas[n] > 0]
         yb = np.arange(len(order))[::-1]
@@ -300,14 +327,19 @@ def render_summary(bench, footprint, out):
         axb.set_xticklabels(["100 KB", "1 MB", "10 MB", "100 MB"])
         axb.xaxis.set_minor_formatter(NullFormatter())
         style_ticks(axb)
+        panel_caption(fig, .355, .16,
+                      "Footprint test: stripped binary delta (detect+tokenize probe minus empty "
+                      "program; -trimpath -ldflags='-s -w', CGO_ENABLED=0); lower is better. "
+                      "Bars: mint crayon, blue glint, lilac chroma, yellow tree-sitter.",
+                      width=49, size=5.5)
     else:
         axb.text(.5, .5, "no footprint", color=SUB, ha="center", va="center",
                  transform=axb.transAxes, fontproperties=fp("body", 9))
 
-    panel_title(fig, .65, .398, "Retained heap (lower is better)", size=11.2)
-    fig.text(.65, .379, "tree-sitter: n/a (per-document parse)", color=SUB,
+    panel_title(fig, .65, .395, "Retained heap (lower is better)", size=11.2)
+    fig.text(.65, .376, "tree-sitter: n/a (per-document parse)", color=SUB,
              fontproperties=fp("body", 7.0), va="top")
-    axh = axes_for(fig, (.71, .135, .25, .195), grid="x")
+    axh = axes_for(fig, (.71, .20, .25, .14), grid="x")
     if heaps:
         order = [n for n in NAMES if n in heaps and heaps[n] > 0]
         yh = np.arange(len(order))[::-1]
@@ -324,6 +356,11 @@ def render_summary(bench, footprint, out):
         axh.set_xticklabels(["10 KB", "100 KB", "1 MB"])
         axh.xaxis.set_minor_formatter(NullFormatter())
         style_ticks(axh)
+        panel_caption(fig, .65, .16,
+                      "Heap test: retained HeapAlloc after warming main suite in a fresh process "
+                      "(GC, FreeOSMemory, GC); lower is better. tree-sitter n/a (parse trees per doc). "
+                      "Bars: mint crayon, blue glint, lilac chroma, yellow tree-sitter.",
+                      width=54, size=5.5)
     else:
         axh.text(.5, .5, "no heap data", color=SUB, ha="center", va="center",
                  transform=axh.transAxes, fontproperties=fp("body", 9))
@@ -331,13 +368,15 @@ def render_summary(bench, footprint, out):
     corpus_txt = ", ".join(f"{k} {v}" for k, v in sorted(corpus.items()) if v)
     footer(
         fig,
-        "Source: bench/results/bench.json and footprint.json produced by ./run.sh all. "
-        "Accuracy: per-byte token agreement over non-whitespace bytes against gotreesitter v0.59.0 "
-        "highlight queries; tree-sitter is the reference and unsupported engines count as 0. "
-        "Speed: ns per line at GOMAXPROCS=1, geometric mean across the main 15 files. "
-        "Footprint: stripped binary delta from go build -trimpath -ldflags=\"-s -w\" minus an empty "
-        "binary; retained heap is HeapAlloc delta after the main suite with runtime.KeepAlive. "
-        f"Corpus files: {corpus_txt}. Queried {meta.get('time', 'unknown')}.",
+        "Data: bench/results/bench.json and bench/results/footprint.json, collected on a pinned "
+        "corpus by the benchmark harness (engines pinned in bench/go.mod: chroma v2.27.0, "
+        "gotreesitter v0.59.0, glint version recorded in the report, crayon from this tree). "
+        "Accuracy compares per-byte token classes (13 coarse classes) against gotreesitter "
+        "highlight queries; speed is median ns/line across the 15 main samples at GOMAXPROCS=1; "
+        "footprint is stripped binary delta (probe minus empty program, -trimpath "
+        "-ldflags=\"-s -w\", CGO_ENABLED=0); retained heap is HeapAlloc delta after the main suite "
+        "with runtime.KeepAlive. Corpus files: "
+        f"{corpus_txt}. Queried {meta.get('time', 'unknown')}.",
         width=190,
     )
     fig.savefig(out, facecolor=BG)
@@ -350,14 +389,14 @@ def render_speed(bench, out):
     speed = bench.get("speed") or {}
     rows = speed.get("rows") or []
     runs = meta.get("runs", "?")
-    fig = new_fig(h=10.2)
+    fig = new_fig(h=12.0)
     header(fig, "crayon speed",
            f"Nanoseconds per line for all four engines on the main {len(rows)}-file corpus \u00b7 "
            f"GOMAXPROCS=1 \u00b7 median of {runs} samples \u00b7 lower is better")
 
     panel_title(fig, .07, .835, "Speed by language (lower is better)")
     if rows:
-        ax = axes_for(fig, (.115, .385, .45, .40), grid="x")
+        ax = axes_for(fig, (.115, .47, .45, .32), grid="x")
         labels = [r["file"] for r in rows]
         y = np.arange(len(labels))[::-1]
         h = .19
@@ -377,10 +416,17 @@ def render_speed(bench, out):
         ax.set_xlabel("ns per line (log scale, lower is better)",
                       fontproperties=fp("body", 7.8), color=SUB, labelpad=4)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.00), ncol=4, size=8.2)
+        panel_caption(fig, .06, .415,
+                      "Main suite: 15 hand-written sample files in bench/testdata/corpus/main "
+                      "(sample.c, .cpp, .css, .go, .html, .java, .js, .json, .md, .py, .rs, .sh, "
+                      ".toml, .ts, .yaml). Median ns/line scanning each file via each public API at "
+                      "GOMAXPROCS=1; lower is better. Colors: mint crayon, blue glint, lilac chroma, "
+                      "yellow tree-sitter.",
+                      width=92, size=5.5)
 
         # Exact ns/line table next to chart.
         panel_title(fig, .60, .835, "Exact ns/line and fastest engine", size=11.5)
-        axt = fig.add_axes((.60, .385, .37, .40))
+        axt = fig.add_axes((.60, .47, .37, .32))
         table_rows = []
         for r in rows:
             known = r["known"]
@@ -397,9 +443,14 @@ def render_speed(bench, out):
             ["left", "right", "right", "right", "right", "right"],
             header_size=6.6, body_size=6.7, row_gap=.057, top=.98,
         )
+        panel_caption(fig, .60, .415,
+                      "Each row is one main-corpus file; fastest is the lowest ns/line among engines "
+                      "that support that language; n/a means engine lacks language. "
+                      "Palette: mint crayon, blue glint, lilac chroma, yellow tree-sitter.",
+                      width=68, size=5.5)
 
-        panel_title(fig, .07, .345, "Geomean ns per line (lower is better)", size=11.5)
-        axg = axes_for(fig, (.115, .12, .34, .17), grid="x")
+        panel_title(fig, .07, .335, "Geomean ns per line (lower is better)", size=11.5)
+        axg = axes_for(fig, (.115, .185, .34, .12), grid="x")
         gm_vals = []
         for idx, name in enumerate(NAMES):
             vals = [r["ns_per_line"][idx] for r in rows if r["known"][idx] and r["ns_per_line"][idx] > 0]
@@ -419,9 +470,16 @@ def render_speed(bench, out):
         axg.set_xticklabels(["10", "100", "1k", "10k", "100k"])
         axg.xaxis.set_minor_formatter(NullFormatter())
         style_ticks(axg)
+        panel_caption(fig, .06, .155,
+                      "Geometric mean of per-file ns/line over the 15 main samples; lower is better. "
+                      "Method: one warm-up, calibrated batch, median sample at GOMAXPROCS=1. "
+                      "Line scanners (crayon, glint) scan line by line; whole-file tokenizers "
+                      "(chroma, tree-sitter) divide file time by line count. Bars: mint crayon, "
+                      "blue glint, lilac chroma, yellow tree-sitter.",
+                      width=52, size=5.5)
 
-        panel_title(fig, .53, .345, "Allocations per line (lower is better; 0 = none)", size=11.5)
-        axt2 = fig.add_axes((.53, .12, .44, .17))
+        panel_title(fig, .53, .335, "Allocations per line (lower is better; 0 = none)", size=11.5)
+        axt2 = fig.add_axes((.53, .185, .44, .12))
         alloc_rows = []
         for k, name in enumerate(NAMES):
             vals = [r["allocs_per_line"][k] for r in rows if r["known"][k]]
@@ -439,6 +497,11 @@ def render_speed(bench, out):
             note="crayon and glint reuse per-line buffers; chroma and tree-sitter tokenize whole files.",
             note_size=6.2,
         )
+        panel_caption(fig, .53, .155,
+                      "Steady-state allocations per line from testing.AllocsPerRun(10) with reused "
+                      "caller buffers and scanner state; zero-alloc files = files reporting 0.00 "
+                      "allocations per line. Tested on the same main-corpus samples; lower is better.",
+                      width=66, size=5.5)
     else:
         ax = axes_for(fig, (.07, .385, .86, .40))
         ax.text(.5, .5, "no speed rows in report", color=SUB, ha="center", va="center",
@@ -446,11 +509,13 @@ def render_speed(bench, out):
 
     footer(
         fig,
-        "Source: bench/results/bench.json (speed report) produced by ./run.sh all. "
-        "Warm-up then median ns/line samples at GOMAXPROCS=1; whole-file tokenizers divide file time "
-        "by line count. Allocations per line use testing.AllocsPerRun with reused caller buffers; "
-        "fewer is better. Fastest engine is the lowest ns/line per file among engines that know the "
-        f"language. Queried {meta.get('time', 'unknown')}.",
+        "Data: bench/results/bench.json (speed report). Test corpus: bench/testdata/corpus/main, "
+        "15 hand-written sample files (one per headline language). Method: each engine's public API "
+        "scans or tokenizes the same text; one warm-up, calibrated batch, median of samples, "
+        "GOMAXPROCS=1; allocations via testing.AllocsPerRun(10) with reused caller buffers. "
+        "Line-incremental engines (crayon, glint) reset state per file; whole-file tokenizers "
+        "(chroma, tree-sitter) report file time divided by line count. Unsupported languages are "
+        f"n/a and excluded from the geometric mean. Queried {meta.get('time', 'unknown')}.",
         width=190,
     )
     fig.savefig(out, facecolor=BG)
@@ -465,14 +530,14 @@ def render_accuracy(bench, out):
     summaries = acc.get("summary") or []
     suites = ordered_suites(summaries)
     langs = meta.get("languages", {})
-    fig = new_fig(h=11.0)
+    fig = new_fig(h=12.5)
     header(fig, "crayon accuracy",
            "Per-byte agreement vs gotreesitter v0.59.0 highlight queries (higher is better)\n"
            "query coverage = reference bytes colored (non-Plain); higher = more trustworthy oracle, not an engine target")
 
     panel_title(fig, .07, .825, "Accuracy by suite (higher is better)")
     if suites:
-        ax = axes_for(fig, (.07, .52, .51, .235))
+        ax = axes_for(fig, (.07, .55, .51, .22))
         x = np.arange(len(suites))
         w = .26
         for k, (name, idx) in enumerate([("crayon", 0), ("glint", 1), ("chroma", 2)]):
@@ -492,13 +557,21 @@ def render_accuracy(bench, out):
                       fontproperties=fp("body", 7.8), color=SUB, labelpad=5)
         style_ticks(ax)
         chart_legend(ax, loc="lower left", bbox_to_anchor=(0, 1.00), ncol=3, size=8.4)
+        panel_caption(fig, .07, .492,
+                      "Per-byte token-class agreement vs gotreesitter v0.59.0 highlight queries "
+                      "over non-whitespace bytes; higher is better. Suites from bench/testdata: main "
+                      "15 hand-written samples; longtail 129 remaining-language samples; overall "
+                      "main+longtail; conformance 21 multi-feature fixtures; real bench 11 "
+                      "vscode-textmate/syntect files; upstream tests 227 tree-sitter/nvim/Sublime "
+                      "assertion fixtures. Colors: mint crayon, blue glint, lilac chroma.",
+                      width=104, size=5.5)
     else:
-        ax = axes_for(fig, (.07, .52, .51, .235))
+        ax = axes_for(fig, (.07, .55, .51, .22))
         ax.text(.5, .5, "no accuracy summary", color=SUB, ha="center", va="center",
                 transform=ax.transAxes, fontproperties=fp("body", 10))
 
     panel_title(fig, .625, .825, "Coverage: known / scored (higher is better)", size=11.5)
-    axt = fig.add_axes((.625, .52, .35, .235))
+    axt = fig.add_axes((.625, .55, .35, .22))
     if suites:
         cols = [0.00, 0.30, 0.53, 0.76, 0.99]
         headers = ["suite", "crayon", "glint", "chroma", "tree-sitter"]
@@ -516,16 +589,21 @@ def render_accuracy(bench, out):
                    note="Coverage is the share of scored files each engine recognizes.\n"
                         "Registry/query counts: " + regs,
                    note_size=6.0)
+        panel_caption(fig, .625, .492,
+                      "Known/scored = percentage and count of scored files whose language each engine "
+                      "recognizes; tree-sitter covers all scored files by construction. Language "
+                      "registry counts: " + regs + ". Corpora: bench/testdata.",
+                      width=58, size=5.5)
     else:
         axt.axis("off")
 
     # Per-file direct accuracy comparison: crayon vs glint (where each wins, and how much).
     corpus_rows = [r for r in rows if r.get("suite") in ("main", "longtail")]
-    panel_title(fig, .07, .47, "Crayon vs glint accuracy per file (higher is better)",
+    panel_title(fig, .07, .45, "Crayon vs glint accuracy per file (higher is better)",
                 size=11.5)
     if corpus_rows:
         both = [r for r in corpus_rows if r["known"][0] and r["known"][1]]
-        axs = axes_for(fig, (.075, .17, .35, .26), grid="both")
+        axs = axes_for(fig, (.075, .20, .35, .22), grid="both")
         axs.plot([0, 100], [0, 100], color=SUB, lw=.9, ls="--", zorder=1)
         suite_colors = {"main": CHARPLE, "longtail": ZEST}
         for suite in ("main", "longtail"):
@@ -538,19 +616,22 @@ def render_accuracy(bench, out):
         tie = len(both) - higher - lower
         axs.set_xlim(0, 105)
         axs.set_ylim(0, 105)
-        axs.set_xlabel("glint accuracy (%) \u00b7 higher is better\n"
-                       "above diagonal: crayon higher \u00b7 below: glint higher\n"
-                       "purple: main \u00b7 zest: long tail\n"
-                       f"crayon higher on {higher} files \u00b7 glint higher on {lower} \u00b7 tie {tie}",
-                       fontproperties=fp("body", 6.9), color=SUB, labelpad=4)
+        axs.set_xlabel("glint accuracy (%) \u00b7 higher is better",
+                       fontproperties=fp("body", 7.0), color=SUB, labelpad=3)
         axs.set_ylabel("crayon accuracy (%) \u00b7 higher is better",
                        fontproperties=fp("body", 7.3), color=SUB, labelpad=4)
         style_ticks(axs)
+        panel_caption(fig, .07, .175,
+                      "Per-file accuracy on scored main and longtail files (bench/testdata/corpus). "
+                      "Purple dots = main samples; lime/zest dots = longtail samples; dashed diagonal "
+                      "= tie; above diagonal = crayon higher, below = glint higher. "
+                      f"Crayon higher on {higher} files, glint higher on {lower}, tie {tie}.",
+                      width=68, size=5.5)
     else:
-        axs = axes_for(fig, (.075, .17, .35, .26))
+        axs = axes_for(fig, (.075, .20, .35, .22))
 
-    panel_title(fig, .46, .47, "Lowest corpus accuracy rows (higher is better)", size=11.5)
-    axt2 = fig.add_axes((.46, .17, .52, .26))
+    panel_title(fig, .46, .45, "Lowest corpus accuracy rows (higher is better)", size=11.5)
+    axt2 = fig.add_axes((.46, .20, .52, .22))
     if corpus_rows:
         low = sorted(corpus_rows, key=lambda r: r["percent"][0])[:12]
         cols = [0.00, 0.16, 0.27, 0.42, 0.60, 0.79, 0.99]
@@ -572,17 +653,29 @@ def render_accuracy(bench, out):
             note="Sorted by crayon % (higher is better). query cov: higher = more complete reference query.",
             note_size=6.1,
         )
+        panel_caption(fig, .46, .175,
+                      "Twelve lowest main+longtail files by crayon accuracy. nonws = non-whitespace byte "
+                      "count; query cov = share of those bytes the gotreesitter reference query colors "
+                      "(oracle completeness, not an engine target); n/a = engine lacks language. "
+                      "Percentages are per-byte agreement; higher is better.",
+                      width=76, size=5.5)
+    else:
+        axt2.axis("off")
 
     footer(
         fig,
-        "Source: bench/results/bench.json (accuracy report) produced by ./run.sh all. "
-        "Accuracy is per-byte agreement between each engine and gotreesitter v0.59.0 highlight "
-        "queries over non-whitespace bytes, scored only for files with a tree-sitter grammar and "
-        "highlight query. Query coverage is the percentage of non-whitespace bytes that the reference "
-        "query assigns a non-Plain class; low coverage means a sparse oracle where agreement mostly "
-        "reflects Plain text. Query coverage is a property of the reference, not a target the engine "
-        "must match. Unsupported engines are shown as n/a and count as 0 in suite averages. "
-        f"Queried {meta.get('time', 'unknown')}.",
+        "Data: bench/results/bench.json (accuracy report). Test: every non-whitespace byte is "
+        "mapped to one of 13 coarse classes for each engine and for the reference "
+        "(gotreesitter v0.59.0 highlight queries); score = matching bytes / non-whitespace bytes. "
+        "Coarse rollups: Key/Property -> Attribute, Directive/Attribute -> Directive, "
+        "Punct/Operator -> Operator, Number/Constant/Boolean -> Number, "
+        "String/Escape/Regex -> String, Comment/Doc -> Comment. Files are scored only when a "
+        "gotreesitter grammar and highlight query exist; unsupported engines are n/a and count 0 "
+        "in averages. Query coverage is the share of non-whitespace bytes the reference query "
+        "marks non-Plain (oracle completeness, not an engine target); rows below 50% coverage are "
+        "reported separately from the high-coverage summary. Corpora: bench/testdata/corpus/{main,"
+        "longtail}, bench/testdata/conformance, bench/testdata/upstream/{treesitter,"
+        "nvim_treesitter,sublime,bench}. Queried " + str(meta.get("time", "unknown")) + ".",
         width=190,
     )
     fig.savefig(out, facecolor=BG)
@@ -596,7 +689,7 @@ def main():
     ap.add_argument("--out", default="results/crayon_benchmark.png")
     args = ap.parse_args()
     if not os.path.exists(args.bench):
-        die("missing " + args.bench + "; run ./run.sh all first")
+        die("missing " + args.bench + "; generate a benchmark report first")
     bench = load(args.bench)
     footprint = load(args.footprint) if os.path.exists(args.footprint) else None
     out_dir = os.path.dirname(os.path.abspath(args.out))

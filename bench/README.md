@@ -109,7 +109,9 @@ Notes that affect reading the numbers:
 
 - `results/crayon_benchmark.png`: summary with KPI cards, direct accuracy by suite for crayon/glint/chroma, suite scorecard with per-engine known/scored coverage, absolute geometric-mean ns/line for all four engines, stripped binary delta, and retained heap.
 - `results/crayon_benchmark_speed.png`: direct per-language ns/line bars for crayon/glint/chroma/tree-sitter, exact ns/line table with the fastest engine per file, geometric-mean ns/line for all four engines, and the allocations-per-line table.
-- `results/crayon_benchmark_accuracy.png`: accurate comparison by suite, coverage scorecard for all four engines (including tree-sitter), per-file crayon vs glint accuracy scatter with win/loss counts, and the lowest corpus accuracy rows table with non-whitespace bytes, query coverage, and each engine's percentage.
+- `results/crayon_benchmark_accuracy.png`: accuracy comparison by suite, coverage scorecard for all four engines (including tree-sitter), per-file crayon vs glint accuracy scatter with win/loss counts, and the lowest corpus accuracy rows table with non-whitespace bytes, query coverage, and each engine's percentage.
+
+Every panel has a short caption beneath it describing the test performed, its units and better direction, the corpus or fixture family it uses, and the data source. Every colored series is named on the chart and in its caption: mint = crayon, blue = glint, lilac = chroma, yellow = tree-sitter (the per-file scatter uses purple for main-suite files and lime/zest for long-tail files). The captions identify the suites and corpora used by the reports: main (15 hand-written samples, one per headline language), longtail (129 remaining-language samples including the 50-language expansion), overall (main + longtail), conformance (21 multi-feature fixtures), real bench (11 vscode-textmate and syntect benchmark inputs), and upstream tests (227 mapped assertion fixtures from tree-sitter, nvim-treesitter, and sublimehq/Packages), all under `bench/testdata/`.
 
 Charts use the charm-charts skill helpers directly (`new_fig`, `header`, `new_axes`, `style_ticks`, `legend`, `footer`, Charmtone palette, Charmform fonts) and label every panel with its better direction. No chart uses a ratio-to-crayon-only view; each shows absolute engine measurements side by side so the fastest or most accurate engine is visible directly.
 
@@ -142,7 +144,7 @@ Suite loading:
 ## Fairness and transparency rules
 
 - Public APIs only. `internal/harness` references no engine internals and no twig package other than `crayon`.
-- Pinned versions in `go.mod` and `go.sum`: chroma v2.27.0, gotreesitter v0.59.0, glint `v0.0.0-20261216122705-c2649299e521`, crayon from `../` (the checked-out tree).
+- Pinned versions in `go.mod` and `go.sum`: chroma v2.27.0, gotreesitter v0.59.0, glint `v0.0.0-20261218195248-964cb9760a52`, crayon from `../` (the checked-out tree).
 - All mappings, formulas, warm-up rules, and engine detection fallbacks are in `internal/harness` and listed above.
 - `go test ./...` checks the mapping tables, corpus integrity, deterministic engine output, scoring arithmetic, and that a speed run produces real values; run it before trusting a result.
 - Allocations per line are steady-state with reused caller buffers and scanner state, which is why crayon and glint report 0.00; this is documented in the `AllocsPerLine` helper and is not a fresh-buffer measurement.
