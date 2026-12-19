@@ -21,7 +21,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 	if plainHost {
 		maxEmit = -1
 	}
-	rawTags := l == htmlLang || l == astroLang
+	rawTags := l == astroLang
 	var openRawTag byte
 
 	// Resume whatever the previous line left open.

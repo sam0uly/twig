@@ -334,8 +334,8 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 
 		got2, b2 := scanLinesIndex(t, htmlLang, []string{`<div`, `  title="<!--"><script>`, `const x = 1;`, `</script>`})
 		assertCleanState(t, "open after comment attr", b2)
-		if len(got2[2]) != 0 {
-			t.Fatalf("open after attr = %v, want raw script text", got2[2])
+		if !hasTok(got2[2], tok{Keyword, "const"}) {
+			t.Fatalf("open after attr = %v", got2[2])
 		}
 
 		for _, tc := range []struct {

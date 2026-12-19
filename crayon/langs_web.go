@@ -134,6 +134,7 @@ var htmlLang = &Language{
 	extIdx:  138,
 	block:   blkHTML,
 	strRule: strSet17,
+	embed:   embHtml,
 	flags:   lfMarkup | lfHyphen | lfMustache,
 }
 

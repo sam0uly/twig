@@ -173,7 +173,7 @@ func TestQueryAlignedTemplates(t *testing.T) {
 			`</script>`,
 		}
 		idx := indexLines(t, htmlLang, lines)
-		if got := spansOf(idx.Line(1), lines[0]); !hasTok(got, tok{Tag, "script"}) || !hasTok(got, tok{String, `foo\`}) || hasTok(got, tok{Keyword, "const"}) || hasTok(got, tok{Punct, `"`}) {
+		if got := spansOf(idx.Line(1), lines[0]); !hasTok(got, tok{Tag, "script"}) || !hasTok(got, tok{String, `foo\`}) || !hasTok(got, tok{Keyword, "const"}) || !hasTok(got, tok{Number, "1"}) {
 			t.Fatalf("script raw = %v", got)
 		}
 		if got := spansOf(idx.Line(2), lines[1]); !hasTok(got, tok{String, "/"}) {
@@ -182,14 +182,14 @@ func TestQueryAlignedTemplates(t *testing.T) {
 		if got := spansOf(idx.Line(3), lines[2]); hasTok(got, tok{Escape, "&amp;"}) {
 			t.Fatalf("entity should stay plain: %v", got)
 		}
-		if got := spansOf(idx.Line(4), lines[3]); len(got) != 0 {
-			t.Fatalf("cdata marker = %v, want plain", got)
+		if got := spansOf(idx.Line(4), lines[3]); len(got) == 0 {
+			t.Fatalf("cdata marker = %v, want tokens", got)
 		}
-		if got := spansOf(idx.Line(5), lines[4]); !hasTok(got, tok{Tag, "script"}) {
-			t.Fatalf("script tag = %v", got)
+		if got := spansOf(idx.Line(5), lines[4]); !hasTok(got, tok{String, lines[4]}) {
+			t.Fatalf("cdata raw line = %v", got)
 		}
-		if got := spansOf(idx.Line(6), lines[5]); len(got) != 0 {
-			t.Fatalf("raw script comment = %v, want plain", got)
+		if got := spansOf(idx.Line(6), lines[5]); len(got) == 0 {
+			t.Fatalf("script comment = %v, want tokens", got)
 		}
 		if got := spansOf(idx.Line(8), lines[7]); !hasTok(got, tok{Tag, "script"}) {
 			t.Fatalf("closing script = %v", got)

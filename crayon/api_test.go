@@ -142,11 +142,11 @@ func TestTokenize(t *testing.T) {
 	if len(htmlSpans) != len(htmlLines) {
 		t.Fatalf("HTML Tokenize lines = %d, want %d", len(htmlSpans), len(htmlLines))
 	}
-	if got := renderSpans(htmlLines[1], htmlSpans[1]); len(got) != 0 {
-		t.Fatalf("HTML raw script body spans = %v, want plain", got)
+	if got := renderSpans(htmlLines[1], htmlSpans[1]); !hasSpanTok(got, spanTok{crayon.Keyword, "const"}) || !hasSpanTok(got, spanTok{crayon.Number, "42"}) {
+		t.Fatalf("HTML embedded script spans = %v", got)
 	}
-	if got := renderSpans(htmlLines[4], htmlSpans[4]); len(got) != 0 {
-		t.Fatalf("HTML raw style body spans = %v, want plain", got)
+	if got := renderSpans(htmlLines[4], htmlSpans[4]); !hasSpanTok(got, spanTok{crayon.Key, "color"}) || !hasSpanTok(got, spanTok{crayon.Punct, "#"}) || !hasSpanTok(got, spanTok{crayon.String, "fff"}) {
+		t.Fatalf("HTML embedded style spans = %v", got)
 	}
 
 	// Markdown fenced code block.
