@@ -316,9 +316,9 @@ var glslLang = &Language{
 	name:   "glsl",
 	extIdx: 127,
 	words: "attribute break buffer case centroid coherent const continue default discard do " +
-		"else flat for highp if in inout invariant layout lowp mediump noperspective out " +
+		"else flat for highp if in inout invariant lowp mediump noperspective out " +
 		"patch precise readonly restrict return sample shared smooth struct subroutine " +
-		"switch uniform varying volatile while writeonly|atomic_uint bool bvec2 bvec3 bvec4 " +
+		"switch varying volatile while writeonly|layout uniform atomic_uint bool bvec2 bvec3 bvec4 " +
 		"dmat2 dmat3 dmat4 double dvec2 dvec3 dvec4 float iimage2D image2D int isampler2D " +
 		"ivec2 ivec3 ivec4 mat2 mat2x2 mat2x3 mat2x4 mat3 mat3x2 mat3x3 mat3x4 mat4 mat4x2 " +
 		"mat4x3 mat4x4 sampler1D sampler2D sampler2DArray sampler2DShadow sampler3D " +

@@ -514,7 +514,7 @@ func TestAll31NewLanguages(t *testing.T) {
 			lines: []string{`#version 450 core`, `uniform mat4 uMVP;`, `void main() { gl_Position = uMVP * vec4(1.0f); }`},
 			checks: []lineCheck{
 				{0, false, []tok{{Keyword, "#"}, {Keyword, "version"}}},
-				{1, false, []tok{{Keyword, "uniform"}, {Type, "mat4"}}},
+				{1, false, []tok{{Type, "uniform"}, {Type, "mat4"}}},
 				{2, false, []tok{{Builtin, "gl_Position"}, {Number, "1.0f"}}},
 			},
 		},
