@@ -6,12 +6,13 @@ package styles
 
 import (
 	"image/color"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"charm.land/tone"
 
+	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/notes"
-	"samouly.fun/twig/internal/syntax"
 )
 
 // NoticeKind names the tone family a footer notice draws its colours from, so a
@@ -54,8 +55,14 @@ func (s Styles) Notice(kind NoticeKind) (word string, pill, text, wash color.Col
 	return spec.word, spec.pill, spec.text, spec.wash
 }
 
-// Styles contains all styles used in the UI.
+// Styles is an immutable handle to the UI theme. Wrapping the style tables
+// behind a single pointer keeps Styles 8 bytes when passed by value in hot
+// render loops while preserving every field and method on Styles.
 type Styles struct {
+	*theme
+}
+
+type theme struct {
 	dimNormalFg     func(...string) string
 	brightGrayFg    func(...string) string
 	dimBrightGrayFg func(...string) string
@@ -100,8 +107,10 @@ type Styles struct {
 
 	diffAdd       lipgloss.Style
 	diffAddWord   lipgloss.Style
+	diffAddSign   lipgloss.Style
 	diffDel       lipgloss.Style
 	diffDelWord   lipgloss.Style
+	diffDelSign   lipgloss.Style
 	diffContext   lipgloss.Style
 	diffHunk      lipgloss.Style
 	diffNoNewline lipgloss.Style
@@ -147,9 +156,17 @@ type Styles struct {
 
 	// syn and synWord hold one style per token class for each kind of diff
 	// row, so the render path picks a style by index instead of composing one
-	// per segment. Plain is the diff wash itself.
-	syn     *[3][syntax.ClassCount]lipgloss.Style
-	synWord *[3][syntax.ClassCount]lipgloss.Style
+	// per segment. Plain is the diff wash itself. synANSI / synWordANSI cache
+	// their precomputed SGR open/close sequences for zero-allocation painting.
+	syn             [3][crayon.ClassCount]lipgloss.Style
+	synWord         [3][crayon.ClassCount]lipgloss.Style
+	synANSI         [3][crayon.ClassCount]ansiPair
+	synWordANSI     [3][crayon.ClassCount]ansiPair
+	diffAddSignANSI ansiPair
+	diffDelSignANSI ansiPair
+	searchANSI      ansiPair
+	searchSelANS    ansiPair
+	selectANSI      ansiPair
 
 	// Background is the whole-app background color (CharmTone Pepper).
 	Background color.Color
@@ -160,7 +177,7 @@ type Styles struct {
 
 // New builds all styles on the CharmTone palette.
 func New() Styles {
-	var s Styles
+	s := Styles{theme: new(theme)}
 	s.Background = tone.Pepper
 
 	// Text colors on the Pepper background.
@@ -222,12 +239,16 @@ func New() Styles {
 	s.noContentFg = tone.Iron
 
 	// Diff styles: Zed/VS Code-style washes on the CharmTone diff ramps.
-	s.diffAdd = lipgloss.NewStyle().Foreground(tone.Julep).Background(tone.Spinach)
+	// Added/deleted lines keep neutral foreground text so syntax highlighting
+	// stays clear; the +/- gutter markers keep the diff ramp foreground.
+	s.diffAdd = lipgloss.NewStyle().Foreground(fg).Background(tone.Spinach)
 	s.diffAddWord = lipgloss.NewStyle().
 		Bold(true).Foreground(tone.Bok).Background(tone.Gator)
-	s.diffDel = lipgloss.NewStyle().Foreground(tone.Salmon).Background(tone.Toast)
+	s.diffDel = lipgloss.NewStyle().Foreground(fg).Background(tone.Toast)
 	s.diffDelWord = lipgloss.NewStyle().
 		Bold(true).Foreground(tone.Sash).Background(tone.Steak)
+	s.diffAddSign = lipgloss.NewStyle().Foreground(tone.Julep).Background(tone.Spinach)
+	s.diffDelSign = lipgloss.NewStyle().Foreground(tone.Salmon).Background(tone.Toast)
 	s.diffContext = lipgloss.NewStyle().Foreground(fg)
 	s.diffHunk = lipgloss.NewStyle().Foreground(tone.Hazy).Background(tone.BBQ)
 	s.diffNoNewline = lipgloss.NewStyle().Foreground(tone.Oyster).Italic(true)
@@ -333,57 +354,81 @@ const (
 	SyntaxDel
 )
 
-// buildSyntax lays out the token styles: the diff wash for the background, one
-// foreground per class, and a bolder variant for the words a diff highlights.
-func (s *Styles) buildSyntax() {
-	// The palette is the author's own charmtone colorscheme, followed exactly:
-	// each class takes the colour of the vim or treesitter group that reads the
-	// same way. Contrast against the three diff backgrounds is measured in
-	// TestSyntaxContrast; the reference scheme deliberately keeps comments dim.
-	//
-	//   keyword, key   guppy      structure and the name before a separator
-	//   type           salt       types are the brightest text in the scheme
-	//   function       sardine    calls
-	//   boolean        sardine    bold: true and false
-	//   string         yam        quoted literals
-	//   number         bok        literals
-	//   constant       bok        nil and shouted names
-	//   escape         bok        escapes inside a string
-	//   tag            orchid     markup element names
-	//   comment, doc   oyster     dim on purpose
-	//   operator       salmon
-	//   punctuation    zest
-	fg := [syntax.ClassCount]color.Color{
-		syntax.Plain:    nil,
-		syntax.Keyword:  tone.Guppy,
-		syntax.Type:     tone.Salt,
-		syntax.Function: tone.Sardine,
-		syntax.String:   tone.Yam,
-		syntax.Escape:   tone.Bok,
-		syntax.Number:   tone.Bok,
-		syntax.Constant: tone.Bok,
-		syntax.Boolean:  tone.Sardine,
-		syntax.Key:      tone.Guppy,
-		syntax.Tag:      tone.Orchid,
-		syntax.Comment:  tone.Oyster,
-		syntax.Doc:      tone.Oyster,
-		syntax.Operator: tone.Salmon,
-		syntax.Punct:    tone.Zest,
+// ansiPair holds the precomputed ANSI SGR open and close sequences of a style.
+type ansiPair struct {
+	open, close string
+}
+
+// probeANSI extracts the exact ANSI prefix and suffix emitted by st.Render for
+// a single-line non-tab segment.
+func probeANSI(st lipgloss.Style) ansiPair {
+	const sentinel = "\x00"
+	r := st.Render(sentinel)
+	idx := strings.IndexByte(r, 0)
+	if idx < 0 {
+		return ansiPair{}
 	}
+	return ansiPair{open: r[:idx], close: r[idx+1:]}
+}
+
+// syntaxPalette follows Crush's charmtone-panther syntax color mapping.
+//
+//	keyword, boolean      malibu
+//	type                  guppy
+//	function              guac
+//	string                cumin
+//	escape, constant      bok
+//	number                julep
+//	key                   hazy
+//	tag                   mauve
+//	comment, doc          oyster
+//	operator              salmon
+//	punctuation           zest
+var syntaxPalette = [crayon.ClassCount]color.Color{
+	crayon.Plain:     nil,
+	crayon.Keyword:   tone.Malibu,
+	crayon.Type:      tone.Guppy,
+	crayon.Function:  tone.Guac,
+	crayon.String:    tone.Cumin,
+	crayon.Escape:    tone.Bok,
+	crayon.Number:    tone.Julep,
+	crayon.Constant:  tone.Bok,
+	crayon.Boolean:   tone.Malibu,
+	crayon.Key:       tone.Hazy,
+	crayon.Tag:       tone.Mauve,
+	crayon.Comment:   tone.Oyster,
+	crayon.Doc:       tone.Oyster,
+	crayon.Operator:  tone.Salmon,
+	crayon.Punct:     tone.Zest,
+	crayon.Directive: tone.Malibu,
+	crayon.Attribute: tone.Mauve,
+	crayon.Builtin:   tone.Guac,
+	crayon.Heading:   tone.Malibu,
+	crayon.Macro:     tone.Guac,
+	crayon.Label:     tone.Mauve,
+	crayon.Regex:     tone.Cumin,
+	crayon.Property:  tone.Hazy,
+}
+
+// SyntaxPalette returns the CharmTone foreground colors indexed by syntax
+// class. Both the TUI and CLI patch output use it so their colors never drift.
+func SyntaxPalette() [crayon.ClassCount]color.Color {
+	return syntaxPalette
+}
+
+// buildSyntax lays out the token styles: the diff wash for the background, one
+// foreground per class from SyntaxPalette, and a bolder variant for the words a
+// diff highlights.
+func (s *Styles) buildSyntax() {
+	palette := SyntaxPalette()
 	base := [3]lipgloss.Style{s.diffContext, s.diffAdd, s.diffDel}
 	wordBg := [3]color.Color{nil, tone.Gator, tone.Steak}
 
-	s.syn = new([3][syntax.ClassCount]lipgloss.Style)
-	s.synWord = new([3][syntax.ClassCount]lipgloss.Style)
 	for kind := range base {
-		for class := range syntax.ClassCount {
+		for class, fg := range palette {
 			style := base[kind]
-			if class != syntax.Plain && fg[class] != nil {
-				style = style.Foreground(fg[class])
-			}
-			// The reference scheme sets a boolean in bold, and nothing else.
-			if class == syntax.Boolean {
-				style = style.Bold(true)
+			if crayon.Class(class) != crayon.Plain && fg != nil {
+				style = style.Foreground(fg)
 			}
 			s.syn[kind][class] = style
 
@@ -397,9 +442,21 @@ func (s *Styles) buildSyntax() {
 
 	// A word the diff highlights keeps its old look when no token owns it, so
 	// turning the colouring off is byte-identical to the renderer before it.
-	s.synWord[SyntaxContext][syntax.Plain] = s.diffContext
-	s.synWord[SyntaxAdd][syntax.Plain] = s.diffAddWord
-	s.synWord[SyntaxDel][syntax.Plain] = s.diffDelWord
+	s.synWord[SyntaxContext][crayon.Plain] = s.diffContext
+	s.synWord[SyntaxAdd][crayon.Plain] = s.diffAddWord
+	s.synWord[SyntaxDel][crayon.Plain] = s.diffDelWord
+
+	for kind := range base {
+		for class := range crayon.ClassCount {
+			s.synANSI[kind][class] = probeANSI(s.syn[kind][class])
+			s.synWordANSI[kind][class] = probeANSI(s.synWord[kind][class])
+		}
+	}
+	s.diffAddSignANSI = probeANSI(s.diffAddSign)
+	s.diffDelSignANSI = probeANSI(s.diffDelSign)
+	s.searchANSI = probeANSI(s.searchHi)
+	s.searchSelANS = probeANSI(s.searchHiSel)
+	s.selectANSI = probeANSI(s.selection)
 }
 
 func darkGrayFgStyle(c color.Color) lipgloss.Style {
@@ -539,11 +596,17 @@ func (s Styles) DiffAdd() lipgloss.Style { return s.diffAdd }
 // DiffAddWord returns the style for changed words in added lines.
 func (s Styles) DiffAddWord() lipgloss.Style { return s.diffAddWord }
 
+// DiffAddSign returns the style for the '+' marker on added lines.
+func (s Styles) DiffAddSign() lipgloss.Style { return s.diffAddSign }
+
 // DiffDel returns the style for deleted lines.
 func (s Styles) DiffDel() lipgloss.Style { return s.diffDel }
 
 // DiffDelWord returns the style for changed words in deleted lines.
 func (s Styles) DiffDelWord() lipgloss.Style { return s.diffDelWord }
+
+// DiffDelSign returns the style for the '-' marker on deleted lines.
+func (s Styles) DiffDelSign() lipgloss.Style { return s.diffDelSign }
 
 // DiffContext returns the style for context lines.
 func (s Styles) DiffContext() lipgloss.Style { return s.diffContext }
@@ -585,14 +648,111 @@ func (s Styles) Note(tag notes.Tag) (icon, word string, pill, body lipgloss.Styl
 }
 
 // Syntax returns the style a token class takes on a kind of diff row.
-func (s Styles) Syntax(kind int, class syntax.Class) lipgloss.Style {
+func (s Styles) Syntax(kind int, class crayon.Class) lipgloss.Style {
 	return s.syn[kind][class]
 }
 
 // SyntaxWord returns the same style for a word the diff highlights, which keeps
 // the token colour and adds the emphasis background.
-func (s Styles) SyntaxWord(kind int, class syntax.Class) lipgloss.Style {
+func (s Styles) SyntaxWord(kind int, class crayon.Class) lipgloss.Style {
 	return s.synWord[kind][class]
+}
+
+// padSpaces is a static run of 256 spaces so background padding never
+// allocates via strings.Repeat.
+const padSpaces = "                                                                " +
+	"                                                                " +
+	"                                                                " +
+	"                                                                "
+
+// writeANSISeg emits text wrapped in p's SGR open/close pair, expanding any
+// tabs to 4 spaces (matching lipgloss's default tab width) with zero extra
+// allocations.
+func writeANSISeg(b *strings.Builder, p ansiPair, text string) {
+	b.WriteString(p.open)
+	if strings.IndexByte(text, '\t') < 0 {
+		b.WriteString(text)
+	} else {
+		for {
+			t := strings.IndexByte(text, '\t')
+			if t < 0 {
+				b.WriteString(text)
+				break
+			}
+			b.WriteString(text[:t])
+			b.WriteString("    ")
+			text = text[t+1:]
+		}
+	}
+	b.WriteString(p.close)
+}
+
+// WriteSyntax writes text styled for (kind, class, word) into b using
+// precomputed SGR sequences (including inline 4-space tab expansion),
+// avoiding per-token lipgloss allocations while staying byte-identical to
+// Syntax/SyntaxWord.Render.
+func (s Styles) WriteSyntax(b *strings.Builder, kind int, class crayon.Class, word bool, text string) {
+	if word {
+		writeANSISeg(b, s.synWordANSI[kind][class], text)
+		return
+	}
+	writeANSISeg(b, s.synANSI[kind][class], text)
+}
+
+// WriteDiffSign writes a diff +/- sign prefix styled with the diff ramp
+// foreground for kind (SyntaxAdd / SyntaxDel), falling back to plain syntax
+// styling for other row kinds.
+func (s Styles) WriteDiffSign(b *strings.Builder, kind int, text string) {
+	switch kind {
+	case SyntaxAdd:
+		writeANSISeg(b, s.diffAddSignANSI, text)
+	case SyntaxDel:
+		writeANSISeg(b, s.diffDelSignANSI, text)
+	default:
+		writeANSISeg(b, s.synANSI[kind][crayon.Plain], text)
+	}
+}
+
+// WriteHighlight writes text styled for search match (0), selected search match
+// (1), or mouse selection (2) using precomputed SGR sequences.
+func (s Styles) WriteHighlight(b *strings.Builder, mode int, text string) {
+	switch mode {
+	case 1:
+		writeANSISeg(b, s.searchSelANS, text)
+	case 2:
+		writeANSISeg(b, s.selectANSI, text)
+	default:
+		writeANSISeg(b, s.searchANSI, text)
+	}
+}
+
+// WritePad appends spaces painted with the row background wash for kind
+// (SyntaxAdd / SyntaxDel) directly into b with zero allocations.
+func (s Styles) WritePad(b *strings.Builder, kind, spaces int) {
+	if spaces <= 0 {
+		return
+	}
+	p := s.synANSI[kind][crayon.Plain]
+	b.WriteString(p.open)
+	for spaces > 0 {
+		n := min(spaces, len(padSpaces))
+		b.WriteString(padSpaces[:n])
+		spaces -= n
+	}
+	b.WriteString(p.close)
+}
+
+// PadSyntax returns spaces painted with the row background wash for kind in a
+// single allocation.
+func (s Styles) PadSyntax(kind, spaces int) string {
+	if spaces <= 0 {
+		return ""
+	}
+	p := s.synANSI[kind][crayon.Plain]
+	var b strings.Builder
+	b.Grow(len(p.open) + spaces + len(p.close))
+	s.WritePad(&b, kind, spaces)
+	return b.String()
 }
 
 // DiffFill returns the style for empty split-view cells.

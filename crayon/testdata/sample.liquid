@@ -1,0 +1,11 @@
+{%- assign title = product.title | escape -%}
+<section class="product">
+  <h1>{{- title -}}</h1>
+  {% if product.available == true %}
+    {% for variant in product.variants limit: 5 %}
+      <option value="{{ variant.id }}">{{ variant.price }}</option>
+    {% endfor %}
+  {% elsif product.price == nil %}
+    <p>Unavailable</p>
+  {% endif %}
+</section>

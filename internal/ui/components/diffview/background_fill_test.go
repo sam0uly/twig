@@ -9,8 +9,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/diff"
-	"samouly.fun/twig/internal/syntax"
 	"samouly.fun/twig/internal/ui/styles"
 )
 
@@ -87,7 +87,7 @@ func TestUnifiedChangeWashFillsPlainRows(t *testing.T) {
 				line := diff.Line{Kind: tc.kind, Text: tc.sign + "new"}
 				m := newWashTestModel(24, []diff.Line{line}, false, false, syntaxOn)
 				lines := renderedCells(m.View())
-				want := m.styles.Syntax(tc.syn, syntax.Plain).GetBackground()
+				want := m.styles.Syntax(tc.syn, crayon.Plain).GetBackground()
 				requireWash(t, lines[0], tabDisplayWidth(line.Text), m.rowBudget(), want, "plain row padding")
 			})
 		}
@@ -107,7 +107,7 @@ func TestUnifiedChangeWashSurvivesHorizontalScrolling(t *testing.T) {
 				t.Fatalf("horizontal offset = %d, want 12", got)
 			}
 			rendered := renderedCells(m.View())
-			want := m.styles.Syntax(tc.syn, syntax.Plain).GetBackground()
+			want := m.styles.Syntax(tc.syn, crayon.Plain).GetBackground()
 			// The short change is scrolled completely out of view. Every code
 			// cell is therefore padding and must retain its row wash.
 			requireWash(t, rendered[1], 0, m.rowBudget(), want, "scrolled row")
@@ -130,7 +130,7 @@ func TestUnifiedChangeWashFillsWrappedRows(t *testing.T) {
 					line := diff.Line{Kind: tc.kind, Text: tc.sign + test.text}
 					m := newWashTestModel(20, []diff.Line{line}, true, false, syntaxOn)
 					lines := renderedCells(m.View())
-					want := m.styles.Syntax(tc.syn, syntax.Plain).GetBackground()
+					want := m.styles.Syntax(tc.syn, crayon.Plain).GetBackground()
 					for segment := range m.vp.TotalLineCount() {
 						requireWash(t, lines[segment], 0, m.rowBudget(), want, fmt.Sprintf("visual segment %d", segment))
 					}
@@ -148,7 +148,7 @@ func TestUnifiedChangeWashWrapsWideAndTabbedText(t *testing.T) {
 			line := diff.Line{Kind: tc.kind, Text: tc.sign + "\t界🙂abc"}
 			m := newWashTestModel(9, []diff.Line{line}, true, false, true)
 			lines := renderedCells(m.View())
-			want := m.styles.Syntax(tc.syn, syntax.Plain).GetBackground()
+			want := m.styles.Syntax(tc.syn, crayon.Plain).GetBackground()
 			// Ultraviolet indexes graphemes here, not the extra terminal cell of
 			// each wide glyph. Check every styled grapheme and ANSI display width.
 			requireWash(t, lines[1], 0, len(lines[1])-1, want, "wide continuation")
@@ -168,7 +168,7 @@ func TestUnifiedChangeWashDoesNotAddExactWidthContinuation(t *testing.T) {
 		t.Fatalf("exact-width row has %d visual lines, want 1", got)
 	}
 	lines := renderedCells(m.View())
-	want := m.styles.Syntax(styles.SyntaxAdd, syntax.Plain).GetBackground()
+	want := m.styles.Syntax(styles.SyntaxAdd, crayon.Plain).GetBackground()
 	requireWash(t, lines[0], 0, m.rowBudget(), want, "exact-width row")
 }
 
@@ -189,7 +189,7 @@ func TestUnifiedWrappedWashKeepsGutterCursorAndSearch(t *testing.T) {
 	codeStart := m.barWidth() + m.gut.cells()
 	codeWidth := m.changeCodeWidth(0)
 	requireWash(t, lines[0], codeStart+1, codeStart+4, m.styles.SearchHi().GetBackground(), "search overlay")
-	addBg := m.styles.Syntax(styles.SyntaxAdd, syntax.Plain).GetBackground()
+	addBg := m.styles.Syntax(styles.SyntaxAdd, crayon.Plain).GetBackground()
 	requireWash(t, lines[1], codeStart+3, codeStart+codeWidth, addBg, "continuation padding with gutters")
 	if got := ansi.Strip(m.View()); !strings.Contains(strings.Split(got, "\n")[0], "┃") {
 		t.Fatalf("staging cursor is missing from the wrapped row: %q", got)
@@ -205,8 +205,8 @@ func TestSplitChangeWashStillFillsOwningColumns(t *testing.T) {
 			}, false, true, syntaxOn)
 			leftW, rightW := splitColumnWidths(m.rowBudget())
 			lines := renderedCells(m.View())
-			delBg := m.styles.Syntax(styles.SyntaxDel, syntax.Plain).GetBackground()
-			addBg := m.styles.Syntax(styles.SyntaxAdd, syntax.Plain).GetBackground()
+			delBg := m.styles.Syntax(styles.SyntaxDel, crayon.Plain).GetBackground()
+			addBg := m.styles.Syntax(styles.SyntaxAdd, crayon.Plain).GetBackground()
 			requireWash(t, lines[0], 4, leftW, delBg, "deleted column padding")
 			rightStart := leftW + 1
 			requireWash(t, lines[0], rightStart+4, rightStart+rightW, addBg, "added column padding")

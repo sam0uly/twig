@@ -114,6 +114,7 @@ func generateContext(ctx context.Context, path string, kind ChangeKind, oldText,
 			}
 			f.Binary = false
 			f.page = nil
+			f.OldFirstLine, f.NewFirstLine = "", ""
 			f.Additions, f.Deletions = 0, 0
 			f.Hunks = nil
 			f.Lines = []Line{{Kind: NoNewline, Text: fmt.Sprintf("diff unavailable: %v", r)}}
@@ -240,6 +241,12 @@ func installGeneration(g *generationState, f *File, p *plan, pageLimit int) {
 	f.Additions, f.Deletions = p.adds, p.dels
 	f.Hunks = p.hunkSkeletons()
 	g.checkpoint()
+	if p.old.n() > 0 {
+		f.OldFirstLine = strings.Clone(p.old.line(0))
+	}
+	if p.new.n() > 0 {
+		f.NewFirstLine = strings.Clone(p.new.line(0))
+	}
 
 	// A run stores source lines in int32 fields: beyond that, keep rendered lines.
 	plannable := p.old.n() <= maxPlanLines && p.new.n() <= maxPlanLines

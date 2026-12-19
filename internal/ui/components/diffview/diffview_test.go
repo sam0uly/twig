@@ -11,9 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"samouly.fun/twig/crayon"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/notes"
-	"samouly.fun/twig/internal/syntax"
 	"samouly.fun/twig/internal/ui/styles"
 )
 
@@ -794,8 +794,8 @@ func TestSyntaxHighlightsTokens(t *testing.T) {
 	m.SetFile(syntaxFile())
 
 	on := m.View()
-	keyword := m.styles.Syntax(styles.SyntaxContext, syntax.Keyword).Render("func")
-	number := m.styles.Syntax(styles.SyntaxContext, syntax.Number).Render("42")
+	keyword := m.styles.Syntax(styles.SyntaxContext, crayon.Keyword).Render("func")
+	number := m.styles.Syntax(styles.SyntaxContext, crayon.Number).Render("42")
 	if !strings.Contains(on, keyword) {
 		t.Fatalf("keyword not coloured in:\n%q", on)
 	}
@@ -852,7 +852,7 @@ func TestCommitSyntaxWhenBorderlessDisabled(t *testing.T) {
 	m.SetFile(diff.Aggregate([]*diff.File{syntaxFile()}))
 
 	view := m.View()
-	keyword := m.styles.Syntax(styles.SyntaxContext, syntax.Keyword).Render("func")
+	keyword := m.styles.Syntax(styles.SyntaxContext, crayon.Keyword).Render("func")
 	if !strings.Contains(view, keyword) {
 		t.Fatalf("bordered commit view lost syntax highlighting:\n%q", view)
 	}
@@ -870,7 +870,7 @@ func TestSyntaxHighlightsCommitView(t *testing.T) {
 	m.SetFile(diff.Aggregate(files))
 
 	view := m.View()
-	keyword := m.styles.Syntax(styles.SyntaxContext, syntax.Keyword).Render("func")
+	keyword := m.styles.Syntax(styles.SyntaxContext, crayon.Keyword).Render("func")
 	if !strings.Contains(view, keyword) {
 		t.Fatalf("the commit view did not colour the Go file:\n%q", view)
 	}
@@ -890,7 +890,7 @@ func TestSyntaxHighlightsCommitViewSecondFile(t *testing.T) {
 	m.SetFile(diff.Aggregate(files))
 
 	view := m.View()
-	keyword := m.styles.Syntax(styles.SyntaxContext, syntax.Keyword).Render("func")
+	keyword := m.styles.Syntax(styles.SyntaxContext, crayon.Keyword).Render("func")
 	if !strings.Contains(view, keyword) {
 		t.Fatalf("rows below the first file were not coloured:\n%q", view)
 	}
@@ -957,7 +957,7 @@ func TestCommitViewSplitSourceAtFollowsBand(t *testing.T) {
 
 	m.JumpTo(m.fileBands[1])
 	view := m.View()
-	keyword := m.styles.Syntax(styles.SyntaxContext, syntax.Keyword).Render("def")
+	keyword := m.styles.Syntax(styles.SyntaxContext, crayon.Keyword).Render("def")
 	if !strings.Contains(view, keyword) {
 		t.Fatalf("the second file's rows were not coloured as Python:\n%q", view)
 	}

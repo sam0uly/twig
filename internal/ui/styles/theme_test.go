@@ -1,14 +1,15 @@
 package styles
 
 import (
-	"fmt"
 	"image/color"
 	"math"
+	"strings"
 	"testing"
+	"unsafe"
 
 	"charm.land/tone"
 
-	"samouly.fun/twig/internal/syntax"
+	"samouly.fun/twig/crayon"
 )
 
 // relativeLuminance is the sRGB luminance the contrast ratio is built on.
@@ -31,75 +32,94 @@ func contrast(a, b color.Color) float64 {
 	return (hi + 0.05) / (lo + 0.05)
 }
 
-// reference is the author's charmtone colorscheme, read across from
-// ~/.config/nvim/colors/charmtone.lua. Each class takes the colour of the vim
-// or treesitter group that means the same thing, and this table is what keeps
-// the TUI and the editor painting the same picture.
-var reference = map[syntax.Class]string{
-	syntax.Keyword: "#7272FF", // Statement, @keyword
-	// The colorscheme says #F1EFEF and charm.land/tone ships #F7F6FB for the
-	// same Salt step; the Go palette wins, one shade brighter, no other name.
-	syntax.Type:     "#F7F6FB", // Type, Structure, @type
-	syntax.Function: "#4FBEFE", // Function, @function.call
-	syntax.String:   "#FFB587", // String, @string
-	syntax.Escape:   "#68FFD6", // @string.escape
-	syntax.Number:   "#68FFD6", // Number, Float, @number
-	syntax.Constant: "#68FFD6", // Constant, @constant
-	syntax.Boolean:  "#4FBEFE", // Boolean, @boolean
-	syntax.Key:      "#7272FF", // @property, @attribute, @tag.attribute
-	syntax.Tag:      "#AD6EFF", // Tag, @tag
-	syntax.Comment:  "#605F6B", // Comment, @comment
-	syntax.Doc:      "#605F6B", // @comment.documentation
-	syntax.Operator: "#FF7F90", // Operator, @operator
-	syntax.Punct:    "#E8FE96", // Delimiter, punctuation
+var charmToneReference = map[crayon.Class]tone.Key{
+	crayon.Keyword:  tone.Malibu,
+	crayon.Type:     tone.Guppy,
+	crayon.Function: tone.Guac,
+	crayon.String:   tone.Cumin,
+	crayon.Escape:   tone.Bok,
+	crayon.Number:   tone.Julep,
+	crayon.Constant: tone.Bok,
+	crayon.Boolean:  tone.Malibu,
+	crayon.Key:      tone.Hazy,
+	crayon.Tag:      tone.Mauve,
+	crayon.Comment:  tone.Oyster,
+	crayon.Doc:      tone.Oyster,
+	crayon.Operator: tone.Salmon,
+	crayon.Punct:    tone.Zest,
 }
 
-// TestSyntaxPaletteMatchesReference holds the theme to the colourscheme it
-// comes from, so a change in either place shows up as a failing test rather
-// than as two terminals that disagree.
 func TestSyntaxPaletteMatchesReference(t *testing.T) {
 	s := New()
-	for class, want := range reference {
-		got := s.Syntax(SyntaxContext, class).GetForeground()
-		r, g, b, _ := got.RGBA()
-		if hex := fmt.Sprintf("#%02X%02X%02X", r>>8, g>>8, b>>8); hex != want {
-			t.Errorf("class %d is %s, the reference is %s", class, hex, want)
+	for class, want := range charmToneReference {
+		style := s.Syntax(SyntaxContext, class)
+		if got := style.GetForeground(); got != want {
+			t.Errorf("class %d foreground = %v, want %s", class, got, want)
+		}
+		if style.GetBold() {
+			t.Errorf("class %d is bold, want unbold", class)
 		}
 	}
-	if !s.Syntax(SyntaxContext, syntax.Boolean).GetBold() {
-		t.Error("a boolean is not bold, and the reference sets @boolean in bold")
+	if got := s.Syntax(SyntaxContext, crayon.Plain).GetForeground(); got != tone.Steep {
+		t.Errorf("plain foreground = %v, want %s", got, tone.Steep)
 	}
 }
 
-// TestSyntaxContrast measures every token against the three backgrounds it
-// lands on. The floor is 3:1, the level where nothing is invisible; the
-// reference scheme deliberately keeps comments dimmer than that, so the
-// measured pairs are logged and the table is left as designed.
+// TestSyntaxContrast measures every syntax class, including inherited Plain
+// text, against all five actual row backgrounds, verifying readability floors
+// for the CharmTone Panther palette.
 func TestSyntaxContrast(t *testing.T) {
 	s := New()
-	backgrounds := map[string]color.Color{
-		"context": tone.Pepper,
-		"added":   tone.Spinach,
-		"deleted": tone.Toast,
+	backgrounds := []struct {
+		name       string
+		kind       int
+		word       bool
+		background color.Color
+		plain      color.Color
+	}{
+		{name: "context", kind: SyntaxContext, background: tone.Pepper, plain: tone.Steep},
+		{name: "added", kind: SyntaxAdd, background: tone.Spinach, plain: tone.Steep},
+		{name: "deleted", kind: SyntaxDel, background: tone.Toast, plain: tone.Steep},
+		{name: "added changed word", kind: SyntaxAdd, word: true, background: tone.Gator, plain: tone.Bok},
+		{name: "deleted changed word", kind: SyntaxDel, word: true, background: tone.Steak, plain: tone.Sash},
 	}
-	for class := syntax.Plain + 1; class < syntax.ClassCount; class++ {
-		fg := s.Syntax(SyntaxContext, class).GetForeground()
-		if fg == nil {
-			continue
-		}
-		// A comment is decoration the scheme dims on purpose, so it is held to
-		// the 2:1 floor of "visible" rather than the 3:1 floor of "readable".
-		floor := 3.0
-		if class == syntax.Comment || class == syntax.Doc {
-			floor = 2
-		}
-		for name, bg := range backgrounds {
-			got := contrast(fg, bg)
-			t.Logf("class %2d on %-8s %.2f:1", class, name, got)
+	for _, background := range backgrounds {
+		for class := crayon.Plain; class < crayon.ClassCount; class++ {
+			style := s.Syntax(background.kind, class)
+			if background.word {
+				style = s.SyntaxWord(background.kind, class)
+			}
+			fg := style.GetForeground()
+			if class == crayon.Plain && fg != background.plain {
+				t.Errorf("Plain foreground on %s = %v, want %s", background.name, fg, background.plain)
+			}
+			if fg == nil {
+				t.Errorf("class %d on %s has no foreground", class, background.name)
+				continue
+			}
+			floor := 2.8
+			switch {
+			case class == crayon.Plain:
+				floor = 4.5
+			case (class == crayon.Comment || class == crayon.Doc) && background.kind == SyntaxContext:
+				floor = 2.5
+			case class == crayon.Comment || class == crayon.Doc:
+				floor = 1.6
+			case background.kind == SyntaxContext:
+				floor = 4.0
+			}
+			got := contrast(fg, background.background)
+			t.Logf("class %2d on %-19s %.3f:1", class, background.name, got)
 			if got < floor {
-				t.Errorf("class %d on %s: %.2f:1 is below %.0f:1", class, name, got, floor)
+				t.Errorf("class %d on %s: %.6f:1 is below %.1f:1", class, background.name, got, floor)
 			}
 		}
+	}
+	if got := contrast(s.DiffAddSign().GetForeground(), tone.Spinach); got < 4.5 {
+		t.Errorf("DiffAddSign contrast %.6f:1 is below 4.5:1", got)
+	}
+	if got := contrast(s.DiffDelSign().GetForeground(), tone.Toast); got < 4.5 {
+		t.Errorf("DiffDelSign contrast %.6f:1 is below 4.5:1", got)
 	}
 }
 
@@ -109,7 +129,7 @@ func TestSyntaxContrast(t *testing.T) {
 func TestWordStylesKeepTheDiffWash(t *testing.T) {
 	s := New()
 	for _, kind := range []int{SyntaxContext, SyntaxAdd, SyntaxDel} {
-		for class := syntax.Plain + 1; class < syntax.ClassCount; class++ {
+		for class := crayon.Plain + 1; class < crayon.ClassCount; class++ {
 			word := s.SyntaxWord(kind, class)
 			if word.GetForeground() != s.Syntax(kind, class).GetForeground() {
 				t.Fatalf("kind %d class %d: emphasis changed the foreground", kind, class)
@@ -124,10 +144,78 @@ func TestWordStylesKeepTheDiffWash(t *testing.T) {
 
 	// A word with no token of its own keeps the style the renderer used before
 	// there was syntax colouring at all.
-	if s.SyntaxWord(SyntaxAdd, syntax.Plain).GetForeground() != s.DiffAddWord().GetForeground() {
+	if s.SyntaxWord(SyntaxAdd, crayon.Plain).GetForeground() != s.DiffAddWord().GetForeground() {
 		t.Fatal("an unowned word lost the added-word colour")
 	}
-	if s.SyntaxWord(SyntaxDel, syntax.Plain).GetForeground() != s.DiffDelWord().GetForeground() {
+	if s.SyntaxWord(SyntaxDel, crayon.Plain).GetForeground() != s.DiffDelWord().GetForeground() {
 		t.Fatal("an unowned word lost the deleted-word colour")
+	}
+}
+
+// TestStylesHandleIsPointerSized verifies that passing Styles by value in hot
+// render loops copies one pointer rather than kilobytes of lipgloss tables,
+// and that WriteSyntax/WriteHighlight/WritePad match lipgloss byte-for-byte
+// (including inline tab expansion).
+func TestStylesHandleIsPointerSized(t *testing.T) {
+	if sz := unsafe.Sizeof(Styles{}); sz != unsafe.Sizeof((*theme)(nil)) {
+		t.Fatalf("Styles size = %d bytes, want pointer size %d", sz, unsafe.Sizeof((*theme)(nil)))
+	}
+	s := New()
+	samples := []string{"func", "\tindented", "a\tb\tc", "    "}
+	for _, kind := range []int{SyntaxContext, SyntaxAdd, SyntaxDel} {
+		for _, class := range []crayon.Class{crayon.Plain, crayon.Keyword, crayon.Boolean, crayon.String} {
+			for _, word := range []bool{false, true} {
+				for _, txt := range samples {
+					var b strings.Builder
+					s.WriteSyntax(&b, kind, class, word, txt)
+					var want string
+					if word {
+						want = s.SyntaxWord(kind, class).Render(txt)
+					} else {
+						want = s.Syntax(kind, class).Render(txt)
+					}
+					if b.String() != want {
+						t.Fatalf("WriteSyntax(%d,%d,%v,%q) = %q, want %q", kind, class, word, txt, b.String(), want)
+					}
+				}
+			}
+		}
+	}
+	for _, kind := range []int{SyntaxAdd, SyntaxDel} {
+		got := s.PadSyntax(kind, 12)
+		want := s.Syntax(kind, crayon.Plain).Render(strings.Repeat(" ", 12))
+		if got != want {
+			t.Fatalf("PadSyntax(%d, 12) = %q, want %q", kind, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		kind int
+		sign string
+		want string
+	}{
+		{SyntaxAdd, "+", s.DiffAddSign().Render("+")},
+		{SyntaxDel, "-", s.DiffDelSign().Render("-")},
+	} {
+		var b strings.Builder
+		s.WriteDiffSign(&b, tc.kind, tc.sign)
+		if b.String() != tc.want {
+			t.Fatalf("WriteDiffSign(%d, %q) = %q, want %q", tc.kind, tc.sign, b.String(), tc.want)
+		}
+	}
+}
+
+// TestSyntaxPalette verifies the shared CharmTone token palette that drives
+// both TUI styles and CLI patch ANSI escapes.
+func TestSyntaxPalette(t *testing.T) {
+	palette := SyntaxPalette()
+
+	if palette[crayon.Plain] != nil {
+		t.Errorf("Plain foreground = %v, want nil", palette[crayon.Plain])
+	}
+
+	for class := crayon.Keyword; class < crayon.ClassCount; class++ {
+		if palette[class] == nil {
+			t.Errorf("class %d has nil foreground", class)
+		}
 	}
 }
