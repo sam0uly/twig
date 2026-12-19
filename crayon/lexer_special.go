@@ -533,15 +533,18 @@ func (l *Language) scanLitCheck(dst []Span, src string, i int, c byte, first int
 			}
 		} else if lits&litCSS != 0 {
 			if end = scanHexColor(src, i); end > 0 {
-				cls = Constant
-				break
+				dst = emitCold(dst, i, i+1, Punct, maxEmit)
+				dst = emitCold(dst, i+1, end, String, maxEmit)
+				return dst, end, true
 			}
 			e := i + 1
 			for e < n && (identContTable[src[e]] || src[e] == '-') {
 				e++
 			}
 			if e > i+1 {
-				end, cls = e, Key
+				dst = emitCold(dst, i, i+1, Punct, maxEmit)
+				dst = emitCold(dst, i+1, e, Property, maxEmit)
+				return dst, e, true
 			}
 		}
 	case '@':

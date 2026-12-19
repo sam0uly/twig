@@ -97,6 +97,23 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				}
 				return out[:pos], stateRaw, embedded
 			}
+			if uint(i)+1 < uint(n) && src[i+1] == '!' && uint(i)+9 <= uint(n) &&
+				foldAt(src, i+2, "doctype") && (uint(i)+9 == uint(n) || !identContTable[src[i+9]]) {
+				if k := strIndexByte(src[i+2:], '>'); k >= 0 {
+					gt := i + 2 + k
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, gt, Constant)
+						out, pos = appendSpanAt(out, pos, gt, gt+1, Punct)
+					}
+					i = gt + 1
+					continue
+				}
+				if i <= maxEmit && n > i {
+					out, pos = appendSpanAt(out, pos, i, n, Constant)
+				}
+				i = n
+				continue
+			}
 			start, end, cls := i, i+1, Operator
 			enteredTag := false
 			if uint(i)+1 < uint(n) && (src[i+1] == '!' || src[i+1] == '?') && uint(i)+2 < uint(n) && isIdentStart(src[i+2]) {

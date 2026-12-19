@@ -353,6 +353,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			if origSt != 0 {
 				return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 			}
+			dirCls := preprocClass(l)
 			j := first + 1
 			for uint(j) < uint(n) && isSpaceByte(src[j]) {
 				j++
@@ -362,8 +363,8 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 				for uint(j) < uint(n) && identContTable[src[j]] {
 					j++
 				}
-				out, pos = appendSpanAt(out, pos, first, first+1, Directive)
-				out, pos = appendSpanAt(out, pos, name, j, Directive)
+				out, pos = appendSpanAt(out, pos, first, first+1, dirCls)
+				out, pos = appendSpanAt(out, pos, name, j, dirCls)
 				dir := src[name:j]
 				switch dir {
 				case "error", "warning":
@@ -396,7 +397,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					return out[:pos], 0
 				}
 			} else {
-				d2, ni := preprocDirective(out[:pos], src, first, true)
+				d2, ni := preprocDirective(out[:pos], src, first, dirCls, true)
 				out = d2[:cap(d2)]
 				pos = len(d2)
 				i = ni
@@ -543,6 +544,10 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					cls, isDecl, hit = p.lookupWordSorted(src[i:end])
 				}
 				if hit {
+					if javaImportPkg && cls != Keyword {
+						i = end
+						continue
+					}
 					if cls == ctxSentinel {
 						if c2, matched := ctxClass(p, src, i, end, first); matched {
 							cls = c2
@@ -580,26 +585,20 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 			}
 
 			if !prevDecl && localClass {
-				if java {
-					if javaTyping != 0 {
-						cls = Type
-						javaTyping = 2
-						goto emit
-					}
-					if i >= 2 && src[i-1] == ':' && src[i-2] == ':' {
-						cls = Function
-						goto emit
-					}
-					if i > 0 && isSpaceByte(src[i-1]) && prevSigIs(src, i, "::") {
-						cls = Function
-						goto emit
-					}
+				if java && javaTyping != 0 {
+					cls = Type
+					javaTyping = 2
+					goto emit
 				}
 				if haskell && haskellFuncHead(src, i, end, first) {
 					cls = Function
 					goto emit
 				}
 				if objc {
+					if objcPropertyDeclName(src, i, end) {
+						cls = Property
+						goto emit
+					}
 					if uint(end) < uint(n) && src[end] == ':' && (end+1 >= n || src[end+1] != ':') &&
 						!prevWordIs(src, i, "case") && !prevWordIs(src, i, "default") && !prevWordIs(src, i, "goto") {
 						cls = Function
@@ -694,7 +693,7 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 							continue
 						}
 					}
-				} else if c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.' || java) {
+				} else if c >= 'A' && c <= 'Z' && ln >= 2 && src[i+1] >= 'a' && src[i+1] <= 'z' && (i == 0 || src[i-1] != '.' || java) && !javaImportPkg {
 					if uint(end) >= uint(n) {
 						cls = Type
 						goto emit
@@ -732,6 +731,9 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 		case dispPunct:
 			maybeTypeDecl = false
+			if java && c == ';' {
+				javaImportPkg = false
+			}
 			if c == '.' && uint(i+1) < uint(n) && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
 				javaTyping = 0
 				end = scanNumber(src, i, lits, numSuffix)

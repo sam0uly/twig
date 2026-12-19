@@ -110,8 +110,10 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			goto emit
 		case '#':
 			if e := scanHexColor(src, i); e > 0 {
+				out, pos = appendSpanAt(out, pos, i, i+1, Punct)
+				i++
 				end = e
-				cls = Constant
+				cls = String
 				goto emit
 			}
 			e := i + 1
@@ -119,8 +121,10 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 				e++
 			}
 			if e > i+1 {
+				out, pos = appendSpanAt(out, pos, i, i+1, Punct)
+				i++
 				end = e
-				cls = Key
+				cls = Property
 				goto emit
 			}
 			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
@@ -189,14 +193,18 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 					cls = c2
 				}
 			}
-			if lits&litCSS != 0 && (cls == Plain || cls == Type) {
-				if i > 0 && (src[i-1] == ':' || src[i-1] == '[') {
+			if lits&litCSS != 0 && (cls == Plain || cls == Type ||
+				(i > 0 && (src[i-1] == '.' || src[i-1] == ':' || src[i-1] == '['))) {
+				switch {
+				case i > 0 && src[i-1] == '.':
+					cls = Property
+				case i > 0 && (src[i-1] == ':' || src[i-1] == '['):
 					if src[i-1] == '[' {
-						cls = Key
-					} else if cssSelectorFollow(src, end, n) {
-						cls = Tag
+						cls = Attribute
+					} else if cssPseudoFollow(src, end, n) {
+						cls = Attribute
 					}
-				} else {
+				default:
 					e := end - i
 					if e >= 2 && e <= 3 && (c == 'a' || c == 'o' || c == 'n') && cssMediaLogical(src, i, end, n) {
 						cls = Keyword
@@ -218,6 +226,9 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 								cls = Function
 							}
 						}
+					}
+					if cls == Plain && cssAtNamespaceBefore(src, i) {
+						cls = Property
 					}
 				}
 			}
@@ -253,12 +264,14 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			goto emit
 		case dispPunct:
 			if c == '.' && uint(i+1) < uint(n) && charClass[src[i+1]]&ccDigit != 0 && dotStartsFloat(src, i) {
-				end = scanFastNum(src, i, lits, numSuffix)
-				if uint(end) < uint(n) && (src[end] == '%' || isASCIILetter(src[end])) {
-					end = scanNumber(src, i, lits, numSuffix)
+				numEnd := scanFastNum(src, i, lits&^litCSS, numSuffix)
+				unitEnd := cssUnitEnd(src, numEnd)
+				out, pos = appendSpanAt(out, pos, i, numEnd, Number)
+				if unitEnd > numEnd {
+					out, pos = appendSpanAt(out, pos, numEnd, unitEnd, Type)
 				}
-				cls = Number
-				goto emit
+				i = unitEnd
+				continue
 			}
 			end = i + 1
 			cls = Punct
@@ -284,12 +297,14 @@ func lineCSSFast(l *Language, p *prepared, dst []Span, src string, st scanState,
 			cls = Operator
 			goto emit
 		case dispDigit:
-			end = scanFastNum(src, i, lits, numSuffix)
-			if uint(end) < uint(n) && (src[end] == '%' || isASCIILetter(src[end])) {
-				end = scanNumber(src, i, lits, numSuffix)
+			numEnd := scanFastNum(src, i, lits&^litCSS, numSuffix)
+			unitEnd := cssUnitEnd(src, numEnd)
+			out, pos = appendSpanAt(out, pos, i, numEnd, Number)
+			if unitEnd > numEnd {
+				out, pos = appendSpanAt(out, pos, numEnd, unitEnd, Type)
 			}
-			cls = Number
-			goto emit
+			i = unitEnd
+			continue
 		default:
 			return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
 		}

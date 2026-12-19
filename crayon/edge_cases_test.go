@@ -311,7 +311,7 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 		for _, lang := range []*Language{phpPageLang, eexLang} {
 			got, b := scanLinesIndex(t, lang, []string{`<script>`, `const n = 42;`, `</script>`, `<style>`, `.btn { color: #ff00aa; }`, `</style>`})
 			assertCleanState(t, lang.name, b)
-			if !hasTok(got[1], tok{Keyword, "const"}) || !hasTok(got[4], tok{Constant, "#ff00aa"}) {
+			if !hasTok(got[1], tok{Keyword, "const"}) || !hasTok(got[4], tok{Punct, "#"}) || !hasTok(got[4], tok{String, "ff00aa"}) {
 				t.Errorf("%s script/style = %v / %v", lang.name, got[1], got[4])
 			}
 		}
@@ -377,7 +377,7 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 			{"md erb", markdownLang, []string{"```erb", `<p><%= @user.name %></p>`, "```"}, 1, []tok{{Tag, "p"}, {Property, "@user"}}},
 			{"md unclosed script reset", markdownLang, []string{"```html", `<script>`, `const leaked = 1;`, "```", `# Heading`}, 4, []tok{{Punct, "#"}, {Heading, "Heading"}}},
 			{"erb in script/style", erbLang, []string{`<script>`, `const id = <%= @item.id %>;`, `</script>`, `<style>`, `.box { color: <%= @color %>; }`, `</style>`}, 4, []tok{{Key, "color"}, {Property, "@color"}}},
-			{"jinja in script/style", jinjaLang, []string{`<script>`, `const ok = {{ flag | default(true) }};`, `</script>`, `<style>`, `{% if dark %}.bg { color: #000; }{% endif %}`, `</style>`}, 4, []tok{{Keyword, "if"}, {Constant, "#000"}}},
+			{"jinja in script/style", jinjaLang, []string{`<script>`, `const ok = {{ flag | default(true) }};`, `</script>`, `<style>`, `{% if dark %}.bg { color: #000; }{% endif %}`, `</style>`}, 4, []tok{{Keyword, "if"}, {Punct, "#"}, {String, "000"}}},
 			{"php in script/style", phpPageLang, []string{`<script>`, `const user = <?= $name ?>;`, `</script>`, `<style>`, `.card { width: <?php echo 100; ?>px; }`, `</style>`}, 4, []tok{{Key, "width"}, {Keyword, "echo"}, {Number, "100"}}},
 		} {
 			got, b := scanLinesIndex(t, tc.lang, tc.lines)

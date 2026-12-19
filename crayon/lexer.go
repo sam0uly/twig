@@ -550,6 +550,17 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				continue
 			}
 		}
+		if lits&litCSS != 0 && c == '-' && i+1 < n &&
+			(isDigit(src[i+1]) || (src[i+1] == '.' && i+2 < n && isDigit(src[i+2]) && dotStartsFloat(src, i+1))) {
+			numEnd := scanNumber(src, i+1, lits&^litCSS, p.has(pfNumSuffix))
+			unitEnd := cssUnitEnd(src, numEnd)
+			dst = emitCold(dst, i, numEnd, Number, maxEmit)
+			if unitEnd > numEnd {
+				dst = emitCold(dst, numEnd, unitEnd, Type, maxEmit)
+			}
+			i = unitEnd
+			continue
+		}
 		if isDigit(c) || (c == '.' && i+1 < n && isDigit(src[i+1]) && dotStartsFloat(src, i)) {
 			goto handleDigit
 		}
@@ -862,6 +873,16 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 
 	handleDigit:
 		{
+			if lits&litCSS != 0 {
+				numEnd := scanNumber(src, i, lits&^litCSS, p.has(pfNumSuffix))
+				unitEnd := cssUnitEnd(src, numEnd)
+				dst = emitCold(dst, i, numEnd, Number, maxEmit)
+				if unitEnd > numEnd {
+					dst = emitCold(dst, numEnd, unitEnd, Type, maxEmit)
+				}
+				i = unitEnd
+				continue
+			}
 			end := scanNumber(src, i, lits, p.has(pfNumSuffix))
 			if l != markdownLang && l != rstLang && l != asciidocLang {
 				dst = emitCold(dst, i, end, Number, maxEmit)
@@ -989,7 +1010,8 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 			}
 		}
-		if lits&litCSS != 0 && (class == Plain || class == Type) {
+		if lits&litCSS != 0 && (class == Plain || class == Type ||
+			(i > 0 && (src[i-1] == '.' || src[i-1] == ':' || src[i-1] == '['))) {
 			var nextI int
 			var emitted bool
 			dst, class, nextI, emitted = scanCSSIdent(dst, src, i, end, class, maxEmit)
@@ -1144,7 +1166,7 @@ func (l *Language) scanLineStart(p *prepared, dst []Span, src string, i, first i
 		}
 	}
 	if p.has(pfPreproc) && !directive && c == '#' {
-		dst, i = preprocDirective(dst, src, i, i <= maxEmit)
+		dst, i = preprocDirective(dst, src, i, preprocClass(l), i <= maxEmit)
 		return dst, i, 0, true, false
 	}
 	if lits&litYAML != 0 && i+3 <= n &&
@@ -1460,14 +1482,18 @@ func (l *Language) scanDollarSpecial(p *prepared, dst []Span, src string, i, dep
 //go:noinline
 func scanCSSIdent(dst []Span, src string, i, end int, class Class, maxEmit int) ([]Span, Class, int, bool) {
 	n := len(src)
-	if i > 0 && (src[i-1] == ':' || src[i-1] == '[') {
-		if src[i-1] == '[' {
-			return dst, Key, end, false
+	if i > 0 {
+		switch src[i-1] {
+		case '[':
+			return dst, Attribute, end, false
+		case '.':
+			return dst, Property, end, false
+		case ':':
+			if cssPseudoFollow(src, end, n) {
+				return dst, Attribute, end, false
+			}
+			return dst, class, end, false
 		}
-		if cssSelectorFollow(src, end, n) {
-			return dst, Tag, end, false
-		}
-		return dst, class, end, false
 	}
 	if e := end - i; e >= 2 && e <= 3 && (src[i] == 'a' || src[i] == 'o' || src[i] == 'n') && cssMediaLogical(src, i, end, n) {
 		return dst, Keyword, end, false
@@ -1488,6 +1514,9 @@ func scanCSSIdent(dst []Span, src string, i, end int, class Class, maxEmit int) 
 			}
 			return dst, Function, end, false
 		}
+	}
+	if cssAtNamespaceBefore(src, i) {
+		return dst, Property, end, false
 	}
 	return dst, class, end, false
 }
@@ -1969,6 +1998,12 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 //go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8, lookedUp bool) Class {
 	word := src[start:end]
+	if p.lits&litJava != 0 && javaImportPkgPrefix(src, first, start) {
+		if class, ok := p.lookupWord(word); ok && class == Keyword {
+			return class
+		}
+		return Plain
+	}
 	if !lookedUp {
 		switch p.lookupPre {
 		case prePsLookup:
@@ -2029,10 +2064,6 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		if start > 0 && isSpaceByte(src[start-1]) && prevWordIs(src, start, "new") {
 			return Type
 		}
-		if start >= 2 && ((src[start-1] == ':' && src[start-2] == ':') ||
-			(isSpaceByte(src[start-1]) && prevSigIs(src, start, "::"))) {
-			return Function
-		}
 	}
 	if p.has(pfCWideStr) && len(word) > 2 && word[len(word)-2] == '_' && word[len(word)-1] == 't' {
 		return Type
@@ -2041,6 +2072,9 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		return Function
 	}
 	if l == objcLang {
+		if objcPropertyDeclName(src, start, end) {
+			return Property
+		}
 		if end < len(src) && src[end] == ':' && (end+1 >= len(src) || src[end+1] != ':') &&
 			!prevWordIs(src, start, "case") && !prevWordIs(src, start, "default") &&
 			!prevWordIs(src, start, "goto") {
@@ -2148,9 +2182,14 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 			return Function
 		}
 	}
-	// Single-letter C++ template type parameters (T, N, K, V, ...).
+	// Single-letter C++ template parameters: a type parameter in type position
+	// stays Type (T), while a non-type value parameter used in an expression
+	// (such as "% N") is a Constant.
 	if (l == cppLang || l == cudaLang) && end-start == 1 && word[0] >= 'A' && word[0] <= 'Z' {
-		return Type
+		if cppSingleTypePosition(src, start, end) {
+			return Type
+		}
+		return Constant
 	}
 	// C# generic type parameters (single capital like T, or T-prefixed like TKey/T1).
 	if p.has(pfCsGenerics) && word[0] >= 'A' && word[0] <= 'Z' {
@@ -2187,6 +2226,9 @@ func (l *Language) classify(p *prepared, src string, start, end, first int, brac
 		}
 	}
 	if shouted && hasUpper {
+		if word[0] == '_' && (l == cLang || l == cppLang || l == objcLang || l == cudaLang || l == glslLang || l == hlslLang) {
+			return Plain
+		}
 		return Constant
 	}
 	// A type starts with a capital. After a dot (e.g. m.Width vs http.Request),
@@ -3312,16 +3354,27 @@ func pythonStrOpen(src string, i int) (qIdx, body int, triple, isRaw, isF, ok bo
 	return qIdx, qPos + 1, false, isRaw, isF, true
 }
 
+// preprocClass returns the class used for preprocessor directive markers and
+// names. C-family queries capture preprocessor directives as keywords, while
+// other directive languages keep the dedicated Directive class.
+func preprocClass(l *Language) Class {
+	switch l {
+	case cLang, cppLang, objcLang, cudaLang, glslLang, hlslLang:
+		return Keyword
+	}
+	return Directive
+}
+
 // preprocDirective highlights a preprocessor directive at src[i], a '#' that is
-// the first non-blank byte of the line: '#' and the directive name are marked
-// Keyword, angle-bracket headers on #include/#import are String, and #error or
-// #warning messages stay String so apostrophes do not open character literals.
+// the first non-blank byte of the line: '#' and the directive name use cls,
+// angle-bracket headers on #include/#import are String, and #error or #warning
+// messages stay String so apostrophes do not open character literals.
 //
 //go:noinline
-func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
+func preprocDirective(dst []Span, src string, i int, cls Class, emit bool) ([]Span, int) {
 	n := len(src)
 	if emit {
-		dst = pushSpan(dst, i, i+1, Directive)
+		dst = pushSpan(dst, i, i+1, cls)
 	}
 	j := i + 1
 	for j < n && isSpaceByte(src[j]) {
@@ -3337,7 +3390,7 @@ func preprocDirective(dst []Span, src string, i int, emit bool) ([]Span, int) {
 	}
 	dir := src[name:j]
 	if emit {
-		dst = pushSpan(dst, name, j, Directive)
+		dst = pushSpan(dst, name, j, cls)
 	}
 	if dir == "error" || dir == "warning" {
 		for j < n && isSpaceByte(src[j]) {

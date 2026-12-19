@@ -47,7 +47,6 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 				{Keyword, "import"},
 				{Punct, "."},
 				{Punct, "."},
-				{Type, "List"},
 				{Punct, ";"},
 				{Keyword, "var"},
 				{Operator, "="},
@@ -68,7 +67,6 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 				{Function, "forEach"},
 				{Punct, "("},
 				{Operator, "::"},
-				{Function, "method"},
 				{Punct, ")"},
 				{Punct, ";"},
 			},
@@ -166,30 +164,34 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 				{Punct, "("},
 				{Key, "min-width"},
 				{Operator, ":"},
-				{Number, "768px"},
+				{Number, "768"},
+				{Type, "px"},
 				{Punct, ")"},
 				{Keyword, "and"},
 				{Punct, "("},
 				{Key, "max-width"},
 				{Operator, ":"},
-				{Number, "1024px"},
+				{Number, "1024"},
+				{Type, "px"},
 				{Punct, ")"},
 				{Punct, "{"},
-				{Key, "#header"},
+				{Punct, "#"},
+				{Property, "header"},
 				{Punct, "{"},
 				{Key, "color"},
 				{Operator, ":"},
-				{Constant, "#ff00aa"},
+				{Punct, "#"},
+				{String, "ff00aa"},
 				{Punct, ";"},
 				{Punct, "}"},
 				{Tag, "div"},
 				{Operator, ">"},
 				{Tag, "span"},
 				{Punct, "["},
-				{Key, "data-id"},
+				{Attribute, "data-id"},
 				{Punct, "]"},
 				{Operator, ":"},
-				{Tag, "hover"},
+				{Attribute, "hover"},
 				{Punct, "{"},
 				{Key, "background"},
 				{Operator, ":"},
@@ -410,6 +412,120 @@ func TestCherryPickedLexicalRules(t *testing.T) {
 			got, _ := tc.lang.line(nil, tc.src, 0)
 			if words := tokens(tc.src, got); !equalTokens(words, tc.want) {
 				t.Fatalf("tokens = %v, want %v", words, tc.want)
+			}
+		})
+	}
+}
+
+// TestCSSSelectorsColorsAndUnits verifies CSS/SCSS/Less selector, pseudo,
+// attribute, color, namespace, and unit classification, and that the fast CSS
+// scanner agrees with the generic path on all of these constructs.
+func TestCSSSelectorsColorsAndUnits(t *testing.T) {
+	lines := []string{
+		`@namespace svg url(http://www.w3.org/2000/svg);`,
+		`.wrap > p::after, #main, [disabled], input[type="text"], a:hover {`,
+		`  color: #f7f6fb; background: #fff;`,
+		`  padding: 12px 1.5em 50% 0.5s; margin: -1.5rem 0;`,
+		`}`,
+	}
+	checkFastPathParity(t, cssLang, "css-accuracy", lines)
+
+	cases := []struct {
+		name string
+		lang *Language
+		src  string
+		has  []tok
+		not  []tok
+	}{
+		{
+			name: "class id pseudo element pseudo class attribute selectors",
+			lang: cssLang,
+			src:  `.wrap > p::after, #main, [disabled], input[type="text"], a:hover, .container {}`,
+			has: []tok{
+				{Property, "wrap"},
+				{Tag, "p"},
+				{Operator, "::"},
+				{Attribute, "after"},
+				{Punct, "#"},
+				{Property, "main"},
+				{Attribute, "disabled"},
+				{Tag, "input"},
+				{Attribute, "type"},
+				{String, `"text"`},
+				{Tag, "a"},
+				{Attribute, "hover"},
+				{Property, "container"},
+			},
+			not: []tok{{Tag, "wrap"}, {Tag, "after"}, {Tag, "hover"}, {Key, "disabled"}, {Key, "#main"}, {Keyword, "container"}},
+		},
+		{
+			name: "hex colors namespace and units",
+			lang: cssLang,
+			src:  `@namespace svg url(http://x); .x { color: #f7f6fb; padding: 12px 1.5em 50% 0.5s; margin: -1.5rem 0; }`,
+			has: []tok{
+				{Keyword, "@namespace"},
+				{Property, "svg"},
+				{Function, "url"},
+				{Punct, "#"},
+				{String, "f7f6fb"},
+				{Number, "12"},
+				{Type, "px"},
+				{Number, "1.5"},
+				{Type, "em"},
+				{Number, "50"},
+				{Type, "%"},
+				{Number, "0.5"},
+				{Type, "s"},
+				{Number, "-1.5"},
+				{Type, "rem"},
+				{Number, "0"},
+			},
+			not: []tok{{Constant, "#f7f6fb"}, {Number, "12px"}},
+		},
+		{
+			name: "scss selectors and colors",
+			lang: scssLang,
+			src:  `.panel { color: #fff; padding: 12px; &:hover { opacity: 0.9; } }`,
+			has: []tok{
+				{Punct, "."},
+				{Property, "panel"},
+				{Punct, "#"},
+				{String, "fff"},
+				{Number, "12"},
+				{Type, "px"},
+				{Attribute, "hover"},
+			},
+			not: []tok{{Tag, "panel"}, {Tag, "hover"}, {Number, "12px"}},
+		},
+		{
+			name: "less selectors and units",
+			lang: lessLang,
+			src:  `.panel { border: 1px solid #333; &:hover { margin: 8px; } }`,
+			has: []tok{
+				{Property, "panel"},
+				{Number, "1"},
+				{Type, "px"},
+				{Punct, "#"},
+				{String, "333"},
+				{Attribute, "hover"},
+				{Number, "8"},
+				{Type, "px"},
+			},
+			not: []tok{{Tag, "panel"}, {Number, "1px"}, {Constant, "#333"}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := lineToks(tc.lang, tc.src)
+			for _, w := range tc.has {
+				if !hasTok(got, w) {
+					t.Errorf("missing %v in %v", w, got)
+				}
+			}
+			for _, b := range tc.not {
+				if hasTok(got, b) {
+					t.Errorf("unexpected %v in %v", b, got)
+				}
 			}
 		})
 	}

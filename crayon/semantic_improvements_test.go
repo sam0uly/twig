@@ -270,7 +270,7 @@ func TestSemanticProto(t *testing.T) {
 // dot properties, preprocessor directives, and same-line cbuffer fields.
 func TestSemanticShaders(t *testing.T) {
 	got := lineToks(glslLang, `#version 450 core`)
-	if !hasTok(got, tok{Directive, "version"}) {
+	if !hasTok(got, tok{Keyword, "version"}) {
 		t.Fatalf("glsl directive = %v", got)
 	}
 	got = lineToks(glslLang, `void main() { gl_Position = vec4(gl_FragColor.xyz, gl_GlobalInvocationID.x); }`)
@@ -317,7 +317,7 @@ func TestSemanticCFields(t *testing.T) {
 		t.Fatalf("cpp local misclassified as property: %v", got)
 	}
 	got = lineToks(cppLang, `#include <vector>`)
-	if !hasTok(got, tok{Directive, "include"}) {
+	if !hasTok(got, tok{Keyword, "include"}) {
 		t.Fatalf("cpp directive = %v", got)
 	}
 	got = lineToks(cppLang, `p->field = obj.value;`)
@@ -369,8 +369,14 @@ func TestSemanticML(t *testing.T) {
 // punctuation.
 func TestSemanticNginxMermaid(t *testing.T) {
 	got := lineToks(nginxLang, `worker_connections 1024;`)
-	if !equalTokens(got, []tok{{Keyword, "worker_connections"}, {Number, "1024"}, {Punct, ";"}}) {
+	if !equalTokens(got, []tok{{Constant, "worker_connections"}, {Number, "1024"}, {Punct, ";"}}) {
 		t.Fatalf("nginx worker_connections = %v", got)
+	}
+	for _, src := range []string{`worker_processes 1;`, `events {`} {
+		got = lineToks(nginxLang, src)
+		if len(got) == 0 || got[0].class != Constant {
+			t.Fatalf("nginx top-level directive %q = %v", src, got)
+		}
 	}
 	got = lineToks(nginxLang, `location / {`)
 	if !hasTok(got, tok{Keyword, "location"}) || !hasTok(got, tok{String, "/"}) || !hasTok(got, tok{Punct, "{"}) {

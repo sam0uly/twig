@@ -47,6 +47,21 @@ const (
 	numSuffixFold  = " u l ll ul lu ull llu f d m z uz zu j "
 )
 
+// cssUnitEnd returns the end of a CSS unit immediately following a number that
+// ends at j, including a bare '%' percentage sign, or j when no unit follows.
+func cssUnitEnd(src string, j int) int {
+	if j >= len(src) {
+		return j
+	}
+	if src[j] == '%' {
+		return j + 1
+	}
+	if isASCIILetter(src[j]) {
+		return scanCSSUnit(src, j)
+	}
+	return j
+}
+
 // scanCSSUnit absorbs a standard CSS unit suffix (px, rem, em, vh, vw, ms, s,
 // deg, fr, ch, etc.) case-insensitively immediately following a numeric literal.
 func scanCSSUnit(src string, j int) int {

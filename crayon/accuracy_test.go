@@ -658,7 +658,7 @@ func TestAuditRegressions(t *testing.T) {
 			src  string
 			want []tok
 		}{
-			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Constant, "<!DOCTYPE"}, {Attribute, "html"}, {Punct, ">"}, {Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Operator, "<"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
+			{"html doctype bare lt", htmlLang, `<!DOCTYPE html><p>if a < b</p>`, []tok{{Constant, "<!DOCTYPE html"}, {Punct, ">"}, {Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Operator, "<"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
 			{"html unquoted attr quote", htmlLang, `<img title=foo"/>`, []tok{{Punct, "<"}, {Tag, "img"}, {Attribute, "title"}, {Operator, "="}, {String, `foo"`}, {Punct, "/>"}}},
 			{"html unquoted onclick", htmlLang, `<div onclick=tap>Hi</div>`, []tok{{Punct, "<"}, {Tag, "div"}, {Attribute, "onclick"}, {Operator, "="}, {String, "tap"}, {Punct, ">"}, {Punct, "</"}, {Tag, "div"}, {Punct, ">"}}},
 			{"shell nested cmdsub", shellLang, `echo "$(echo "nested")"`, []tok{{Function, "echo"}, {String, `"`}, {Punct, "$("}, {Function, "echo"}, {String, `"nested"`}, {Punct, ")"}, {String, `"`}}},
@@ -667,7 +667,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"svelte expr attr", svelteLang, `<button disabled={loading}>{count + 1}</button>`, []tok{{Punct, "<"}, {Tag, "button"}, {Attribute, "disabled"}, {Operator, "="}, {Punct, "{"}, {Punct, "}"}, {Punct, ">"}, {Punct, "{"}, {Operator, "+"}, {Number, "1"}, {Punct, "}"}, {Punct, "</"}, {Tag, "button"}, {Punct, ">"}}},
 			{"go build directive", goLang, `//go:build linux`, []tok{{Directive, "//go:build"}, {Doc, " linux"}}},
 			{"go dot5 float", goLang, `x := .5`, []tok{{Operator, ":="}, {Number, ".5"}}},
-			{"css media hover var", cssLang, `@media (min-width: 768px) { a:hover { color: #ff00aa; gap: var(--gap); } }`, []tok{{Keyword, "@media"}, {Punct, "("}, {Key, "min-width"}, {Operator, ":"}, {Number, "768px"}, {Punct, ")"}, {Punct, "{"}, {Tag, "a"}, {Operator, ":"}, {Tag, "hover"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Constant, "#ff00aa"}, {Punct, ";"}, {Key, "gap"}, {Operator, ":"}, {Function, "var"}, {Punct, "("}, {Constant, "--gap"}, {Punct, ")"}, {Punct, ";"}, {Punct, "}"}, {Punct, "}"}}},
+			{"css media hover var", cssLang, `@media (min-width: 768px) { a:hover { color: #ff00aa; gap: var(--gap); } }`, []tok{{Keyword, "@media"}, {Punct, "("}, {Key, "min-width"}, {Operator, ":"}, {Number, "768"}, {Type, "px"}, {Punct, ")"}, {Punct, "{"}, {Tag, "a"}, {Operator, ":"}, {Attribute, "hover"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Punct, "#"}, {String, "ff00aa"}, {Punct, ";"}, {Key, "gap"}, {Operator, ":"}, {Function, "var"}, {Punct, "("}, {Constant, "--gap"}, {Punct, ")"}, {Punct, ";"}, {Punct, "}"}, {Punct, "}"}}},
 			{"cpp digit sep", cppLang, `int n = 1'000'000 + 0xDEAD'BEEF;`, []tok{{Type, "int"}, {Operator, "="}, {Number, "1'000'000"}, {Operator, "+"}, {Number, "0xDEAD'BEEF"}, {Punct, ";"}}},
 			{"cpp LR raw", cppLang, `auto s = LR"d(a)b)d";`, []tok{{Keyword, "auto"}, {Operator, "="}, {String, `LR"d(a)b)d"`}, {Punct, ";"}}},
 			{"kotlin raw triple", kotlinLang, `val s = """C:\"""`, []tok{{Keyword, "val"}, {Operator, "="}, {String, `"""C:\"""`}}},
@@ -677,7 +677,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"powershell escape", powershellLang, "\"`0123`u{1F600}\"", []tok{{String, `"`}, {Escape, "`0"}, {String, "123"}, {Escape, "`u{1F600}"}, {String, `"`}}},
 			{"php curly interp", phpLang, `"hi {$obj->prop}"`, []tok{{String, `"hi `}, {Punct, "{"}, {Constant, "$obj"}, {Operator, "->"}, {Property, "prop"}, {Punct, "}"}, {String, `"`}}},
 			{"vue nested mustache", vueLang, `<p>{{ { a: "}}" } }}</p>`, []tok{{Punct, "<"}, {Tag, "p"}, {Punct, ">"}, {Punct, "{{"}, {Punct, "{"}, {Key, "a"}, {Operator, ":"}, {String, `"}}"`}, {Punct, "}"}, {Punct, "}}"}, {Punct, "</"}, {Tag, "p"}, {Punct, ">"}}},
-			{"c error msg", cLang, `#error don't compile`, []tok{{Directive, "#"}, {Directive, "error"}, {String, "don't compile"}}},
+			{"c error msg", cLang, `#error don't compile`, []tok{{Keyword, "#"}, {Keyword, "error"}, {String, "don't compile"}}},
 			{"d non-nested /* */", dLang, `/* /* */ int x;`, []tok{{Comment, "/* /* */"}, {Type, "int"}, {Punct, ";"}}},
 		} {
 			sp, st := tc.lang.line(nil, tc.src, 0)
@@ -1127,5 +1127,72 @@ func TestJSONNeutralPunctuation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCFamilyPreprocessorAndBuiltins verifies C-family preprocessor keywords,
+// C compiler builtins stay Plain, and HTML doctype spans stay one Constant.
+func TestCFamilyPreprocessorAndBuiltins(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lang *Language
+		src  string
+	}{
+		{"c", cLang, `#include <stdio.h>`},
+		{"cpp", cppLang, `#include <vector>`},
+		{"objc", objcLang, `#import <Foundation/Foundation.h>`},
+		{"cuda", cudaLang, `#include <cuda_runtime.h>`},
+		{"glsl", glslLang, `#version 450 core`},
+		{"hlsl", hlslLang, `#include "common.hlsli"`},
+	} {
+		got := lineToks(tc.lang, tc.src)
+		if !hasTok(got, tok{Keyword, "#"}) || !hasTok(got, tok{Keyword, tc.src[1:strings.IndexByte(tc.src, ' ')]}) {
+			t.Errorf("%s preprocessor = %v", tc.name, got)
+		}
+		if hasTok(got, tok{Directive, "#"}) {
+			t.Errorf("%s preprocessor still Directive: %v", tc.name, got)
+		}
+	}
+
+	got := lineToks(cLang, `unsigned head = __atomic_load_n(&r->head, __ATOMIC_RELAXED);`)
+	if !hasTok(got, tok{Function, "__atomic_load_n"}) {
+		t.Errorf("C atomic call = %v", got)
+	}
+	if hasTok(got, tok{Constant, "__ATOMIC_RELAXED"}) || hasTok(got, tok{Number, "__ATOMIC_RELAXED"}) {
+		t.Errorf("C compiler builtin overcolored = %v", got)
+	}
+	got = lineToks(cppLang, `auto x = __ATOMIC_RELEASE;`)
+	if hasTok(got, tok{Constant, "__ATOMIC_RELEASE"}) {
+		t.Errorf("C++ compiler builtin overcolored = %v", got)
+	}
+
+	doctype := `<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">`
+	got = lineToks(htmlLang, doctype)
+	if !equalTokens(got[:len(got)-1], []tok{{Constant, doctype[:len(doctype)-1]}}) || got[len(got)-1] != (tok{Punct, ">"}) {
+		t.Errorf("long doctype = %v", got)
+	}
+}
+
+// TestJavaAndObjCAccuracyRules verifies Java import/package identifiers stay
+// Plain while declarations and method calls keep their roles, and Objective-C
+// property declaration names are Properties.
+func TestJavaAndObjCAccuracyRules(t *testing.T) {
+	got := lineToks(javaLang, `import java.util.Optional;`)
+	if hasTok(got, tok{Type, "Optional"}) {
+		t.Errorf("java import Optional overcolored: %v", got)
+	}
+	got = lineToks(javaLang, `public Optional<String> get(String key) { return slots.stream().filter(key::equals).findFirst(); }`)
+	for _, w := range []tok{{Type, "Optional"}, {Type, "String"}, {Function, "get"}, {Function, "stream"}, {Function, "filter"}, {Function, "findFirst"}} {
+		if !hasTok(got, w) {
+			t.Errorf("java declaration missing %v in %v", w, got)
+		}
+	}
+	if hasTok(got, tok{Function, "equals"}) {
+		t.Errorf("java method reference overcolored: %v", got)
+	}
+
+	got = lineToks(objcLang, `@property (copy) NSString *name;`)
+	if !hasTok(got, tok{Property, "name"}) || !hasTok(got, tok{Type, "NSString"}) {
+		t.Errorf("objc property declaration = %v", got)
 	}
 }

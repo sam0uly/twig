@@ -458,7 +458,7 @@ func TestAccuracyOptLanguageRules(t *testing.T) {
 			t.Fatalf("html attr = %v", got)
 		}
 		got = lineToks(htmlLang, `<!DOCTYPE html>`)
-		if !hasTok(got, tok{Constant, "<!DOCTYPE"}) {
+		if !hasTok(got, tok{Constant, "<!DOCTYPE html"}) {
 			t.Fatalf("doctype = %v", got)
 		}
 		got = lineToks(xmlLang, `<a x="y">`)

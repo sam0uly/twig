@@ -6,6 +6,7 @@ func TestPhase4JavaParity(t *testing.T) {
 	lines := []string{
 		`import java.util.List;`,
 		`import java.util.Optional;`,
+		`import java.util.List; var x = new com.example.Foo(); int var = 1; list.forEach(obj::method);`,
 		`java.util.List x = null;`,
 		`package com.example.foo;`,
 		`var x = new com.example.Foo();`,

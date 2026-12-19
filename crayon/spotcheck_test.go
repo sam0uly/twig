@@ -27,7 +27,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  cLang,
 			lines: []string{"#include <stdio.h>"},
 			want: [][]tok{{
-				{Directive, "#"}, {Directive, "include"}, {String, "<stdio.h>"},
+				{Keyword, "#"}, {Keyword, "include"}, {String, "<stdio.h>"},
 			}},
 		},
 		{
@@ -35,7 +35,7 @@ func TestSpotChecks(t *testing.T) {
 			lang:  cppLang,
 			lines: []string{"#include <vector>"},
 			want: [][]tok{{
-				{Directive, "#"}, {Directive, "include"}, {String, "<vector>"},
+				{Keyword, "#"}, {Keyword, "include"}, {String, "<vector>"},
 			}},
 		},
 		{

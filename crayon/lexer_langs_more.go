@@ -401,8 +401,8 @@ func lineNginx(l *Language, dst []Span, src string, maxEmit int) []Span {
 		}
 		tok := src[start:i]
 		if directive {
-			if cls, ok := p.lookupWord(tok); ok && cls == Keyword {
-				dst = emitCold(dst, start, i, Keyword, maxEmit)
+			if cls, ok := p.lookupWord(tok); ok && (cls == Keyword || cls == Constant) {
+				dst = emitCold(dst, start, i, cls, maxEmit)
 			}
 			directive = false
 			continue

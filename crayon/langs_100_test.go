@@ -512,7 +512,7 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  glslLang,
 			lines: []string{`#version 450 core`, `uniform mat4 uMVP;`, `void main() { gl_Position = uMVP * vec4(1.0f); }`},
 			checks: []lineCheck{
-				{0, false, []tok{{Directive, "#"}, {Directive, "version"}}},
+				{0, false, []tok{{Keyword, "#"}, {Keyword, "version"}}},
 				{1, false, []tok{{Keyword, "uniform"}, {Type, "mat4"}}},
 				{2, false, []tok{{Builtin, "gl_Position"}, {Number, "1.0f"}}},
 			},
@@ -532,7 +532,7 @@ func TestAll31NewLanguages(t *testing.T) {
 			lang:  hlslLang,
 			lines: []string{`#include "common.hlsli"`, `cbuffer CB : register(b0) { float4x4 mvp; };`, `Texture2D tex : register(t0);`},
 			checks: []lineCheck{
-				{0, false, []tok{{Directive, "include"}, {String, `"common.hlsli"`}}},
+				{0, false, []tok{{Keyword, "include"}, {String, `"common.hlsli"`}}},
 				{1, false, []tok{{Keyword, "cbuffer"}, {Keyword, "register"}, {Type, "float4x4"}}},
 				{2, false, []tok{{Type, "Texture2D"}}},
 			},
@@ -902,8 +902,8 @@ func TestNew50Languages(t *testing.T) {
 		{justLang, `export FOO := "bar" # note`, []tok{{Keyword, "export"}, {String, `"bar"`}, {Comment, "# note"}}},
 		{propertiesLang, `app.enabled = true`, []tok{{Key, "enabled"}, {String, "true"}}},
 		{json5Lang, `{ key: 'val', n: Infinity, ok: true } // c`, []tok{{Constant, "key"}, {String, `'val'`}, {Constant, "Infinity"}, {Boolean, "true"}, {Comment, "// c"}}},
-		{scssLang, `@use "base"; $c: #fff; @if true {}`, []tok{{Keyword, "@use"}, {Constant, "$c"}, {Constant, "#fff"}, {Boolean, "true"}}},
-		{lessLang, `@color: #fff; .a when (true) {}`, []tok{{Attribute, "@color"}, {Constant, "#fff"}, {Keyword, "when"}, {Boolean, "true"}}},
+		{scssLang, `@use "base"; $c: #fff; @if true {}`, []tok{{Keyword, "@use"}, {Constant, "$c"}, {Punct, "#"}, {String, "fff"}, {Boolean, "true"}}},
+		{lessLang, `@color: #fff; .a when (true) {}`, []tok{{Attribute, "@color"}, {Punct, "#"}, {String, "fff"}, {Keyword, "when"}, {Boolean, "true"}}},
 		{starlarkLang, `load("//foo:defs.bzl", "bar")`, []tok{{Keyword, "load"}, {String, `"//foo:defs.bzl"`}}},
 		{gomodLang, `module example.com/app // mod`, []tok{{Keyword, "module"}, {Comment, "// mod"}}},
 		{gitcommitLang, `# Please enter the commit message`, []tok{{Comment, "# Please enter the commit message"}}},

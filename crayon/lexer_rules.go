@@ -301,6 +301,24 @@ func prevSigIs(src string, start int, mark string) bool {
 	return k >= len(mark) && src[k-len(mark):k] == mark
 }
 
+// javaImportPkgPrefix reports whether src[start:] sits before the first ';' of
+// an import or package statement that begins at first.
+func javaImportPkgPrefix(src string, first, start int) bool {
+	if first < 0 || first >= len(src) || start < first {
+		return false
+	}
+	rest := src[first:]
+	if !hasWordAt(rest, 0, "import") && !hasWordAt(rest, 0, "package") {
+		return false
+	}
+	for k := first; k < start && k < len(src); k++ {
+		if src[k] == ';' {
+			return false
+		}
+	}
+	return true
+}
+
 // javaTypeChain reports whether the identifier ending at start is the tail of a
 // dotted Java type reference following new, import, package, extends,
 // implements, or instanceof.
@@ -466,6 +484,29 @@ func cssSpacedCall(src string, end, n int) bool {
 	return j < n && src[j] == '('
 }
 
+// cssPseudoFollow reports whether src[:end] names a pseudo-class or
+// pseudo-element after ':', including functional pseudos such as :not(...) and
+// :nth-child(...).
+func cssPseudoFollow(src string, end, n int) bool {
+	return cssSelectorFollow(src, end, n) || cssSpacedCall(src, end, n)
+}
+
+// cssAtNamespaceBefore reports whether the token at i follows an @namespace
+// at-rule, whose namespace name is a property-like identifier in the CSS
+// grammar.
+func cssAtNamespaceBefore(src string, i int) bool {
+	k := i
+	for k > 0 && isSpaceByte(src[k-1]) {
+		k--
+	}
+	const at = "@namespace"
+	if k >= len(at) && foldAt(src, k-len(at), at) {
+		b := k - len(at)
+		return b == 0 || (src[b-1] != '@' && !identContTable[src[b-1]])
+	}
+	return false
+}
+
 // cssMediaLogical reports whether src[i:end] is "and", "or", or "not" before '('.
 func cssMediaLogical(src string, i, end, n int) bool {
 	switch src[i:end] {
@@ -592,6 +633,61 @@ func haskellFuncHead(src string, start, end, first int) bool {
 	}
 	c := src[j]
 	return isIdentStart(c) || c == '(' || c == '['
+}
+
+// cppSingleTypePosition reports whether a single-letter C++ or CUDA template
+// identifier sits in a type position (typename T, const T&, optional<T>,
+// T value) rather than an expression like "% N]".
+func cppSingleTypePosition(src string, start, end int) bool {
+	if prevWordIs(src, start, "typename") || prevWordIs(src, start, "class") ||
+		prevWordIs(src, start, "const") {
+		return true
+	}
+	j := end
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	if j < len(src) && (isIdentStart(src[j]) || src[j] == '{') {
+		return true
+	}
+	k := start
+	for k > 0 && isSpaceByte(src[k-1]) {
+		k--
+	}
+	if k == 0 {
+		return true
+	}
+	switch src[k-1] {
+	case '<', ',', '(', '&', '*':
+		return true
+	}
+	return false
+}
+
+// objcPropertyDeclName reports whether src[start:end] is the property name in
+// an Objective-C @property declaration on the current line.
+func objcPropertyDeclName(src string, start, end int) bool {
+	j := end
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	if j >= len(src) || src[j] != ';' {
+		return false
+	}
+	prefix := src[:start]
+	idx := strIndex(prefix, "@property")
+	for idx >= 0 {
+		after := idx + len("@property")
+		if after <= len(prefix) && (after == len(prefix) || !identContTable[prefix[after]]) {
+			return strIndexByte(prefix[idx:], ';') < 0
+		}
+		next := strIndex(prefix[after:], "@property")
+		if next < 0 {
+			return false
+		}
+		idx = after + next
+	}
+	return false
 }
 
 // isObjCMemoryAttr reports whether w is an Objective-C property memory or

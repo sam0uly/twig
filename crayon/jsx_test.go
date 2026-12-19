@@ -159,7 +159,7 @@ func TestEmbeddedBlocks(t *testing.T) {
 		t.Fatalf("script comment = %v", got)
 	}
 	if got := spansOf(idx.Line(9), lines[8]); !equalTokens(got, []tok{
-		{Punct, "."}, {Tag, "a"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Punct, ";"}, {Punct, "}"},
+		{Punct, "."}, {Property, "a"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Punct, ";"}, {Punct, "}"},
 	}) {
 		t.Fatalf("style body = %v", got)
 	}
