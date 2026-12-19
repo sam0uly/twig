@@ -816,6 +816,7 @@ func (m *Model) forgetSyntax(files []*diff.File) {
 				delete(m.syn, src)
 				if m.synMeta != nil {
 					delete(m.synMeta.used, src)
+					delete(m.synMeta.pending, src)
 				}
 			}
 		}
@@ -845,6 +846,10 @@ func (m Model) DocBlocks() (blocks, materialised int) {
 // viewport. With smooth scrolling on, a discrete step moves the animation target
 // instead of the viewport, so every way of moving glides and presses accumulate.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	if ready, ok := msg.(SyntaxReadyMsg); ok {
+		m.applySyntaxReady(ready)
+		return m, nil
+	}
 	if frame, ok := msg.(scrollFrameMsg); ok {
 		if frame.seq != m.animSeq {
 			return m, nil
@@ -3019,12 +3024,16 @@ type synMeta struct {
 	clock       uint64
 	used        map[rowSource]uint64
 	checkpoints map[*diff.File]*synCheckpoints
+	// pending marks sources whose background index build is in flight so
+	// repeated ticks do not launch duplicate work.
+	pending map[rowSource]bool
 }
 
 func newSynMeta() *synMeta {
 	return &synMeta{
 		used:        make(map[rowSource]uint64),
 		checkpoints: make(map[*diff.File]*synCheckpoints),
+		pending:     make(map[rowSource]bool),
 	}
 }
 
@@ -3044,6 +3053,7 @@ func (m *Model) clearSyntax() {
 		clear(m.syn)
 		clear(m.synMeta.used)
 		clear(m.synMeta.checkpoints)
+		clear(m.synMeta.pending)
 		return
 	}
 	clear(m.syn)
@@ -3062,6 +3072,7 @@ func forgetFileSyntax(syn map[rowSource]*crayondiff.Index, meta *synMeta, f *dif
 			delete(syn, src)
 			if meta != nil {
 				delete(meta.used, src)
+				delete(meta.pending, src)
 			}
 		}
 	}
@@ -3730,6 +3741,11 @@ func (m *Model) pruneSyntax() {
 		}
 	}
 	if m.synMeta != nil {
+		for src := range m.synMeta.pending {
+			if src.file != m.file && src.file != nil && m.doc == nil {
+				delete(m.synMeta.pending, src)
+			}
+		}
 		for f := range m.synMeta.checkpoints {
 			if f != m.file {
 				delete(m.synMeta.checkpoints, f)
@@ -3817,6 +3833,11 @@ func (m Model) indexFor(src rowSource) *crayondiff.Index {
 	}
 	if idx, ok := m.synGet(src); ok {
 		return idx
+	}
+	// Large resident sources are built in the background by PrefetchSyntaxCmd,
+	// so the first paint stays responsive; small files keep the eager path.
+	if src.to-src.from >= asyncSyntaxLines {
+		return nil
 	}
 	// A source with no language, or one whose tokens outgrew the budget, is
 	// remembered as nil: a miss here costs a whole-file tokenisation, and one
