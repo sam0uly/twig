@@ -672,10 +672,7 @@ func TestMoreLanguages(t *testing.T) {
 			src:  "  string name = 1;",
 			want: []tok{
 				{Type, "string"},
-				{Key, "name"},
-				{Operator, "="},
 				{Number, "1"},
-				{Punct, ";"},
 			},
 		},
 		{

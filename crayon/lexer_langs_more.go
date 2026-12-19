@@ -355,6 +355,7 @@ func lineNginx(l *Language, dst []Span, src string, maxEmit int) []Span {
 		return emitCold(dst, i, n, Comment, maxEmit)
 	}
 	directive := true
+	directiveName := ""
 	p := l.prepared()
 	for i < n {
 		for i < n && (src[i] == ' ' || src[i] == '\t') {
@@ -372,6 +373,7 @@ func lineNginx(l *Language, dst []Span, src string, maxEmit int) []Span {
 			dst = emitCold(dst, i, i+1, Punct, maxEmit)
 			i++
 			directive = true
+			directiveName = ""
 			continue
 		}
 		if c == '"' || c == '\'' {
@@ -401,6 +403,7 @@ func lineNginx(l *Language, dst []Span, src string, maxEmit int) []Span {
 		}
 		tok := src[start:i]
 		if directive {
+			directiveName = tok
 			if cls, ok := p.lookupWord(tok); ok && (cls == Keyword || cls == Constant) {
 				dst = emitCold(dst, start, i, cls, maxEmit)
 			}
@@ -414,7 +417,7 @@ func lineNginx(l *Language, dst []Span, src string, maxEmit int) []Span {
 			dst = emitCold(dst, start, i, Constant, maxEmit)
 		case equalFoldASCIIWord(tok, "on") || equalFoldASCIIWord(tok, "off"):
 			dst = emitCold(dst, start, i, Boolean, maxEmit)
-		default:
+		case directiveName == "location":
 			dst = emitCold(dst, start, i, String, maxEmit)
 		}
 	}

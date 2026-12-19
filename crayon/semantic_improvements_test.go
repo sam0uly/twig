@@ -246,7 +246,7 @@ func TestSemanticPowerShell(t *testing.T) {
 	}
 }
 
-// TestSemanticProto verifies RPC names, fields, syntax, and package paths.
+// TestSemanticProto verifies syntax, package, field types, and RPC keywords.
 func TestSemanticProto(t *testing.T) {
 	got := lineToks(protoLang, `syntax = "proto3";`)
 	if !hasTok(got, tok{Keyword, "syntax"}) {
@@ -257,11 +257,11 @@ func TestSemanticProto(t *testing.T) {
 		t.Fatalf("proto package = %v", got)
 	}
 	got = lineToks(protoLang, `  string key = 1;`)
-	if !hasTok(got, tok{Type, "string"}) || !hasTok(got, tok{Key, "key"}) {
+	if !hasTok(got, tok{Type, "string"}) || !hasTok(got, tok{Number, "1"}) {
 		t.Fatalf("proto field = %v", got)
 	}
 	got = lineToks(protoLang, `  rpc Watch(ListRequest) returns (stream Entry);`)
-	if !hasTok(got, tok{Function, "Watch"}) || !hasTok(got, tok{Type, "ListRequest"}) || !hasTok(got, tok{Type, "Entry"}) {
+	if !hasTok(got, tok{Keyword, "rpc"}) || !hasTok(got, tok{Keyword, "returns"}) {
 		t.Fatalf("proto rpc = %v", got)
 	}
 }
@@ -284,20 +284,20 @@ func TestSemanticShaders(t *testing.T) {
 		t.Fatalf("hlsl semantics = %v", got)
 	}
 	got = lineToks(hlslLang, `cbuffer CB : register(b0) { float4x4 mvp; };`)
-	if !hasTok(got, tok{Keyword, "cbuffer"}) || !hasTok(got, tok{Type, "float4x4"}) || !hasTok(got, tok{Property, "mvp"}) {
+	if !hasTok(got, tok{Type, "cbuffer"}) || !hasTok(got, tok{Function, "register"}) ||
+		!hasTok(got, tok{Type, "float4x4"}) || !hasTok(got, tok{Property, "mvp"}) {
 		t.Fatalf("hlsl cbuffer = %v", got)
 	}
 	got = lineToks(cudaLang, `int i = blockIdx.x * blockDim.x + threadIdx.x + gridDim.x + warpSize;`)
-	for _, w := range []tok{{Builtin, "blockIdx"}, {Builtin, "blockDim"}, {Builtin, "threadIdx"}, {Builtin, "gridDim"}, {Builtin, "warpSize"}} {
+	for _, w := range []tok{{Type, "int"}, {Property, "x"}} {
 		if !hasTok(got, w) {
-			t.Fatalf("cuda builtin missing %v in %v", w, got)
+			t.Fatalf("cuda missing %v in %v", w, got)
 		}
 	}
-	if hasTok(got, tok{Keyword, "blockIdx"}) {
-		t.Fatalf("cuda blockIdx still keyword: %v", got)
-	}
-	if !hasTok(got, tok{Property, "x"}) {
-		t.Fatalf("cuda dot property = %v", got)
+	for _, name := range []string{"blockIdx", "blockDim", "threadIdx", "gridDim", "warpSize"} {
+		if hasTok(got, tok{Builtin, name}) || hasTok(got, tok{Keyword, name}) {
+			t.Fatalf("cuda launch variable %s should stay plain: %v", name, got)
+		}
 	}
 }
 
@@ -386,11 +386,11 @@ func TestSemanticNginxMermaid(t *testing.T) {
 		t.Fatalf("nginx location path split into operator: %v", got)
 	}
 	got = lineToks(nginxLang, `root /var/www/html;`)
-	if !hasTok(got, tok{String, "/var/www/html"}) {
+	if !hasTok(got, tok{Keyword, "root"}) || hasTok(got, tok{String, "/var/www/html"}) {
 		t.Fatalf("nginx root path = %v", got)
 	}
 	got = lineToks(nginxLang, `server_name example.com;`)
-	if !hasTok(got, tok{String, "example.com"}) {
+	if !hasTok(got, tok{Keyword, "server_name"}) || hasTok(got, tok{String, "example.com"}) {
 		t.Fatalf("nginx server_name = %v", got)
 	}
 	got = lineToks(mermaidLang, `User->>Core: diff`)

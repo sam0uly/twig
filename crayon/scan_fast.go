@@ -419,15 +419,16 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 	fmask := uint64(len(ftab) - 1)
 	fseed := p.fastSeed
 	lits := p.lits
-	numSuffix := p.has(pfNumSuffix)
-	hasRaw := p.has(pfHasRaw)
-	plainHooks := p.has(pfPlainHooks)
-	noCase := p.has(pfNoCase)
-	sglSimple := p.has(pfSglSimple)
+	hf := p.flags
+	numSuffix := hf&pfNumSuffix != 0
+	hasRaw := hf&pfHasRaw != 0
+	plainHooks := hf&pfPlainHooks != 0
+	noCase := hf&pfNoCase != 0
+	sglSimple := hf&pfSglSimple != 0
 	promQL := p.lookupPost == postPromQL
-	localClass := (!plainHooks && p.has(pfHints) && !promQL &&
-		(p.fbHook == fbNone || p.fbHook == fbRust)) || p.has(pfCWideStr)
-	cWide := p.has(pfCWideStr)
+	cWide := hf&pfCWideStr != 0
+	localClass := (!plainHooks && hf&pfHints != 0 && !promQL &&
+		(p.fbHook == fbNone || p.fbHook == fbRust)) || cWide
 	cField := p.preHook == preCField
 	cHooks := cWide || cField
 	haskell := l == haskellLang
@@ -464,37 +465,25 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 
 	var end int
 	var cls Class
-	for uint(i) < uint(n) {
+	for i < n {
 		c := src[i]
-		if verilog {
-			if c == '$' && uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
-				end = scanIdent(src, i+1, false, 0)
-				cls = Builtin
-				goto emit
-			}
-			if c == '@' {
-				end = i + 1
-				cls = Operator
-				goto emit
-			}
-		}
 		switch disp[c] {
 		case dispSpace:
 			if java && javaTyping == 2 {
 				javaTyping = 0
 			}
 			i++
-			for uint(i) < uint(n) && (src[i] == ' ' || src[i] == '\t') {
+			for i < n && (src[i] == ' ' || src[i] == '\t') {
 				i++
 			}
 			continue
 		case dispIdent:
 			end = i + 1
-			for uint(end) < uint(n) && identContTable[src[end]] {
+			for end < n && identContTable[src[end]] {
 				end++
 			}
 			if promQL {
-				for uint(end)+1 < uint(n) && src[end] == ':' && isIdentStart(src[end+1]) {
+				for end+1 < n && src[end] == ':' && isIdentStart(src[end+1]) {
 					end = scanIdent(src, end+1, false, 0)
 				}
 			}
@@ -539,7 +528,10 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 					cls, isDecl, hit = p.lookupWordNoCaseProbe(src[i:end])
 				} else if len(p.wordTab) > 0 {
 					w := src[i:end]
-					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
+					h := wordHash(w)
+					if p.wordTab[h&uint32(len(p.wordTab)-1)] != 0 {
+						cls, isDecl, hit = p.lookupWordProbe(w, h)
+					}
 				} else {
 					cls, isDecl, hit = p.lookupWordSorted(src[i:end])
 				}
@@ -879,6 +871,18 @@ func lineCodeFast(l *Language, p *prepared, dst []Span, src string, st scanState
 		default:
 			maybeTypeDecl = false
 			javaTyping = 0
+			if verilog {
+				if c == '$' && uint(i+1) < uint(n) && isIdentStart(src[i+1]) {
+					end = scanIdent(src, i+1, false, 0)
+					cls = Builtin
+					goto emit
+				}
+				if c == '@' {
+					end = i + 1
+					cls = Operator
+					goto emit
+				}
+			}
 			if p.has(pfHasBlock | pfHasBlockAlt | pfLuaBlock) {
 				if op := p.blockOpen; op != "" && c == op[0] && strHasPrefix(src[i:], op) {
 					return l.lineJSPrepared(p, origBase, src, 0, origSt, dels, nil, 0, emitAll)
@@ -1111,7 +1115,10 @@ func lineJSFast(l *Language, p *prepared, dst []Span, src string, st scanState, 
 					cls, isDecl, hit = fastLookupTab(ftab, fmask, fseed, key)
 				} else if len(p.wordTab) > 0 {
 					w := src[i:end]
-					cls, isDecl, hit = p.lookupWordProbe(w, wordHash(w))
+					h := wordHash(w)
+					if p.wordTab[h&uint32(len(p.wordTab)-1)] != 0 {
+						cls, isDecl, hit = p.lookupWordProbe(w, h)
+					}
 				} else {
 					cls, isDecl, hit = p.lookupWordSorted(src[i:end])
 				}

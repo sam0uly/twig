@@ -272,9 +272,9 @@ var (
 	fenceEmbeds         = []embedRule{{Fence: true}}
 	backtickFenceEmbeds = []embedRule{{Fence: true, BacktickOnly: true}}
 	eexEmbeds           = []embedRule{
-		{Open: "<%#", Close: "%>", Lang: nil},
-		{Open: "<%=", Close: "%>", Lang: elixirLang},
-		{Open: "<%", Close: "%>", Lang: elixirLang},
+		{Open: "<%#", Close: "%>", Lang: nil, OpenClass: Punct, CloseClass: Punct},
+		{Open: "<%=", Close: "%>", Lang: elixirLang, OpenClass: Punct, CloseClass: Punct},
+		{Open: "<%", Close: "%>", Lang: elixirLang, OpenClass: Punct, CloseClass: Punct},
 		{Open: "<script", Close: "</script", Lang: javascriptLang},
 		{Open: "<style", Close: "</style", Lang: cssLang},
 	}

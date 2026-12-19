@@ -83,14 +83,14 @@ var phpLang = &Language{
 		"function global goto if implements include include_once instanceof insteadof " +
 		"interface isset list match namespace new or print private protected public readonly " +
 		"require require_once return static switch throw trait try unset use var while xor " +
-		"yield|int float string bool array object mixed void never self parent|null NULL|" +
-		"true false TRUE FALSE",
+		"yield exit die|int float string bool array object mixed void never self parent iterable|null|" +
+		"true false",
 	lineCmt:  cmtSlashHash,
 	block:    blkC,
 	strRule:  strSet27,
 	literals: litPHP | litPrintf,
 	heredoc:  hdPHP,
-	flags:    lfVars | lfAttrs | lfHints,
+	flags:    lfVars | lfAttrs | lfHints | lfNoCase,
 }
 
 // phpPageLang is a .php page: HTML that scaffolds PHP islands inside

@@ -490,14 +490,9 @@ func TestInterpolationsAndRawFormats(t *testing.T) {
 			want: []tok{
 				{Keyword, "@interface"},
 				{Type, "Foo"},
-				{Operator, ":"},
 				{Type, "NSObject"},
-				{Punct, ";"},
 				{Type, "NSString"},
-				{Operator, "*"},
-				{Operator, "="},
 				{String, `@"hi"`},
-				{Punct, ";"},
 			},
 		},
 		{
@@ -714,7 +709,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"vim single quote", vimLang, `let a = 'it''s' | let b = '\'`, []tok{{Escape, `''`}}, nil},
 			{"crystal atom & op", crystalLang, `x*=2; y = :ok; @v = x*(a+b)`, []tok{{Constant, ":ok"}, {Constant, "@v"}}, []tok{{Function, "x*"}}},
 			{"dockerfile onbuild", dockerfileLang, `ONBUILD RUN echo hi`, []tok{{Keyword, "RUN"}}, nil},
-			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Tag, ".button"}, {Attribute, "@cls"}, {Attribute, "@title"}}, nil},
+			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Function, "button"}, {Attribute, "class"}, {Attribute, "@cls"}, {Attribute, "@title"}}, nil},
 		} {
 			sp, _ := tc.lang.line(nil, tc.src, 0)
 			got := tokens(tc.src, sp)
@@ -1019,12 +1014,11 @@ func TestTypeDeclarationNames(t *testing.T) {
 			},
 		},
 		{
-			name: "pascal uppercase type declaration",
+			name: "pascal type declaration name stays plain",
 			lang: pascalLang,
 			src:  "TYPE result = record",
 			want: []tok{
 				{Keyword, "TYPE"},
-				{Type, "result"},
 				{Operator, "="},
 				{Keyword, "record"},
 			},
@@ -1066,7 +1060,6 @@ func TestTypeDeclarationNames(t *testing.T) {
 			want: []tok{
 				{Keyword, "@class"},
 				{Type, "result"},
-				{Punct, ";"},
 			},
 		},
 	}

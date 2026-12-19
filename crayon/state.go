@@ -707,7 +707,7 @@ func initPreparedConfig(p *prepared, l *Language) {
 	case p.lits&litJS != 0:
 		p.docTag = Key
 	}
-	if (l.ctxRule != ctxNone && l != javaLang) || cWideStr {
+	if l.ctxRule != ctxNone && l != javaLang {
 		flags |= pfPlainHooks
 	}
 	if l.ctxRule != ctxNone {
@@ -972,8 +972,6 @@ func initPreparedConfig(p *prepared, l *Language) {
 // wordHash computes a fast inline hash for short identifier lookups without
 // calling into the runtime's map hash. Folding the upper bits down ensures all
 // four sampled bytes and the length mix into the low mask bits.
-//
-//go:noinline
 func wordHash(s string) uint32 {
 	n := len(s)
 	h := uint32(s[0]) | uint32(s[n-1])<<8 | uint32(n)<<16

@@ -101,7 +101,7 @@ var lessLang = &Language{
 	literals: litCSS,
 	keySep:   ':',
 	atPrefix: atDecorator,
-	flags:    lfDocBlock | lfHyphen,
+	flags:    lfDocBlock | lfHyphen | lfNeutralPunct,
 }
 
 // Config / DevOps / Data / Query (27).
@@ -237,18 +237,16 @@ var jqLang = &Language{
 var promqlLang = &Language{
 	name:   "promql",
 	extIdx: 46,
-	words: "and avg bool bottomk by count count_values group group_left group_right ignoring " +
-		"limitk max min offset on or quantile stddev stdvar sum topk unless without||Inf NaN||" +
+	words: "and avg bool bottomk count count_values group group_left group_right ignoring " +
+		"limitk max min offset on or quantile stddev stdvar topk unless without||Inf NaN||" +
 		"abs absent absent_over_time avg_over_time ceil changes clamp clamp_max clamp_min " +
 		"count_over_time delta deriv exp floor histogram_count histogram_fraction " +
 		"histogram_quantile histogram_sum idelta increase irate label_join label_replace ln " +
 		"log2 log10 max_over_time min_over_time predict_linear quantile_over_time rate resets " +
 		"round scalar sort sort_desc sqrt stddev_over_time stdvar_over_time sum_over_time time " +
 		"timestamp vector",
-	lineCmt:  cmtHash,
-	strRule:  strSet1,
-	flags:    lfHints,
-	fastScan: fsCode,
+	strRule: strSet1,
+	flags:   lfHints | lfNeutralPunct,
 }
 
 var sparqlLang = &Language{
@@ -434,8 +432,7 @@ var adaLang = &Language{
 	lineCmt:  cmtDash,
 	strRule:  strSet9,
 	literals: litChar,
-	flags:    lfNoCase | lfHints,
-	fastScan: fsCode,
+	flags:    lfNoCase | lfNeutralPunct,
 }
 
 var cobolLang = &Language{
@@ -475,11 +472,9 @@ var prologLang = &Language{
 		"ensure_loaded fail findall forall format halt include initialization is " +
 		"meta_predicate mod module multifile nl not once op public read rem repeat retract " +
 		"retractall setof throw use_module write writeln xor|||true false",
-	lineCmt:  cmtPercent,
-	block:    blkC,
-	strRule:  strSet3,
-	flags:    lfHints,
-	fastScan: fsCode,
+	block:   blkC,
+	strRule: strSet3,
+	flags:   lfHints | lfNeutralPunct,
 }
 
 var schemeLang = &Language{
@@ -570,18 +565,14 @@ var cairoLang = &Language{
 }
 
 var moveLang = &Language{
-	name:   "move",
-	extIdx: 71,
-	words: "abort acquires as break const continue copy drop else enum entry friend fun has " +
-		"if inline key let loop macro match module move mut native package phantom public " +
-		"return script spec store struct type use while|address bool signer u8 u16 u32 u64 " +
-		"u128 u256 vector||true false",
-	lineCmt:  cmtSlash,
-	docCmt:   docTripleSlash,
-	block:    blkC,
-	strRule:  strSet7,
-	fastScan: fsCode,
-	flags:    lfHints | lfNumSuffix,
+	name:    "move",
+	extIdx:  71,
+	words:   "module|address bool signer u8 u16 u32 u128 u256 vector||true false",
+	lineCmt: cmtSlash,
+	docCmt:  docTripleSlash,
+	block:   blkC,
+	strRule: strSet7,
+	flags:   lfHints | lfNumSuffix | lfNeutralPunct,
 }
 
 var hackLang = &Language{
@@ -597,7 +588,7 @@ var hackLang = &Language{
 	lineCmt: cmtSlashHash,
 	block:   blkC,
 	strRule: strSet27,
-	flags:   lfDocBlock | lfVars | lfHints,
+	flags:   lfDocBlock | lfNeutralPunct,
 }
 
 var haxeLang = &Language{

@@ -141,11 +141,14 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 		if st != 0 || !hasTok(tokens(src, sp), tok{Tag, "a"}) || !hasTok(tokens(src, sp), tok{Tag, "b"}) {
 			t.Fatalf("astro ternary = (%#x, %v)", uint64(st), tokens(src, sp))
 		}
-		for _, lang := range []*Language{astroLang, svelteLang} {
+		for _, tc := range []struct {
+			lang *Language
+			cls  Class
+		}{{astroLang, Type}, {svelteLang, Tag}} {
 			d := `<Card.Title class="hi">Hello</Card.Title>`
-			sp, st := lang.line(nil, d, 0)
-			if st != 0 || !hasTok(tokens(d, sp), tok{Tag, "Card.Title"}) {
-				t.Errorf("%s dotted tag = (%#x, %v)", lang.name, uint64(st), tokens(d, sp))
+			sp, st := tc.lang.line(nil, d, 0)
+			if st != 0 || !hasTok(tokens(d, sp), tok{tc.cls, "Card.Title"}) {
+				t.Errorf("%s dotted tag = (%#x, %v)", tc.lang.name, uint64(st), tokens(d, sp))
 			}
 		}
 

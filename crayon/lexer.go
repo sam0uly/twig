@@ -644,12 +644,17 @@ func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int
 				}
 				if slot := (*hds).open(word, fl); slot >= 0 {
 					if i <= maxEmit {
-						opCls := Operator
-						if l == rubyLang && opEnd >= i+3 && (src[i+2] == '~' || src[i+2] == '-') {
-							opCls = String
+						if l == phpLang {
+							// PHP's <<<IDENT opener is part of the string literal.
+							dst = pushSpan(dst, i, strEnd, String)
+						} else {
+							opCls := Operator
+							if l == rubyLang && opEnd >= i+3 && (src[i+2] == '~' || src[i+2] == '-') {
+								opCls = String
+							}
+							dst = pushSpan(dst, i, opEnd, opCls)
+							dst = pushSpan(dst, strStart, strEnd, String)
 						}
-						dst = pushSpan(dst, i, opEnd, opCls)
-						dst = pushSpan(dst, strStart, strEnd, String)
 					}
 					i = strEnd
 					continue
@@ -1998,6 +2003,11 @@ func lineHTTPOrHurl(l *Language, dst []Span, src string, first, maxEmit int) ([]
 //go:noinline
 func (l *Language) classify(p *prepared, src string, start, end, first int, braceDepth uint8, lookedUp bool) Class {
 	word := src[start:end]
+	if l == phpLang {
+		if cls, ok := classifyPHPWord(src, start, end); ok {
+			return cls
+		}
+	}
 	if p.lits&litJava != 0 && javaImportPkgPrefix(src, first, start) {
 		if class, ok := p.lookupWord(word); ok && class == Keyword {
 			return class

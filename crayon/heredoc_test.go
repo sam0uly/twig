@@ -122,7 +122,7 @@ func TestHeredocs(t *testing.T) {
 			lang:  phpLang,
 			lines: []string{"$x = <<<EOT", "SELECT 1", "EOT;"},
 			want: [][]tok{
-				{{Constant, "$x"}, {Operator, "="}, {Operator, "<<<"}, {String, "EOT"}},
+				{{Constant, "$x"}, {Operator, "="}, {String, "<<<EOT"}},
 				{{String, "SELECT 1"}},
 				{{String, "EOT"}, {Punct, ";"}},
 			},
@@ -132,7 +132,7 @@ func TestHeredocs(t *testing.T) {
 			lang:  phpLang,
 			lines: []string{"$x = <<<'EOT'", "yes", "EOT;"},
 			want: [][]tok{
-				{{Constant, "$x"}, {Operator, "="}, {Operator, "<<<"}, {String, "'EOT'"}},
+				{{Constant, "$x"}, {Operator, "="}, {String, "<<<'EOT'"}},
 				{{String, "yes"}},
 				{{String, "EOT"}, {Punct, ";"}},
 			},

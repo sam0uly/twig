@@ -8,11 +8,13 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 	n := len(src)
 	i := 0
 
-	blockOpen, blockClose, hasBlock := p.blockOpen, p.blockClose, p.has(pfHasBlock)
+	hf := p.flags
+	blockOpen, blockClose, hasBlock := p.blockOpen, p.blockClose, hf&pfHasBlock != 0
 	rules := l.stringRules()
-	hyphen := p.has(pfHyphen)
-	mustache, vue := p.has(pfMustache), p.has(pfVue)
-	braceExpr := p.has(pfSvelte) || p.has(pfHeex) || p.has(pfAstro)
+	hyphen := hf&pfHyphen != 0
+	mustache, vue := hf&pfMustache != 0, hf&pfVue != 0
+	braceExpr := hf&(pfSvelte|pfHeex|pfAstro) != 0
+	heex := hf&pfHeex != 0
 	embedTag := l.embed == embHtml
 	embedded := false
 
@@ -136,12 +138,36 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				if closing {
 					j++
 				}
-				heex := p.has(pfHeex)
 				tagStart := j
 				if heex && uint(j)+1 < uint(n) && (src[j] == '.' || src[j] == ':') && isIdentStart(src[j+1]) {
-					j++
-				}
-				if uint(j) < uint(n) && isIdentStart(src[j]) {
+					// HEEx components (<.button>) and slots (<:header>): the
+					// leading punctuation is a delimiter, the component member
+					// is a function, and a slot name is a tag.
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, j+1, Punct)
+					}
+					nameStart := j + 1
+					end = scanTagName(src, nameStart, hyphen, true)
+					if nameStart <= maxEmit && end > nameStart {
+						nameCls := Function
+						if src[j] == ':' {
+							nameCls = Tag
+						}
+						out, pos = appendSpanAt(out, pos, nameStart, end, nameCls)
+					}
+					start = end
+					enteredTag = true
+				} else if heex && uint(j) < uint(n) && isIdentStart(src[j]) {
+					// HEEx module paths (<MyApp.Components.modal>): module
+					// segments are types and the final lowercase member is a
+					// function; plain lowercase tags stay Tag.
+					if i <= maxEmit {
+						out, pos = appendSpanAt(out, pos, i, j, Punct)
+					}
+					out, pos, end = emitHeexTagName(out, pos, src, j, hyphen, maxEmit)
+					start = end
+					enteredTag = true
+				} else if uint(j) < uint(n) && isIdentStart(src[j]) {
 					if embedTag && !closing && j == tagStart && (foldAt(src, j, "script") || foldAt(src, j, "style")) {
 						embedded = true
 					}
@@ -149,8 +175,11 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 						out, pos = appendSpanAt(out, pos, i, tagStart, Punct)
 					}
 					start = tagStart
-					end = scanTagName(src, j, hyphen, heex || p.has(pfAstro) || p.has(pfSvelte) || l == xmlLang)
+					end = scanTagName(src, j, hyphen, p.has(pfAstro) || p.has(pfSvelte) || l == xmlLang)
 					cls = Tag
+					if l == astroLang && src[j] >= 'A' && src[j] <= 'Z' {
+						cls = Type
+					}
 					enteredTag = true
 				}
 			}
@@ -284,6 +313,9 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			cls = Key
 			if l != xmlLang {
 				cls = Attribute
+			}
+			if heex && c == ':' {
+				cls = Keyword
 			}
 		case isIdentStart(c):
 			end = i + 1
@@ -426,6 +458,59 @@ func scanTagName(src string, j int, hyphen, allowDot bool) int {
 		end = scanIdent(src, end+1, hyphen, 0)
 	}
 	return end
+}
+
+// emitHeexTagName emits an HEEx tag name starting at start, splitting dotted
+// module paths into Type segments and a trailing lowercase Function component
+// member. Dot separators are Punct; namespaced names keep one Tag span. It
+// returns the updated output slice, position, and end offset.
+//
+//go:noinline
+func emitHeexTagName(out []Span, pos int, src string, start int, hyphen bool, maxEmit int) ([]Span, int, int) {
+	n := len(src)
+	segStart := start
+	hadDot := false
+	for segStart < n {
+		segEnd := scanIdent(src, segStart, hyphen, 0)
+		if segEnd == segStart {
+			break
+		}
+		if segEnd < n && src[segEnd] == ':' && !hadDot {
+			end := scanTagName(src, start, hyphen, true)
+			if start <= maxEmit && end > start {
+				out, pos = appendSpanAt(out, pos, start, end, Tag)
+			}
+			return out, pos, end
+		}
+		hasDot := segEnd+1 < n && src[segEnd] == '.' && isIdentStart(src[segEnd+1])
+		var cls Class
+		switch {
+		case hasDot:
+			cls = Type
+			if src[segStart] >= 'a' && src[segStart] <= 'z' {
+				cls = Function
+			}
+		case src[segStart] >= 'A' && src[segStart] <= 'Z':
+			cls = Type
+		case hadDot:
+			cls = Function
+		default:
+			cls = Tag
+		}
+		if segStart <= maxEmit && segEnd > segStart {
+			out, pos = appendSpanAt(out, pos, segStart, segEnd, cls)
+		}
+		if hasDot {
+			if segEnd <= maxEmit {
+				out, pos = appendSpanAt(out, pos, segEnd, segEnd+1, Punct)
+			}
+			hadDot = true
+			segStart = segEnd + 1
+			continue
+		}
+		return out, pos, segEnd
+	}
+	return out, pos, start
 }
 
 // scanMarkupBrace scans Svelte blocks ({#if}, {:else}, {/if}, {@html}) and

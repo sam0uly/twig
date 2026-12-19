@@ -1000,6 +1000,148 @@ func phpPropertyDecl(src string, dollarStart int) bool {
 	return false
 }
 
+// classifyPHPWord handles case-insensitive PHP keywords and positional rules
+// that the plain word table cannot express: relative namespace names, static
+// access/return types, function imports, yield from, and language constructs.
+func classifyPHPWord(src string, start, end int) (Class, bool) {
+	word := src[start:end]
+	switch {
+	case equalFoldASCIIWord(word, "namespace"):
+		if end < len(src) && src[end] == '\\' {
+			return Type, true
+		}
+	case equalFoldASCIIWord(word, "self"), equalFoldASCIIWord(word, "parent"), equalFoldASCIIWord(word, "static"):
+		if phpFollowsDoubleColon(src, end) {
+			return Builtin, true
+		}
+		if equalFoldASCIIWord(word, "static") {
+			if prevWordIsFold(src, start, "new") || phpReturnTypePosition(src, start) {
+				return Type, true
+			}
+		}
+	case word == "from":
+		if prevWordIsFold(src, start, "yield") {
+			return Keyword, true
+		}
+	case equalFoldASCIIWord(word, "exit"), equalFoldASCIIWord(word, "die"):
+		if phpNextNonSpace(src, end) == '(' {
+			return Function, true
+		}
+		return Keyword, true
+	}
+	if phpAfterNew(src, start) {
+		return Type, true
+	}
+	if (src[start] >= 'a' && src[start] <= 'z') || src[start] == '_' {
+		if phpInFunctionUse(src, start) {
+			return Function, true
+		}
+	}
+	return Plain, false
+}
+
+// phpNextNonSpace returns the next non-blank byte at or after from, or 0.
+func phpNextNonSpace(src string, from int) byte {
+	for from < len(src) && (src[from] == ' ' || src[from] == '\t') {
+		from++
+	}
+	if from < len(src) {
+		return src[from]
+	}
+	return 0
+}
+
+// phpAfterNew reports whether the identifier path ending at start belongs to a
+// class name after "new", including qualified paths (new Foo\Bar, new \Bar,
+// new namespace\Bar).
+func phpAfterNew(src string, start int) bool {
+	k := start
+	for {
+		for k > 0 && (src[k-1] == ' ' || src[k-1] == '\t') {
+			k--
+		}
+		if k > 0 && src[k-1] == '\\' {
+			k--
+			for k > 0 && identContTable[src[k-1]] {
+				k--
+			}
+			continue
+		}
+		break
+	}
+	return prevWordIsFold(src, k, "new")
+}
+
+// phpFollowsDoubleColon reports whether only spaces separate end from "::".
+func phpFollowsDoubleColon(src string, end int) bool {
+	for end < len(src) && (src[end] == ' ' || src[end] == '\t') {
+		end++
+	}
+	return end+1 < len(src) && src[end] == ':' && src[end+1] == ':'
+}
+
+// phpReturnTypePosition reports whether start follows a return-type colon
+// (not the second colon of "::").
+func phpReturnTypePosition(src string, start int) bool {
+	k := start
+	for k > 0 && (src[k-1] == ' ' || src[k-1] == '\t') {
+		k--
+	}
+	return k > 0 && src[k-1] == ':' && (k < 2 || src[k-2] != ':')
+}
+
+// prevWordIsFold is prevWordIs with ASCII case folding (PHP keywords are
+// case-insensitive).
+func prevWordIsFold(src string, start int, lowerWord string) bool {
+	k := start
+	for k > 0 && isSpaceByte(src[k-1]) {
+		k--
+	}
+	if k < len(lowerWord) {
+		return false
+	}
+	wordStart := k - len(lowerWord)
+	if !equalFoldASCIIWord(src[wordStart:k], lowerWord) {
+		return false
+	}
+	return wordStart == 0 || !identContTable[src[wordStart-1]]
+}
+
+// phpInFunctionUse reports whether the lowercase identifier at src[start:end]
+// is a function name or alias in a PHP "use function" import, including the
+// braced group form "use Foo\{ function foo as fooo }".
+func phpInFunctionUse(src string, start int) bool {
+	segStart := start
+	for segStart > 0 {
+		c := src[segStart-1]
+		if c == ';' || c == '{' || c == '}' || c == '\n' {
+			break
+		}
+		segStart--
+	}
+	hasFunc := false
+	for k := segStart; k < start; k++ {
+		if !identContTable[src[k]] {
+			continue
+		}
+		ws := k
+		for k < start && identContTable[src[k]] {
+			k++
+		}
+		if equalFoldASCIIWord(src[ws:k], "function") {
+			hasFunc = true
+			break
+		}
+	}
+	if !hasFunc {
+		return false
+	}
+	if prevWordIsFold(src, start, "function") || prevWordIsFold(src, start, "as") {
+		return true
+	}
+	return start > 0 && src[start-1] == '\\'
+}
+
 // mlFuncDef reports whether the OCaml or PureScript identifier at
 // src[start:end] is a function definition name.
 func mlFuncDef(l *Language, src string, start, end, first int) bool {

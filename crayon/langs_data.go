@@ -104,14 +104,13 @@ var protoLang = &Language{
 	name:   "proto",
 	extIdx: 9,
 	words: "edition enum extend extensions import map message oneof option package public " +
-		"repeated required reserved rpc returns service stream syntax weak optional|bool " +
+		"repeated required reserved rpc returns service syntax weak optional|bool " +
 		"bytes double fixed32 fixed64 float int32 int64 sfixed32 sfixed64 sint32 sint64 " +
 		"string uint32 uint64||true false",
 	lineCmt: cmtSlash,
 	block:   blkC,
 	strRule: strSet7,
-	keySep:  '=',
-	flags:   lfHints,
+	flags:   lfNeutralPunct,
 }
 
 var nixLang = &Language{
@@ -217,14 +216,13 @@ var typstLang = &Language{
 var mermaidLang = &Language{
 	name:   "mermaid",
 	extIdx: 20,
-	words: "C4Context activate alt and autonumber axisFormat block-beta break call class " +
+	words: "C4Context activate alt and as autonumber axisFormat block-beta break call class " +
 		"classDef classDiagram click critical dateFormat deactivate direction else end " +
 		"erDiagram flowchart gantt gitGraph graph journey left linkStyle loop mindmap Note " +
 		"of opt option over par participant pie quadrantChart rect requirementDiagram right " +
 		"sankey-beta section sequenceDiagram state stateDiagram stateDiagram-v2 style " +
 		"subgraph timeline title xychart-beta||BT LR RL TB TD|true false",
 	lineCmt: cmtDblPercent,
-	strRule: strSet7,
 	flags:   lfHyphen,
 }
 
@@ -233,12 +231,9 @@ var prismaLang = &Language{
 	extIdx: 21,
 	words: "datasource enum generator model type view|BigInt Boolean Bytes DateTime Decimal " +
 		"Float Int Json String Unsupported|null|true false",
-	lineCmt:  cmtSlash,
-	docCmt:   docTripleSlash,
-	strRule:  strSet7,
-	keySep:   '=',
-	atPrefix: atDecorator,
-	flags:    lfHints,
+	lineCmt: cmtSlash,
+	docCmt:  docTripleSlash,
+	strRule: strSet7,
 }
 
 var cueLang = &Language{

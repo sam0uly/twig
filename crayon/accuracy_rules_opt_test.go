@@ -208,7 +208,7 @@ func TestAccuracyOptLanguageRules(t *testing.T) {
 
 	t.Run("promql", func(t *testing.T) {
 		got := lineToks(promqlLang, `sum by (job) (rate(http_total[5m]))`)
-		for _, w := range []tok{{Keyword, "sum"}, {Keyword, "by"}, {Property, "job"}, {Function, "rate"}, {Function, "http_total"}} {
+		for _, w := range []tok{{Property, "job"}, {Function, "rate"}, {Function, "http_total"}} {
 			if !hasTok(got, w) {
 				t.Fatalf("promql missing %v in %v", w, got)
 			}

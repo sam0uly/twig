@@ -208,10 +208,9 @@ var objcLang = &Language{
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
-	fastScan: fsCode,
 	literals: litPrintf,
 	atPrefix: atObjC,
-	flags:    lfDocBlock | lfHints | lfPreproc | lfNumSuffix,
+	flags:    lfDocBlock | lfHints | lfPreproc | lfNumSuffix | lfNeutralPunct,
 }
 
 // cudaLang extends C++ keywords and types with execution-space qualifiers
@@ -222,15 +221,13 @@ var cudaLang = &Language{
 	base:   cppLang,
 	words: "__global__ __device__ __host__ __shared__ __constant__ __launch_bounds__ " +
 		"__grid_constant__ __managed__ __restrict__|dim3 float2 float3 float4 double2 int2 " +
-		"int3 int4 uint2 uint3 uint4 cudaStream_t cudaEvent_t cudaError_t||||blockIdx " +
-		"blockDim gridDim threadIdx warpSize",
+		"int3 int4 uint2 uint3 uint4 cudaStream_t cudaEvent_t cudaError_t",
 	lineCmt:  cmtSlash,
 	block:    blkC,
 	strRule:  strSet3,
-	fastScan: fsCode,
 	rawMask:  1 << rawCpp,
 	literals: litDigitQuote | litPrintf,
-	flags:    lfDocBlock | lfHints | lfPreproc | lfNumSuffix,
+	flags:    lfDocBlock | lfHints | lfPreproc | lfNumSuffix | lfNeutralPunct,
 }
 
 // fortranLang uses case-insensitive keywords (noCase), dot-less boolean words
@@ -358,24 +355,23 @@ var wgslLang = &Language{
 var hlslLang = &Language{
 	name:   "hlsl",
 	extIdx: 129,
-	words: "break case cbuffer centroid class column_major compile const continue default " +
+	words: "break case centroid class column_major compile const continue default " +
 		"discard do else export extern for groupshared if in inline inout interface line " +
 		"lineadj linear namespace nointerpolation noperspective out packoffset pass point " +
-		"precise register return row_major sample shared snorm stateblock static struct " +
+		"precise return row_major sample shared snorm stateblock static struct " +
 		"switch tbuffer technique technique10 technique11 triangle triangleadj typedef " +
 		"uniform unorm unsigned volatile while|AppendStructuredBuffer BlendState Buffer " +
 		"ByteAddressBuffer ConsumeStructuredBuffer DepthStencilState RasterizerState " +
 		"RWBuffer RWByteAddressBuffer RWStructuredBuffer RWTexture1D RWTexture2D RWTexture3D " +
 		"SamplerComparisonState SamplerState StructuredBuffer Texture1D Texture1DArray " +
 		"Texture2D Texture2DArray Texture2DMS Texture3D TextureCube TextureCubeArray bool " +
-		"bool2 bool3 bool4 double double2 double3 double4 dword float float2 float2x2 float3 " +
-		"float3x3 float4 float4x4 half half2 half3 half4 int int2 int3 int4 matrix " +
+		"bool2 bool3 bool4 cbuffer double double2 double3 double4 dword float float2 float2x2 " +
+		"float3 float3x3 float4 float4x4 half half2 half3 half4 int int2 int3 int4 matrix " +
 		"min16float sampler string uint uint2 uint3 uint4 vector void||true false",
-	lineCmt:  cmtSlash,
-	block:    blkC,
-	strRule:  strSet7,
-	fastScan: fsCode,
-	flags:    lfHints | lfPreproc | lfNumSuffix,
+	lineCmt: cmtSlash,
+	block:   blkC,
+	strRule: strSet7,
+	flags:   lfHints | lfPreproc | lfNumSuffix | lfNeutralPunct,
 }
 
 var vhdlLang = &Language{
@@ -443,13 +439,13 @@ var pascalLang = &Language{
 		"function goto if implementation in inherited initialization inline interface is " +
 		"label library mod not object of on operator or out overload override packed private " +
 		"procedure program property protected public published raise record repeat " +
-		"resourcestring sealed set shl shr static strict then threadvar to try type unit " +
+		"resourcestring sealed set shl shr static strict string then threadvar to try type unit " +
 		"until uses var virtual while with xor|ansistring boolean byte cardinal char comp " +
 		"currency double extended int64 integer longint longword pchar pointer real shortint " +
-		"single smallint string uint64 variant widechar widestring word|nil|true false",
+		"single smallint uint64 variant widechar widestring word|nil|true false",
 	lineCmt:  cmtSlash,
 	block:    blkPascal,
 	blockAlt: blkML,
 	strRule:  strSet10,
-	flags:    lfHints | lfNoCase,
+	flags:    lfNoCase,
 }
