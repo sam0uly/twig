@@ -122,7 +122,7 @@ func ExampleBuilder_SetMaxLineBytes() {
 }
 
 func ExampleBuilder_Context_embedded() {
-	b := diff.NewBuilder(crayon.Detect("app.html", ""))
+	b := diff.NewBuilder(crayon.Detect("app.vue", ""))
 	b.Context("<script>", 1, 1)
 	b.Old("const a = 1", 2)
 	b.New("const b = 2", 2)

@@ -146,7 +146,7 @@ func TestCursorEmitAndSkipParity(t *testing.T) {
 
 func TestMatchUncommentedManyHiddenOpeners(t *testing.T) {
 	var scriptEmbed *embedRule
-	embeds := htmlLang.embeds()
+	embeds := vueLang.embeds()
 	for i := range embeds {
 		if embeds[i].Open == "<script" {
 			scriptEmbed = &embeds[i]

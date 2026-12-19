@@ -73,7 +73,7 @@ var rubyLang = &Language{
 	name:   "ruby",
 	extIdx: 79,
 	words: "alias and begin break case class def defined do else elsif end ensure for if in " +
-		"module next not or redo rescue retry return then undef unless until when " +
+		"module next not or private protected public redo rescue retry return then undef unless until when " +
 		"while yield include extend|String Integer Float Array Hash Symbol Proc Range Struct|nil|true false|" +
 		"require require_relative attr_accessor attr_reader attr_writer|self super",
 	lineCmt:  cmtHash,
@@ -102,7 +102,7 @@ var shellLang = &Language{
 var luaLang = &Language{
 	name:    "lua",
 	extIdx:  81,
-	words:   "and break do else elseif end for function goto if in local not or repeat return then until while||nil|true false||assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs pcall print rawequal rawget rawlen rawset require select setmetatable tonumber tostring type warn xpcall _G _VERSION string table math os io debug coroutine utf8 package bit32 self",
+	words:   "and break do else elseif end for function goto if in local not or repeat return then until while||nil|true false||self",
 	lineCmt: cmtDash,
 	block:   blkLua,
 	strRule: strSet3,
@@ -253,7 +253,6 @@ var elmLang = &Language{
 	strRule:  strSet18,
 	literals: litChar,
 	flags:    lfDocBlock | lfHints | lfNest,
-	fastScan: fsCode,
 }
 
 var ocamlLang = &Language{
@@ -426,14 +425,16 @@ var fsharpLang = &Language{
 		"or override private public rec return static struct then to try type upcast use val " +
 		"void when while with yield|int int8 int16 int32 int64 uint8 uint16 uint32 uint64 " +
 		"float float32 decimal bool byte char string unit list array seq option obj Map Set " +
-		"Result|null|true false",
+		"Result|null|true false|printf printfn eprintf eprintfn sprintf failwith " +
+		"failwithf invalidArg invalidOp nullArg raise reraise ignore box unbox typeof " +
+		"typedefof nameof sizeof fst snd ref incr decr id not compare abs sign round " +
+		"floor ceil truncate pown sqrt exp log sin cos tan atan2",
 	lineCmt:  cmtSlash,
 	block:    blkML,
 	strRule:  strSet18,
 	rawMask:  1 << rawCSharpVerbatim,
 	literals: litChar | litRawTriple,
 	flags:    lfHints | lfNest,
-	fastScan: fsCode,
 }
 
 // purescriptLang is PureScript, whose block comments nest like Haskell's.
@@ -473,6 +474,7 @@ var luauLang = &Language{
 	block:   blkLua,
 	strRule: strSet24,
 	rawMask: 1 << rawLua,
+	keySep:  ':',
 	flags:   lfHints,
 }
 

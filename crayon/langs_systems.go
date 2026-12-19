@@ -440,9 +440,7 @@ var pascalLang = &Language{
 		"label library mod not object of on operator or out overload override packed private " +
 		"procedure program property protected public published raise record repeat " +
 		"resourcestring sealed set shl shr static strict string then threadvar to try type unit " +
-		"until uses var virtual while with xor|ansistring boolean byte cardinal char comp " +
-		"currency double extended int64 integer longint longword pchar pointer real shortint " +
-		"single smallint uint64 variant widechar widestring word|nil|true false",
+		"until uses var virtual while with xor||nil|true false",
 	lineCmt:  cmtSlash,
 	block:    blkPascal,
 	blockAlt: blkML,

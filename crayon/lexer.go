@@ -13,6 +13,78 @@ func appendSpanGrow(dst []Span, start, end int, cls Class) []Span {
 	return append(dst, Span{int32(start), int32(end), cls})
 }
 
+// filterPHPQuerySpans trims PHP island spans to the gotreesitter PHP query's
+// classes: punctuation and non-$ operators stay plain, and "$name" variables
+// become a "$" operator followed by a plain name (or Builtin for "this").
+func filterPHPQuerySpans(dst []Span, prev int, src string) []Span {
+	out := dst[:prev]
+	inEncapsed := false
+	for _, sp := range dst[prev:] {
+		if inEncapsed {
+			if sp.Class == Operator || sp.Class == Punct {
+				out = append(out, Span{sp.Start, sp.End, String})
+				if sp.End-sp.Start == 1 && int(sp.Start) < len(src) && src[sp.Start] == '}' {
+					inEncapsed = false
+				}
+				continue
+			}
+		}
+		switch sp.Class {
+		case Punct, Operator:
+			if sp.End-sp.Start == 1 && int(sp.Start) < len(src) && src[sp.Start] == '$' {
+				out = append(out, sp)
+				continue
+			}
+			if sp.Class == Punct && sp.End-sp.Start == 1 && int(sp.Start) < len(src) &&
+				src[sp.Start] == '{' && len(out) > prev && out[len(out)-1].Class == String &&
+				out[len(out)-1].End == sp.Start {
+				inEncapsed = true
+				out = append(out, Span{sp.Start, sp.End, String})
+			}
+		case Constant:
+			if sp.End > sp.Start && int(sp.Start) < len(src) && src[sp.Start] == '$' {
+				out = append(out, Span{sp.Start, sp.Start + 1, Operator})
+				if sp.End-sp.Start == 5 && src[sp.Start:sp.End] == "$this" {
+					out = append(out, Span{sp.Start + 1, sp.End, Builtin})
+				}
+				continue
+			}
+			out = append(out, sp)
+		default:
+			out = append(out, sp)
+		}
+	}
+	return out
+}
+
+// emitHeexBodyLine matches the HEEx query's treatment of lines carried by an
+// EEx directive that looks like an HTML comment or a nested "%>" close.
+func emitHeexBodyLine(dst []Span, src string, maxEmit int) []Span {
+	start := 0
+	for start < len(src) && (src[start] == ' ' || src[start] == '\t') {
+		start++
+	}
+	if start+4 <= len(src) && src[start:start+4] == "<!--" {
+		if k := strIndex(src[start+4:], "-->"); k >= 0 {
+			end := start + 4 + k
+			dst = emitCold(dst, start, start+4, Operator, maxEmit)
+			if end > start+4 {
+				dst = emitCold(dst, start+4, end, Comment, maxEmit)
+			}
+			dst = emitCold(dst, end, end+3, Operator, maxEmit)
+			return dst
+		}
+	}
+	if k := strIndex(src, "%>"); k >= 0 {
+		closeStart := k
+		if closeStart > 0 && src[closeStart-1] == ' ' {
+			closeStart--
+		}
+		dst = emitCold(dst, closeStart, k+2, Operator, maxEmit)
+	}
+	return dst
+}
+
 func emitSpan(dst []Span, start, end int, cls Class) []Span {
 	n := len(dst)
 	if n < cap(dst) {
@@ -120,6 +192,34 @@ func (l *Language) lineJS(dst []Span, src string, start int, st scanState, dels 
 
 func (l *Language) lineJSPrepared(p *prepared, dst []Span, src string, start int, st scanState, dels *[]string, hds **heredocSet, depth, maxEmit int) ([]Span, scanState) {
 	n := len(src)
+	// Query-aligned template bodies and wrapper scanners.
+	switch l {
+	case scssLang:
+		return lineSCSSQuery(dst, src, st, maxEmit)
+	case erbBodyLang:
+		prev := len(dst)
+		// Keep Ruby string/regex state for close-marker scanning but do not open
+		// heredocs: the embedded-template query leaves the body plain.
+		_, st = rubyLang.lineJSPrepared(rubyLang.prepared(), dst, src, start, st, dels, nil, depth, -1)
+		return dst[:prev], st
+	case eexBodyLang:
+		prev := len(dst)
+		_, st = elixirLang.lineJSPrepared(elixirLang.prepared(), dst, src, start, st, dels, hds, depth, -1)
+		dst = dst[:prev]
+		dst = emitHeexBodyLine(dst, src, maxEmit)
+		return dst, st
+	case astroFrontLang:
+		prev := len(dst)
+		_, st = typescriptLang.lineJSPrepared(typescriptLang.prepared(), dst, src, start, st, dels, hds, depth, -1)
+		return dst[:prev], st
+	case jinjaTagLang:
+		dst = emitCold(dst, start, n, Keyword, maxEmit)
+		return dst, 0
+	case phpQueryLang:
+		prev := len(dst)
+		dst, st = phpLang.lineJSPrepared(phpLang.prepared(), dst, src, start, st, dels, nil, depth, maxEmit)
+		return filterPHPQuerySpans(dst, prev, src), st
+	}
 	if start == 0 {
 		if out, ret, ok := l.lineSpecialLang(dst, src, st, maxEmit); ok {
 			return out, ret
@@ -1301,12 +1401,12 @@ func (l *Language) scanSpecialMisc(p *prepared, dst []Span, src string, i int, c
 	if p.has(pfBlockScalar) && (c == '|' || c == '>') && afterYAMLValueStart(src, i) {
 		if opEnd, cmtStart, ok := yamlBlockScalarHeader(src, i); ok {
 			if i <= maxEmit {
-				dst = pushSpan(dst, i, i+1, Keyword)
+				dst = pushSpan(dst, i, i+1, Operator)
 				for k := i + 1; k < opEnd; k++ {
 					if k > maxEmit {
 						break
 					}
-					cls := Keyword
+					cls := Operator
 					if src[k] >= '0' && src[k] <= '9' {
 						cls = Number
 					}
@@ -2777,23 +2877,44 @@ func keyFollowsSep(src string, from int, sep byte, lits literalFlags) bool {
 func keyFollowsYAML(src string, from int) bool {
 	n := len(src)
 	for i := from; i < n; i++ {
-		if src[i] == ' ' || src[i] == '\t' {
+		switch src[i] {
+		case ' ', '\t':
 			continue
-		}
-		if src[i] != ':' {
+		case ':':
+			return i+1 >= n || isSpaceByte(src[i+1]) || src[i+1] == '\r'
+		case '\r', ',', ']', '}', '[', '{', '#', '=', '&', '*', '!':
 			return false
 		}
-		return i+1 >= n || isSpaceByte(src[i+1]) || src[i+1] == '\r'
 	}
 	return false
 }
 
-// yamlScalarCont reports whether src[i] continues an unquoted YAML scalar value
-// (paths, URLs, emails, flags) without entering a flow delimiter or mapping ': '.
+// yamlScalarCont reports whether src[i] continues an unquoted YAML plain scalar
+// value (which may contain spaces) without entering a flow delimiter, comment,
+// or mapping ': ' separator.
 func yamlScalarCont(src string, i int) bool {
 	c := src[i]
-	return !isSpaceByte(c) && c != '\r' && c != ',' && c != ']' && c != '}' && c != '#' &&
-		(c != ':' || (i+1 < len(src) && !isSpaceByte(src[i+1]) && src[i+1] != '\r'))
+	if c == '\r' || c == ',' || c == ']' || c == '}' || c == '#' {
+		return false
+	}
+	if c == ':' {
+		return i+1 < len(src) && !isSpaceByte(src[i+1]) && src[i+1] != '\r'
+	}
+	if isSpaceByte(c) {
+		j := i
+		for j < len(src) && isSpaceByte(src[j]) {
+			j++
+		}
+		if j >= len(src) || src[j] == '\r' || src[j] == '#' ||
+			src[j] == ',' || src[j] == ']' || src[j] == '}' || src[j] == '[' || src[j] == '{' {
+			return false
+		}
+		if src[j] == ':' && (j+1 >= len(src) || isSpaceByte(src[j+1]) || src[j+1] == '\r') {
+			return false
+		}
+		return true
+	}
+	return true
 }
 
 //go:noinline

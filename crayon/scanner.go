@@ -94,6 +94,17 @@ func (s *Scanner) ScanLine(dst []Span, line string) []Span {
 		return dst
 	}
 	if !s.degraded && (s.maxLineBytes <= 0 || len(line) <= s.maxLineBytes) {
+		// Fast path for ordinary code lines at top level with no carried state.
+		if s.fs == fsCode && s.embed == embNone && !s.markup && s.in.depth == 0 && s.st == 0 && (s.hd == nil || s.hd.n == 0) {
+			if !s.seenHost && !isBlankLine(line) {
+				s.seenHost = true
+			}
+			dst, s.st = lineCodeFast(s.lang, s.p, dst, line, 0, &s.dels)
+			if s.st&^stateExpr != 0 {
+				s.updateDegraded(&s.degraded, s.st, &s.in, s.hd)
+			}
+			return dst
+		}
 		// Fast path for active heredoc body lines (e.g. Bash <<EOF).
 		if s.in.depth == 0 && s.st.inHeredoc() && s.hd != nil && s.hd.n > 0 {
 			slot := &s.hd.slots[s.hd.q[0]]

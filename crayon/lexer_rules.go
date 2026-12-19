@@ -566,6 +566,178 @@ func cssSelectorName(src string, i, end, n int) bool {
 	return cssSelectorFollow(src, end, n)
 }
 
+// scssAtKeyword reports whether the SCSS at-keyword name is captured as a
+// keyword by the gotreesitter SCSS highlight query.
+func scssAtKeyword(w string) bool {
+	switch w {
+	case "at-root", "debug", "error", "extend", "forward", "mixin", "use", "warn",
+		"function", "return", "include", "while", "each", "for":
+		return true
+	}
+	return false
+}
+
+// lineSCSSQuery scans one SCSS line with the classes used by the gotreesitter
+// SCSS query: // comments, keyword at-rules, function names, url()/plain
+// values, and >=/<= operators; selectors, properties, variables, colors,
+// numbers, block comments, and most punctuation stay plain.
+func lineSCSSQuery(dst []Span, src string, st scanState, maxEmit int) ([]Span, scanState) {
+	n := len(src)
+	i := 0
+	if st.inBlock() {
+		if k := strIndex(src, "*/"); k >= 0 {
+			i = k + 2
+			st = 0
+		} else {
+			return dst, st
+		}
+	}
+	for uint(i) < uint(n) {
+		c := src[i]
+		if c == ' ' || c == '\t' || c == '\r' {
+			i++
+			continue
+		}
+		if c == '/' && i+1 < n && src[i+1] == '/' {
+			return emitCold(dst, i, n, Comment, maxEmit), 0
+		}
+		if c == '/' && i+1 < n && src[i+1] == '*' {
+			if k := strIndex(src[i+2:], "*/"); k >= 0 {
+				i = i + 2 + k + 2
+				continue
+			}
+			return dst, stateBlock
+		}
+		if c == '"' || c == '\'' {
+			j := i + 1
+			for uint(j) < uint(n) {
+				if src[j] == '\\' && j+1 < n {
+					j += 2
+					continue
+				}
+				if src[j] == c {
+					j++
+					break
+				}
+				j++
+			}
+			dst = emitCold(dst, i, j, String, maxEmit)
+			i = j
+			continue
+		}
+		if c == '$' {
+			if e := scanVar(src, i, true); e > 0 {
+				i = e
+				continue
+			}
+			i++
+			continue
+		}
+		if c == '#' {
+			if e := scanHexColor(src, i); e > 0 {
+				i = e
+				continue
+			}
+			i++
+			for uint(i) < uint(n) && (identContTable[src[i]] || src[i] == '-') {
+				i++
+			}
+			continue
+		}
+		if c == '@' && uint(i)+1 < uint(n) && isIdentStart(src[i+1]) {
+			end := i + 2
+			for uint(end) < uint(n) && (identContTable[src[end]] || src[end] == '-') {
+				end++
+			}
+			if scssAtKeyword(src[i+1 : end]) {
+				dst = emitCold(dst, i, end, Keyword, maxEmit)
+			}
+			i = end
+			continue
+		}
+		if c == '!' {
+			i++
+			for uint(i) < uint(n) && identContTable[src[i]] {
+				i++
+			}
+			continue
+		}
+		if isDigit(c) || (c == '.' && uint(i)+1 < uint(n) && isDigit(src[i+1]) && dotStartsFloat(src, i)) {
+			end := scanFastNum(src, i, 0, false)
+			for uint(end) < uint(n) && identContTable[src[end]] {
+				end++
+			}
+			i = end
+			continue
+		}
+		if isIdentStart(c) || c == '-' {
+			if c == '-' && (uint(i)+1 >= uint(n) || (!isIdentStart(src[i+1]) && src[i+1] != '-')) {
+				i++
+				continue
+			}
+			start := i
+			end := i + 1
+			if c == '-' {
+				end = i + 2
+			}
+			for uint(end) < uint(n) && (identContTable[src[end]] ||
+				(src[end] == '-' && uint(end)+1 < uint(n) && (identContTable[src[end+1]] || src[end+1] == '-'))) {
+				end++
+			}
+			w := src[start:end]
+			selectorPunct := start > 0 && (src[start-1] == '.' || src[start-1] == ':' ||
+				src[start-1] == '#' || src[start-1] == '[')
+			if uint(end) < uint(n) && src[end] == '(' && !selectorPunct {
+				if w == "url" {
+					dst = emitCold(dst, start, end, Function, maxEmit)
+					j := end + 1
+					for uint(j) < uint(n) && isSpaceByte(src[j]) {
+						j++
+					}
+					bodyStart := j
+					for uint(j) < uint(n) && src[j] != ')' {
+						j++
+					}
+					bodyEnd := j
+					for bodyEnd > bodyStart && isSpaceByte(src[bodyEnd-1]) {
+						bodyEnd--
+					}
+					if bodyStart < bodyEnd {
+						dst = emitCold(dst, bodyStart, bodyEnd, String, maxEmit)
+					}
+					i = j
+					continue
+				}
+				dst = emitCold(dst, start, end, Function, maxEmit)
+				i = end
+				continue
+			}
+			switch w {
+			case "from", "through", "in", "and", "or", "not":
+				dst = emitCold(dst, start, end, Keyword, maxEmit)
+			default:
+				if len(w) > 2 && w[0] == '-' && w[1] == '-' {
+					dst = emitCold(dst, start, end, String, maxEmit)
+				}
+			}
+			i = end
+			continue
+		}
+		if c == '[' || c == ']' {
+			dst = emitCold(dst, i, i+1, Punct, maxEmit)
+			i++
+			continue
+		}
+		if (c == '>' || c == '<') && i+1 < n && src[i+1] == '=' {
+			dst = emitCold(dst, i, i+2, Operator, maxEmit)
+			i += 2
+			continue
+		}
+		i++
+	}
+	return dst, 0
+}
+
 // inParenScope reports whether the nearest unmatched '(' or '{' before i on
 // the current line is '('. Used to distinguish TS parameter annotations
 // `fn(x: T)` and Rust fn params `fn f(x: T)` from object/struct keys `{ x: T }`.

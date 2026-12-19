@@ -17,6 +17,12 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 	heex := hf&pfHeex != 0
 	embedTag := l.embed == embHtml
 	embedded := false
+	plainHost := l == phpPageLang || l == erbLang || l == jinjaLang
+	if plainHost {
+		maxEmit = -1
+	}
+	rawTags := l == htmlLang || l == astroLang
+	var openRawTag byte
 
 	// Resume whatever the previous line left open.
 	switch {
@@ -28,13 +34,40 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 		}
 		st = 0
 	case st.raw():
-		// Resume an open <![CDATA[ ... ]]> section.
-		var closed bool
-		dst, i, closed = scanCDATA(dst, src, 0, maxEmit)
-		if !closed {
-			return dst, st, false
+		if rawTags {
+			// Resume raw script/style text (no embedded highlighting).
+			closeName := "script"
+			if st.doc() {
+				closeName = "style"
+			}
+			closeTag := "</" + closeName
+			if k := foldIndexAfter(src, 0, closeTag, true); k >= 0 {
+				dst = emitCold(dst, k, k+2, Punct, maxEmit)
+				nameEnd := k + 2 + len(closeName)
+				if nameEnd <= n {
+					dst = emitCold(dst, k+2, nameEnd, Tag, maxEmit)
+					if gt := strIndexByte(src[nameEnd:], '>'); gt >= 0 {
+						dst = emitCold(dst, nameEnd+gt, nameEnd+gt+1, Punct, maxEmit)
+						i = nameEnd + gt + 1
+					} else {
+						i = nameEnd
+					}
+				} else {
+					i = n
+				}
+				st = 0
+			} else {
+				return dst, st, false
+			}
+		} else {
+			// Resume an open <![CDATA[ ... ]]> section.
+			var closed bool
+			dst, i, closed = scanCDATA(dst, src, 0, maxEmit)
+			if !closed {
+				return dst, st, false
+			}
+			st = 0
 		}
-		st = 0
 	case st.inString():
 		if idx := st.rule() - 1; idx >= 0 && idx < len(rules) {
 			var closed bool
@@ -66,18 +99,36 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			if k := strIndex(src[i+len(blockOpen):], blockClose); k >= 0 {
 				end := i + len(blockOpen) + k + len(blockClose)
 				if i <= maxEmit {
-					out, pos = appendSpanAt(out, pos, i, end, Comment)
+					if heex && blockOpen == "<!--" {
+						out, pos = appendSpanAt(out, pos, i, i+len(blockOpen), Operator)
+						bodyEnd := end - len(blockClose)
+						if bodyEnd > i+len(blockOpen) {
+							out, pos = appendSpanAt(out, pos, i+len(blockOpen), bodyEnd, Comment)
+						}
+						out, pos = appendSpanAt(out, pos, bodyEnd, end, Operator)
+					} else {
+						out, pos = appendSpanAt(out, pos, i, end, Comment)
+					}
 				}
 				i = end
 				continue
 			}
 			if i <= maxEmit && i < n {
-				out, pos = appendSpanAt(out, pos, i, n, Comment)
+				if heex && blockOpen == "<!--" && i+len(blockOpen) < n {
+					out, pos = appendSpanAt(out, pos, i, i+len(blockOpen), Operator)
+					out, pos = appendSpanAt(out, pos, i+len(blockOpen), n, Comment)
+				} else {
+					out, pos = appendSpanAt(out, pos, i, n, Comment)
+				}
 			}
 			return out[:pos], stateBlock, embedded
 		}
 		if c == '<' {
 			// CDATA block: <![CDATA[ ... ]]>; DOCTYPE/PI start with <!/<? too.
+			if rawTags && uint(i)+9 <= uint(n) && src[i:i+9] == "<![CDATA[" {
+				i++
+				continue
+			}
 			if uint(i)+1 < uint(n) && src[i+1] == '!' && uint(i)+9 <= uint(n) && src[i:i+9] == "<![CDATA[" {
 				openEnd := i + 9
 				if i <= maxEmit {
@@ -104,7 +155,14 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 				if k := strIndexByte(src[i+2:], '>'); k >= 0 {
 					gt := i + 2 + k
 					if i <= maxEmit {
-						out, pos = appendSpanAt(out, pos, i, gt, Constant)
+						if heex {
+							out, pos = appendSpanAt(out, pos, i, i+2, Operator)
+							if gt > i+2 {
+								out, pos = appendSpanAt(out, pos, i+2, gt, Constant)
+							}
+						} else {
+							out, pos = appendSpanAt(out, pos, i, gt, Constant)
+						}
 						out, pos = appendSpanAt(out, pos, gt, gt+1, Punct)
 					}
 					i = gt + 1
@@ -118,6 +176,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			}
 			start, end, cls := i, i+1, Operator
 			enteredTag := false
+			openRawTag = 0
 			if uint(i)+1 < uint(n) && (src[i+1] == '!' || src[i+1] == '?') && uint(i)+2 < uint(n) && isIdentStart(src[i+2]) {
 				if src[i+1] == '?' {
 					if i <= maxEmit {
@@ -171,6 +230,13 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 					if embedTag && !closing && j == tagStart && (foldAt(src, j, "script") || foldAt(src, j, "style")) {
 						embedded = true
 					}
+					if rawTags && !closing && j == tagStart {
+						if foldAt(src, j, "script") && (j+6 == n || !identContTable[src[j+6]]) {
+							openRawTag = 's'
+						} else if foldAt(src, j, "style") && (j+5 == n || !identContTable[src[j+5]]) {
+							openRawTag = 'y'
+						}
+					}
 					if i <= maxEmit {
 						out, pos = appendSpanAt(out, pos, i, tagStart, Punct)
 					}
@@ -199,6 +265,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			}
 			inTag = false
 			attrVue = false
+			openRawTag = 0
 			i += 2
 			continue
 		}
@@ -209,6 +276,41 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			inTag = false
 			attrVue = false
 			i++
+			if openRawTag != 0 {
+				closeName := "script"
+				styleRaw := false
+				if openRawTag == 'y' {
+					closeName = "style"
+					styleRaw = true
+				}
+				openRawTag = 0
+				closeTag := "</" + closeName
+				if k := foldIndexAfter(src, i, closeTag, true); k >= 0 {
+					if k <= maxEmit {
+						out, pos = appendSpanAt(out, pos, k, k+2, Punct)
+						nameEnd := k + 2 + len(closeName)
+						if nameEnd <= n {
+							out, pos = appendSpanAt(out, pos, k+2, nameEnd, Tag)
+							if gt := strIndexByte(src[nameEnd:], '>'); gt >= 0 {
+								out, pos = appendSpanAt(out, pos, nameEnd+gt, nameEnd+gt+1, Punct)
+								i = nameEnd + gt + 1
+							} else {
+								i = nameEnd
+							}
+						} else {
+							i = n
+						}
+					} else {
+						i = n
+					}
+					continue
+				}
+				rawSt := stateRaw
+				if styleRaw {
+					rawSt |= stateDoc
+				}
+				return out[:pos], rawSt, embedded
+			}
 			continue
 		}
 		if inTag && c == '?' && uint(i)+1 < uint(n) && src[i+1] == '>' {
@@ -250,11 +352,19 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 						bodyStart, bodyEnd := i+1, end-1
 						if !mustache || !strContains(src[bodyStart:bodyEnd], "{{") {
 							if i <= maxEmit {
-								out, pos = appendSpanAt(out, pos, i, bodyStart, Punct)
-								if bodyEnd > bodyStart {
-									out, pos = appendSpanAt(out, pos, bodyStart, bodyEnd, String)
+								if heex {
+									out, pos = appendSpanAt(out, pos, i, end, String)
+								} else if l == htmlLang || l == astroLang {
+									if bodyEnd > bodyStart {
+										out, pos = appendSpanAt(out, pos, bodyStart, bodyEnd, String)
+									}
+								} else {
+									out, pos = appendSpanAt(out, pos, i, bodyStart, Punct)
+									if bodyEnd > bodyStart {
+										out, pos = appendSpanAt(out, pos, bodyStart, bodyEnd, String)
+									}
+									out, pos = appendSpanAt(out, pos, bodyEnd, end, Punct)
 								}
-								out, pos = appendSpanAt(out, pos, bodyEnd, end, Punct)
 							}
 							i = end
 							continue
@@ -273,7 +383,7 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			}
 		}
 		if !inTag {
-			if c == '&' {
+			if c == '&' && l != htmlLang && l != astroLang {
 				if el := htmlEntityLen(src, i, n); el > 0 {
 					if i <= maxEmit {
 						out, pos = appendSpanAt(out, pos, i, i+el, Escape)
@@ -348,9 +458,9 @@ func (l *Language) lineMarkup(dst []Span, src string, st scanState, maxEmit int)
 			end = i
 			// Unquoted HTML attribute value (e.g. onclick=tap, title=foo"/>).
 			if uint(i) < uint(n) && (src[i] >= 128 || p.quoteRule(src[i]) == 0) && src[i] != '>' && src[i] != '<' &&
-				(!braceExpr || src[i] != '{') && !isTagClose2(src, i) && src[i] != '\r' {
+				(!braceExpr || src[i] != '{') && (!isTagClose2(src, i) || src[i] == '/') && src[i] != '\r' {
 				for uint(end) < uint(n) && !isSpaceByte(src[end]) && src[end] != '\r' && src[end] != '>' && src[end] != '<' {
-					if isTagClose2(src, end) {
+					if end > i && isTagClose2(src, end) {
 						break
 					}
 					end++
@@ -546,13 +656,14 @@ func scanMarkupBrace(dst []Span, p *prepared, src string, i int, inTag bool, max
 			return dst, close + 1, true
 		}
 	}
-	innerLang := javascriptLang
-	if heex {
-		innerLang = elixirLang
-	} else if astro {
-		innerLang = typescriptJSX
+	if astro || heex {
+		// The Astro and HEEx highlight queries capture only the interpolation
+		// delimiters; the expression/assign body stays plain.
+		dst = emitCold(dst, i, i+1, Punct, maxEmit)
+		dst = emitCold(dst, close, close+1, Punct, maxEmit)
+		return dst, close + 1, true
 	}
-	return emitDelimChild(dst, innerLang, src, i, close, 1, Punct, maxEmit), close + 1, true
+	return emitDelimChild(dst, javascriptLang, src, i, close, 1, Punct, maxEmit), close + 1, true
 }
 
 // scanMarkupAttrString scans a quoted attribute value inside a markup tag,

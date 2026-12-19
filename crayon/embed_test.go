@@ -129,21 +129,21 @@ func TestPHPInHTML(t *testing.T) {
 	}
 	idx := indexLines(t, Detect("page.php", ""), lines)
 
-	if got := spansOf(idx.Line(4), lines[3]); !equalTokens(got, []tok{{Punct, "<"}, {Tag, "h1"}, {Punct, ">"}, {Punct, "</"}, {Tag, "h1"}, {Punct, ">"}}) {
-		t.Fatalf("php page markup = %v", got)
+	if got := spansOf(idx.Line(4), lines[3]); len(got) != 0 {
+		t.Fatalf("php page markup = %v, want plain", got)
 	}
 	if got := spansOf(idx.Line(6), lines[5]); !equalTokens(got, []tok{
-		{Constant, "$x"}, {Operator, "="}, {Number, "1"}, {Punct, ";"},
+		{Operator, "$"}, {Number, "1"},
 	}) {
 		t.Fatalf("php code = %v", got)
 	}
 	if got := spansOf(idx.Line(7), lines[6]); !equalTokens(got, []tok{
-		{Keyword, "echo"}, {String, `"hi"`}, {Punct, ";"},
+		{Keyword, "echo"}, {String, `"hi"`},
 	}) {
 		t.Fatalf("php code 2 = %v", got)
 	}
-	if got := spansOf(idx.Line(9), lines[8]); !equalTokens(got, []tok{{Punct, "</"}, {Tag, "body"}, {Punct, ">"}}) {
-		t.Fatalf("php page markup after = %v", got)
+	if got := spansOf(idx.Line(9), lines[8]); len(got) != 0 {
+		t.Fatalf("php page markup after = %v, want plain", got)
 	}
 }
 
@@ -206,7 +206,7 @@ func TestVueAttributesOffInHTML(t *testing.T) {
 	lines := []string{`<div :class="a + b">`}
 	idx := indexLines(t, Detect("x.html", ""), lines)
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, []tok{
-		{Punct, "<"}, {Tag, "div"}, {Attribute, ":class"}, {Operator, "="}, {Punct, `"`}, {String, "a + b"}, {Punct, `"`}, {Punct, ">"},
+		{Punct, "<"}, {Tag, "div"}, {Attribute, ":class"}, {Operator, "="}, {String, "a + b"}, {Punct, ">"},
 	}) {
 		t.Fatalf("html attribute value = %v", got)
 	}

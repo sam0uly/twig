@@ -426,9 +426,7 @@ var adaLang = &Language{
 		"generic goto if in interface is limited loop mod new not of or others out overriding " +
 		"package pragma private procedure protected raise range record rem renames requeue " +
 		"return reverse select separate some subtype synchronized tagged task terminate then " +
-		"type until use when while with xor|boolean character duration float integer " +
-		"long_float long_integer natural positive short_integer string wide_character " +
-		"wide_string|null|true false",
+		"type until use when while with xor||null|true false",
 	lineCmt:  cmtDash,
 	strRule:  strSet9,
 	literals: litChar,

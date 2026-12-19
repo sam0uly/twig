@@ -158,10 +158,8 @@ func TestEmbeddedBlocks(t *testing.T) {
 	if got := spansOf(idx.Line(6), lines[5]); !equalTokens(got, []tok{{Comment, "// a comment"}}) {
 		t.Fatalf("script comment = %v", got)
 	}
-	if got := spansOf(idx.Line(9), lines[8]); !equalTokens(got, []tok{
-		{Punct, "."}, {Property, "a"}, {Punct, "{"}, {Key, "color"}, {Operator, ":"}, {Punct, ";"}, {Punct, "}"},
-	}) {
-		t.Fatalf("style body = %v", got)
+	if got := spansOf(idx.Line(9), lines[8]); len(got) != 0 {
+		t.Fatalf("style body = %v, want query-aligned plain SCSS", got)
 	}
 	// The closing tag is host text again, not JavaScript.
 	if got := spansOf(idx.Line(7), lines[6]); !equalTokens(got, []tok{{Punct, "</"}, {Tag, "script"}, {Punct, ">"}}) {

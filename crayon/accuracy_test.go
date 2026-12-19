@@ -560,17 +560,10 @@ func TestSingleLinePHPEmbed(t *testing.T) {
 	lines := []string{`<p><?php echo $name; ?></p>`}
 	idx := indexLines(t, Detect("page.php", ""), lines)
 	want := []tok{
-		{Punct, "<"},
-		{Tag, "p"},
-		{Punct, ">"},
 		{Tag, "<?php"},
 		{Keyword, "echo"},
-		{Constant, "$name"},
-		{Punct, ";"},
+		{Operator, "$"},
 		{Tag, "?>"},
-		{Punct, "</"},
-		{Tag, "p"},
-		{Punct, ">"},
 	}
 	if got := spansOf(idx.Line(1), lines[0]); !equalTokens(got, want) {
 		t.Fatalf("single-line php = %v, want %v", got, want)
@@ -598,7 +591,7 @@ func TestYAMLBlockScalar(t *testing.T) {
 	if st != 0 {
 		t.Fatalf("state still open after dedent: %d", st)
 	}
-	if !equalTokens(got[1], []tok{{Operator, "-"}, {Key, "run"}, {Operator, ":"}, {Keyword, "|"}, {Keyword, "-"}}) {
+	if !equalTokens(got[1], []tok{{Operator, "-"}, {Key, "run"}, {Operator, ":"}, {Operator, "|"}, {Operator, "-"}}) {
 		t.Fatalf("header = %v", got[1])
 	}
 	if !equalTokens(got[2], []tok{{String, "echo hi"}}) {
@@ -709,7 +702,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"vim single quote", vimLang, `let a = 'it''s' | let b = '\'`, []tok{{Escape, `''`}}, nil},
 			{"crystal atom & op", crystalLang, `x*=2; y = :ok; @v = x*(a+b)`, []tok{{Constant, ":ok"}, {Constant, "@v"}}, []tok{{Function, "x*"}}},
 			{"dockerfile onbuild", dockerfileLang, `ONBUILD RUN echo hi`, []tok{{Keyword, "RUN"}}, nil},
-			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Function, "button"}, {Attribute, "class"}, {Attribute, "@cls"}, {Attribute, "@title"}}, nil},
+			{"heex tags & assigns", eexLang, `<.button class={@cls}>{@title}</.button>`, []tok{{Function, "button"}, {Attribute, "class"}}, []tok{{Attribute, "@cls"}, {Attribute, "@title"}}},
 		} {
 			sp, _ := tc.lang.line(nil, tc.src, 0)
 			got := tokens(tc.src, sp)
@@ -738,13 +731,13 @@ func TestAuditRegressions(t *testing.T) {
 			{"js regex after comments", javascriptLang, []string{"const re = // note", "  // full line", "  /foo/g;"}, 2, []tok{{Regex, "/foo/g"}}},
 			{"js multiline interp", javascriptLang, []string{"const s = `hi ${", "  items.map(x => x + 1)", "} end`;"}, 1, []tok{{Function, "map"}, {Number, "1"}}},
 			{"jsx multiline tag comments", typescriptJSX, []string{`const el = <List<() => void>`, `  // note`, `  title="first`, `second"`, `/>;`}, 4, []tok{{Punct, ";"}}},
-			{"html attr > & data-type", htmlLang, []string{`<script data-type="application/json">`, `const x = "</scripting>";`, `</script>`, `<![CDATA[`, `<script>fake`, `]]>`}, 1, []tok{{Keyword, "const"}}},
+			{"html attr > & data-type", htmlLang, []string{`<script data-type="application/json">`, `const x = "</scripting>";`, `</script>`, `<![CDATA[`, `<script>fake`, `]]>`}, 2, []tok{{Tag, "script"}}},
 			{"vue multiline setup ts", vueLang, []string{`<script`, `  setup`, `  lang="ts"`, `>`, `interface User { id: number }`, `</script>`}, 4, []tok{{Keyword, "interface"}, {Type, "number"}}},
 			{"md 6-backtick fence", markdownLang, []string{"Start with ``` mid-line.", "# Heading", "``````python", "def f(): return 1", "```", "``````"}, 3, []tok{{Keyword, "def"}, {Number, "1"}}},
 			{"md heredoc in bash fence", markdownLang, []string{"```bash", "cat <<'EOF'", "if then fi", "EOF", "if true; then echo ok; fi", "```"}, 4, []tok{{Keyword, "if"}}},
 			{"shell dotted heredoc", shellLang, []string{"heredoc=<<__HERE.DOC-TAG__", "  body", "__HERE.DOC-TAG__", "if true; then echo ok; fi"}, 3, []tok{{Keyword, "if"}}},
 			{"shell multiline ansi-c", shellLang, []string{"s=$'line 1", `it\'s inside`, "line 3'", "if true; then echo ok; fi"}, 1, []tok{{Escape, `\'`}}},
-			{"php trailing heredoc", phpPageLang, []string{`<?php $s = <<<end`, `hi $x`, `end . "!"; ?>`, `<p>after</p>`}, 3, []tok{{Tag, "p"}}},
+			{"php trailing heredoc", phpPageLang, []string{`<?php $s = <<<end`, `hi $x`, `end . "!"; ?>`, `<p>after</p>`}, 2, []tok{{Tag, "?>"}}},
 			{"php conflict marker", phpLang, []string{"<?php", "<<<<<<< HEAD", "return 1;"}, 2, []tok{{Keyword, "return"}}},
 			{"ruby =begin & perl pod", rubyLang, []string{"=begin", "doc text", "=end", "def f; end"}, 1, []tok{{Doc, "doc text"}}},
 			{"perl pod", perlLang, []string{"=head1 NAME", "pod body", "=cut", "sub f {}"}, 3, []tok{{Keyword, "sub"}}},
@@ -752,7 +745,7 @@ func TestAuditRegressions(t *testing.T) {
 			{"yaml seq scalar", yamlLang, []string{"- key: |", "    line1", "\r", "  other: 2"}, 3, []tok{{Key, "other"}, {Number, "2"}}},
 			{"swift raw triple", swiftLang, []string{`let s = #"""`, `inner "quote"`, `"""#`}, 2, []tok{{String, `"""#`}}},
 			{"c line-continued string", cLang, []string{`const char *s = "line 1 \`, `line 2"`}, 1, []tok{{String, `line 2"`}}},
-			{"php comment ?> & eex triple", eexLang, []string{`<%=user.name%><%end%>`, `<%# a`, `b %>`, `<%= """`, `x %>`, `""" %>`}, 4, []tok{{String, `x %>`}}},
+			{"php comment ?> & eex triple", eexLang, []string{`<%=user.name%><%end%>`, `<%# a`, `b %>`, `<%= """`, `x %>`, `""" %>`}, 4, []tok{{Operator, ` %>`}}},
 		} {
 			idx := indexLines(t, tc.lang, tc.lines)
 			got := spansOf(idx.Line(tc.line+1), tc.lines[tc.line])

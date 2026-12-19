@@ -258,9 +258,7 @@ func TestLineClasses(t *testing.T) {
 				{Tag, "div"},
 				{Attribute, "class"},
 				{Operator, "="},
-				{Punct, `"`},
 				{String, "x"},
-				{Punct, `"`},
 				{Punct, ">"},
 			},
 		},
@@ -474,14 +472,10 @@ func TestLogicalClasses(t *testing.T) {
 				{Tag, "a"},
 				{Attribute, "href"},
 				{Operator, "="},
-				{Punct, `"`},
 				{String, "/x"},
-				{Punct, `"`},
 				{Attribute, "data-id"},
 				{Operator, "="},
-				{Punct, `'`},
 				{String, "7"},
-				{Punct, `'`},
 				{Punct, ">"},
 			},
 		},
@@ -743,7 +737,7 @@ func TestSelfClosingTagCloses(t *testing.T) {
 			}
 
 			got, st = c.lang.line(nil, `<img src="a.png" />`, 0)
-			if words := tokens(`<img src="a.png" />`, got); !equalTokens(words, []tok{
+			want := []tok{
 				{Punct, "<"},
 				{Tag, "img"},
 				{c.attr, "src"},
@@ -752,8 +746,15 @@ func TestSelfClosingTagCloses(t *testing.T) {
 				{String, "a.png"},
 				{Punct, `"`},
 				{Punct, "/>"},
-			}) {
-				t.Fatalf("empty element tokens = %v", words)
+			}
+			if c.name == "html" {
+				htmlWant := append([]tok{}, want[:4]...)
+				htmlWant = append(htmlWant, want[5])
+				htmlWant = append(htmlWant, want[7])
+				want = htmlWant
+			}
+			if words := tokens(`<img src="a.png" />`, got); !equalTokens(words, want) {
+				t.Fatalf("empty element tokens = %v, want %v", words, want)
 			}
 			if st != 0 {
 				t.Fatalf("empty element state = %d, want no open tag", st)

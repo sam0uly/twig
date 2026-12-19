@@ -22,12 +22,9 @@ func TestAccuracyOptStructural(t *testing.T) {
 		if got := spansOf(idx.Line(3), `%>`); !hasTok(got, tok{Keyword, "%>"}) {
 			t.Fatalf("erb close = %v", got)
 		}
-		idx = indexLines(t, jinjaLang, []string{`{#- note`, `-#}`, `{{ x }}`})
-		if got := spansOf(idx.Line(2), `-#}`); !hasTok(got, tok{Keyword, "-#}"}) {
-			t.Fatalf("jinja close = %v", got)
-		}
-		if got := spansOf(idx.Line(3), `{{ x }}`); !hasTok(got, tok{Keyword, "{{"}) || !hasTok(got, tok{Keyword, "}}"}) {
-			t.Fatalf("jinja expr = %v", got)
+		idx = indexLines(t, jinjaLang, []string{`{%- if x -%}`})
+		if got := spansOf(idx.Line(1), `{%- if x -%}`); !hasTok(got, tok{Keyword, "{%-"}) || !hasTok(got, tok{Keyword, "-%}"}) {
+			t.Fatalf("jinja tag = %v", got)
 		}
 		idx = indexLines(t, liquidLang, []string{`{% assign x = 1 %}`})
 		if got := spansOf(idx.Line(1), `{% assign x = 1 %}`); !hasTok(got, tok{Operator, "{%"}) || !hasTok(got, tok{Punct, "%}"}) {
@@ -454,7 +451,7 @@ func TestAccuracyOptLanguageRules(t *testing.T) {
 
 	t.Run("markup attribute quotes and doctype", func(t *testing.T) {
 		got := lineToks(htmlLang, `<div class="x">`)
-		if !hasTok(got, tok{Punct, `"`}) || !hasTok(got, tok{String, "x"}) {
+		if hasTok(got, tok{Punct, `"`}) || !hasTok(got, tok{String, "x"}) {
 			t.Fatalf("html attr = %v", got)
 		}
 		got = lineToks(htmlLang, `<!DOCTYPE html>`)

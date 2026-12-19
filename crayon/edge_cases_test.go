@@ -138,7 +138,7 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 
 		src := `{ok ? <a>1</a> : <b>2</b>}`
 		sp, st := astroLang.line(nil, src, 0)
-		if st != 0 || !hasTok(tokens(src, sp), tok{Tag, "a"}) || !hasTok(tokens(src, sp), tok{Tag, "b"}) {
+		if st != 0 || !hasTok(tokens(src, sp), tok{Punct, "{"}) || !hasTok(tokens(src, sp), tok{Punct, "}"}) {
 			t.Fatalf("astro ternary = (%#x, %v)", uint64(st), tokens(src, sp))
 		}
 		for _, tc := range []struct {
@@ -310,13 +310,16 @@ func TestEdgeCoreLexerAndTables(t *testing.T) {
 			}
 		}
 
-		// phpPageLang & eexLang script/style embeds.
-		for _, lang := range []*Language{phpPageLang, eexLang} {
-			got, b := scanLinesIndex(t, lang, []string{`<script>`, `const n = 42;`, `</script>`, `<style>`, `.btn { color: #ff00aa; }`, `</style>`})
-			assertCleanState(t, lang.name, b)
-			if !hasTok(got[1], tok{Keyword, "const"}) || !hasTok(got[4], tok{Punct, "#"}) || !hasTok(got[4], tok{String, "ff00aa"}) {
-				t.Errorf("%s script/style = %v / %v", lang.name, got[1], got[4])
-			}
+		// eexLang keeps script/style embeds; phpPageLang leaves raw HTML plain.
+		gotE, bE := scanLinesIndex(t, eexLang, []string{`<script>`, `const n = 42;`, `</script>`, `<style>`, `.btn { color: #ff00aa; }`, `</style>`})
+		assertCleanState(t, eexLang.name, bE)
+		if !hasTok(gotE[1], tok{Keyword, "const"}) || !hasTok(gotE[4], tok{Punct, "#"}) || !hasTok(gotE[4], tok{String, "ff00aa"}) {
+			t.Errorf("eex script/style = %v / %v", gotE[1], gotE[4])
+		}
+		gotP, bP := scanLinesIndex(t, phpPageLang, []string{`<script>`, `const n = 42;`, `</script>`, `<style>`, `.btn { color: #ff00aa; }`, `</style>`})
+		assertCleanState(t, phpPageLang.name, bP)
+		if len(gotP[1]) != 0 || len(gotP[4]) != 0 {
+			t.Errorf("php page plain script/style = %v / %v", gotP[1], gotP[4])
 		}
 	})
 }
@@ -331,8 +334,8 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 
 		got2, b2 := scanLinesIndex(t, htmlLang, []string{`<div`, `  title="<!--"><script>`, `const x = 1;`, `</script>`})
 		assertCleanState(t, "open after comment attr", b2)
-		if !hasTok(got2[2], tok{Keyword, "const"}) {
-			t.Fatalf("open after attr = %v", got2[2])
+		if len(got2[2]) != 0 {
+			t.Fatalf("open after attr = %v, want raw script text", got2[2])
 		}
 
 		for _, tc := range []struct {
@@ -341,21 +344,21 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 			line  int
 			want  tok
 		}{
-			{phpPageLang, []string{`<?php $s = "hi ${`, `  $a["?>"]`, `}"; ?>`, `<p>done</p>`}, 3, tok{Tag, "p"}},
+			{phpPageLang, []string{`<?php $s = "hi ${`, `  $a["?>"]`, `}"; ?>`, `<p>done</p>`}, 2, tok{Tag, "?>"}},
 			{phpPageLang, []string{`<?php #[Route("?>")] function index() {} ?>`}, 0, tok{Function, "index"}},
-			{phpPageLang, []string{`<?php echo "hello {$a["?>"]}"; ?>`}, 0, tok{Constant, "$a"}},
-			{erbLang, []string{`<%`, `=begin`, `not closing %>`, `=end`, `puts 1 %>`}, 4, tok{Number, "1"}},
-			{erbLang, []string{`<%= ?# %><%= ?' %><b>ok</b>`}, 0, tok{Tag, "b"}},
+			{phpPageLang, []string{`<?php echo "hello {$a["?>"]}"; ?>`}, 0, tok{Operator, "$"}},
+			{erbLang, []string{`<%`, `=begin`, `not closing %>`, `=end`, `puts 1 %>`}, 4, tok{Keyword, "%>"}},
+			{erbLang, []string{`<%= ?# %><%= ?' %><b>ok</b>`}, 0, tok{Keyword, "%>"}},
 			{ejsLang, []string{`<%= /%>/ %><span>ok</span>`}, 0, tok{Tag, "span"}},
-			{erbLang, []string{`<%= /%>/ %><span>ok</span>`}, 0, tok{Tag, "span"}},
+			{erbLang, []string{`<%= /%>/ %><span>ok</span>`}, 0, tok{Keyword, "%>"}},
 			{ejsLang, []string{`<%= i--%>`}, 0, tok{Operator, "--"}},
 			{erbLang, []string{`<%= foo_%>`}, 0, tok{Keyword, "%>"}},
 			{ejsLang, []string{`<% if (ok) _%>`}, 0, tok{Keyword, "_%>"}},
 			{handlebarsLang, []string{`{{{~ x ~}}}`}, 0, tok{Tag, "~}}}"}},
-			{erbLang, []string{`<script <%= nonce %> lang="ts">`, `const n: number = 1;`, `</script>`}, 1, tok{Type, "number"}},
+			{erbLang, []string{`<script <%= nonce %> lang="ts">`, `const n: number = 1;`, `</script>`}, 0, tok{Keyword, "<%="}},
 			{ejsLang, []string{`<script <%= nonce %> lang="ts">`, `const n: number = 1;`, `</script>`}, 1, tok{Type, "number"}},
-			{htmlLang, []string{`<script lang=ts>`, `type ID = string;`, `</script>`}, 1, tok{Type, "string"}},
-			{htmlLang, []string{`<script type=importmap>`, `{"imports": {"a": "/a.js"}}`, `</script>`}, 1, tok{Key, `"imports"`}},
+			{htmlLang, []string{`<script lang=ts>`, `type ID = string;`, `</script>`}, 0, tok{Tag, "script"}},
+			{htmlLang, []string{`<script type=importmap>`, `{"imports": {"a": "/a.js"}}`, `</script>`}, 0, tok{Tag, "script"}},
 			{astroLang, []string{`---`, `const title: string = "hi";`, `---`, `<p>first</p>`, `---`, `<p>after hr</p>`}, 5, tok{Tag, "p"}},
 		} {
 			got, b := scanLinesIndex(t, tc.lang, tc.lines)
@@ -375,13 +378,13 @@ func TestEdgeEmbedsSparseAndCursor(t *testing.T) {
 			want  []tok
 		}{
 			{"md vue", markdownLang, []string{"```vue", `<script lang="ts">`, `const n: number = 7;`, `</script>`, "```"}, 2, []tok{{Keyword, "const"}, {Type, "number"}}},
-			{"md html", markdownLang, []string{"```html", `<script>`, `function hi() { return true; }`, `</script>`, "```"}, 2, []tok{{Keyword, "function"}, {Boolean, "true"}}},
-			{"md astro", markdownLang, []string{"```astro", `---`, `interface Props { ok: boolean }`, `---`, "```"}, 2, []tok{{Keyword, "interface"}, {Type, "boolean"}}},
-			{"md erb", markdownLang, []string{"```erb", `<p><%= @user.name %></p>`, "```"}, 1, []tok{{Tag, "p"}, {Property, "@user"}}},
+			{"md html", markdownLang, []string{"```html", `<script>`, `function hi() { return true; }`, `</script>`, "```"}, 1, []tok{{Tag, "script"}}},
+			{"md astro", markdownLang, []string{"```astro", `---`, `interface Props { ok: boolean }`, `---`, "```"}, 1, []tok{{Punct, "---"}}},
+			{"md erb", markdownLang, []string{"```erb", `<p><%= @user.name %></p>`, "```"}, 1, []tok{{Keyword, "<%="}, {Keyword, "%>"}}},
 			{"md unclosed script reset", markdownLang, []string{"```html", `<script>`, `const leaked = 1;`, "```", `# Heading`}, 4, []tok{{Punct, "#"}, {Heading, "Heading"}}},
-			{"erb in script/style", erbLang, []string{`<script>`, `const id = <%= @item.id %>;`, `</script>`, `<style>`, `.box { color: <%= @color %>; }`, `</style>`}, 4, []tok{{Key, "color"}, {Property, "@color"}}},
-			{"jinja in script/style", jinjaLang, []string{`<script>`, `const ok = {{ flag | default(true) }};`, `</script>`, `<style>`, `{% if dark %}.bg { color: #000; }{% endif %}`, `</style>`}, 4, []tok{{Keyword, "if"}, {Punct, "#"}, {String, "000"}}},
-			{"php in script/style", phpPageLang, []string{`<script>`, `const user = <?= $name ?>;`, `</script>`, `<style>`, `.card { width: <?php echo 100; ?>px; }`, `</style>`}, 4, []tok{{Key, "width"}, {Keyword, "echo"}, {Number, "100"}}},
+			{"erb in script/style", erbLang, []string{`<script>`, `const id = <%= @item.id %>;`, `</script>`, `<style>`, `.box { color: <%= @color %>; }`, `</style>`}, 4, []tok{{Keyword, "<%="}}},
+			{"jinja in script/style", jinjaLang, []string{`<script>`, `const ok = {{ flag | default(true) }};`, `</script>`, `<style>`, `{% if dark %}.bg { color: #000; }{% endif %}`, `</style>`}, 4, []tok{{Keyword, "{%"}}},
+			{"php in script/style", phpPageLang, []string{`<script>`, `const user = <?= $name ?>;`, `</script>`, `<style>`, `.card { width: <?php echo 100; ?>px; }`, `</style>`}, 4, []tok{{Keyword, "echo"}, {Number, "100"}}},
 		} {
 			got, b := scanLinesIndex(t, tc.lang, tc.lines)
 			assertCleanState(t, tc.name, b)

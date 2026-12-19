@@ -93,8 +93,24 @@ var phpLang = &Language{
 	flags:    lfVars | lfAttrs | lfHints | lfNoCase,
 }
 
+// phpQueryLang scans PHP islands inside a .php page with the classes the
+// gotreesitter PHP highlight query uses: keywords/functions/types/strings/
+// comments, "$" as an operator with variable names plain, and other punctuation
+// left plain. Standalone phpLang keeps its richer semantic classes.
+var phpQueryLang = &Language{
+	name:     "php-island",
+	base:     phpLang,
+	lineCmt:  cmtSlashHash,
+	block:    blkC,
+	strRule:  strSet27,
+	literals: litPHP | litPrintf,
+	heredoc:  hdPHP,
+	flags:    lfAttrs | lfHints | lfNoCase,
+}
+
 // phpPageLang is a .php page: HTML that scaffolds PHP islands inside
-// <?php ... ?> and short echo <?= ... ?> tags, plus <script>/<style> embeds.
+// <?php ... ?> and short echo <?= ... ?> tags. The gotreesitter PHP query
+// captures only the PHP tags and PHP code; inline HTML stays plain.
 var phpPageLang = &Language{
 	name:    "php",
 	extIdx:  137,
@@ -118,7 +134,6 @@ var htmlLang = &Language{
 	extIdx:  138,
 	block:   blkHTML,
 	strRule: strSet17,
-	embed:   embHtml,
 	flags:   lfMarkup | lfHyphen | lfMustache,
 }
 
@@ -168,11 +183,11 @@ var xmlLang = &Language{
 	flags:   lfMarkup | lfHyphen,
 }
 
-// astroEmbeds lists Astro's frontmatter (--- ... --- TypeScript) and script/style regions.
+// astroEmbeds lists Astro's frontmatter (--- ... ---). The frontmatter body is
+// scanned for its multiline-string state but the Astro highlight query leaves
+// it plain; script/style bodies are also plain raw text.
 var astroEmbeds = []embedRule{
-	{Open: "---", Close: "---", Lang: typescriptLang, LineFence: true},
-	{Open: "<script", Close: "</script", Lang: typescriptLang},
-	{Open: "<style", Close: "</style", Lang: cssLang},
+	{Open: "---", Close: "---", Lang: astroFrontLang, LineFence: true},
 }
 
 // astroLang is an Astro component: TypeScript frontmatter fenced by --- lines,
@@ -199,14 +214,8 @@ var jinjaExprLang = &Language{
 }
 
 var jinjaEmbeds = []embedRule{
-	{Open: "{#-", Close: "#}", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "{#", Close: "#}", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "{%-", Close: "%}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "{%", Close: "%}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "{{-", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "{{", Close: "}}", Lang: jinjaExprLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<script", Close: "</script", Lang: javascriptLang},
-	{Open: "<style", Close: "</style", Lang: cssLang},
+	{Open: "{%-", Close: "%}", Lang: jinjaTagLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "{%", Close: "%}", Lang: jinjaTagLang, OpenClass: Keyword, CloseClass: Keyword},
 }
 
 // jinjaLang is Jinja2, Django, Ansible, Nunjucks, and PHP Twig HTML templates.
@@ -251,12 +260,10 @@ var handlebarsLang = &Language{
 
 var erbEmbeds = []embedRule{
 	{Open: "<%#", Close: "%>", Lang: nil, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<%==", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<%=", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<%-", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<%", Close: "%>", Lang: rubyLang, OpenClass: Keyword, CloseClass: Keyword},
-	{Open: "<script", Close: "</script", Lang: javascriptLang},
-	{Open: "<style", Close: "</style", Lang: cssLang},
+	{Open: "<%==", Close: "%>", Lang: erbBodyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%=", Close: "%>", Lang: erbBodyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%-", Close: "%>", Lang: erbBodyLang, OpenClass: Keyword, CloseClass: Keyword},
+	{Open: "<%", Close: "%>", Lang: erbBodyLang, OpenClass: Keyword, CloseClass: Keyword},
 }
 
 var erbLang = &Language{
@@ -316,4 +323,45 @@ var liquidLang = &Language{
 	strRule: strSet17,
 	embed:   embLiquid,
 	flags:   lfMarkup | lfHyphen,
+}
+
+// Internal template body tables. Each mirrors the scanner of its real coding
+// language so delimiter/string/heredoc state advances correctly, while the
+// caller (lineJSPrepared) suppresses emission for a query-aligned body.
+var erbBodyLang = &Language{
+	name:     "erb-body",
+	base:     rubyLang,
+	lineCmt:  cmtHash,
+	strRule:  strSet11,
+	literals: litRuby | litPrintf,
+	heredoc:  hdRuby,
+	flags:    lfAtoms | lfHints | lfRegex | lfNumSuffix,
+}
+
+var eexBodyLang = &Language{
+	name:     "eex-body",
+	base:     elixirLang,
+	lineCmt:  cmtHash,
+	strRule:  strSet16,
+	keySep:   ':',
+	atPrefix: atDecorator,
+	flags:    lfAtoms | lfHints,
+}
+
+var astroFrontLang = &Language{
+	name:     "astro-frontmatter",
+	base:     typescriptLang,
+	lineCmt:  cmtSlash,
+	block:    blkC,
+	strRule:  strSet26,
+	ctxRule:  ctxJs,
+	literals: litJS,
+	keySep:   ':',
+	atPrefix: atDecorator,
+	flags:    lfDocBlock | lfHints | lfRegex | lfNumSuffix,
+}
+
+var jinjaTagLang = &Language{
+	name:  "jinja-tag",
+	flags: lfNeutralPunct,
 }

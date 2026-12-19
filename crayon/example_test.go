@@ -156,8 +156,6 @@ func ExampleScanner_embeddedLanguages() {
 		}
 	}
 	// Output:
-	// html->js Keyword:const
-	// html->js Number:7
 	// md->go Keyword:return
 	// md->go Boolean:true
 }

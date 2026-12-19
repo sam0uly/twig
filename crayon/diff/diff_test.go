@@ -236,7 +236,7 @@ func TestIndexMissingLineSlabsAndDivergence(t *testing.T) {
 
 func TestEmbedsHeredocsResetSkipAndSeedMidFile(t *testing.T) {
 	// Context opens an embed region and subsequent diverged edits inherit it on both sides.
-	b := diff.NewBuilder(crayon.Detect("x.html", ""))
+	b := diff.NewBuilder(crayon.Detect("x.vue", ""))
 	b.Context("<script>", 1, 1)
 	b.Old("const a = 1;", 2)
 	b.New("const b = 2;", 2)
@@ -253,7 +253,7 @@ func TestEmbedsHeredocsResetSkipAndSeedMidFile(t *testing.T) {
 	}
 
 	// Diverging pre-context embed state must not alias across old and new.
-	b = diff.NewBuilder(crayon.Detect("page.html", ""))
+	b = diff.NewBuilder(crayon.Detect("page.vue", ""))
 	b.Old("<script>", 1)
 	b.Context("const a = 1; </script>", 2, 1)
 	idx = b.Build()

@@ -474,6 +474,26 @@ var (
 	fastScratch    [256][2]uint64
 )
 
+// Derived fast-scanner profile bits cached per language in prepared.scanProf
+// so hot line entry points load one immutable word instead of re-deriving
+// language pointer comparisons and flag combinations on every line.
+const (
+	spLocalClass uint64 = 1 << iota
+	spVerilog
+	spCppLike
+	spPromQL
+)
+
+// Fast-scanner language families: one shared switch per identifier replaces
+// the chain of per-language checks in lineCodeFast.
+const (
+	skOther uint8 = iota
+	skC
+	skJava
+	skObjc
+	skHaskell
+)
+
 // prepared holds precomputed lookup tables for a [Language]. Its persistent
 // fields are initialized once at package init into preparedStore; lookups are
 // immutable afterwards and safe across goroutines.
@@ -486,7 +506,9 @@ type prepared struct {
 	wordBase     string
 	fastSeed     uint64
 	flags        uint64
+	scanProf     uint64
 	l            *Language
+	scanKind     uint8
 	lcFirst      asciiSet
 	docFirst     asciiSet
 	rawFirst     asciiSet
@@ -504,6 +526,7 @@ type prepared struct {
 	lookupPre    uint8
 	lookupPost   uint8
 	fbHook       uint8
+	strMask      uint8
 	lc           [2]string
 	blockOpen    string
 	blockClose   string
@@ -818,6 +841,42 @@ func initPreparedConfig(p *prepared, l *Language) {
 		flags |= pfBlankNoop
 	}
 	p.flags = flags
+	plainHooks := flags&pfPlainHooks != 0
+	cWide := flags&pfCWideStr != 0
+	var prof uint64
+	localClass := (!plainHooks && flags&pfHints != 0 && p.lookupPost != postPromQL &&
+		(p.fbHook == fbNone || p.fbHook == fbRust)) || cWide
+	if localClass {
+		prof |= spLocalClass
+	}
+	if l == verilogLang {
+		prof |= spVerilog
+	}
+	if l == cppLang || l == cudaLang {
+		prof |= spCppLike
+	}
+	if p.lookupPost == postPromQL {
+		prof |= spPromQL
+	}
+	p.scanProf = prof
+	switch {
+	case cWide:
+		p.scanKind = skC
+	case l == javaLang:
+		p.scanKind = skJava
+	case l == objcLang:
+		p.scanKind = skObjc
+	case l == haskellLang:
+		p.scanKind = skHaskell
+	}
+	mask := smDbl | smBackslash
+	if p.lits&litPrintf != 0 {
+		mask |= smPercent
+	}
+	if p.lits&litBraceFmt != 0 {
+		mask |= smBrace
+	}
+	p.strMask = mask
 
 	// Build the per-language 256-byte fast dispatch table so normal
 	// identifiers (including non-ASCII bytes 128..255), whitespace, digits,
@@ -1080,8 +1139,15 @@ func insertFastEntry(tab []uint64, key, val, seed uint64) bool {
 }
 
 // fastLookupTab probes the two cuckoo slots for key and returns its class,
-// type-declaration flag, and hit status.
-func fastLookupTab(ftab []uint64, mask, seed, key uint64) (Class, bool, bool) {
+// type-declaration flag, and hit status. ftab is non-empty with a power-of-two
+// length, so deriving the mask from len keeps both slot accesses bounds-check
+// free at inlined call sites.
+func fastLookupTab(ftab []uint64, seed, key uint64) (Class, bool, bool) {
+	n := len(ftab)
+	if n == 0 {
+		return Plain, false, false
+	}
+	mask := uint64(n - 1)
 	h := (key ^ seed) * fastFibMul
 	e := ftab[(h>>32)&mask]
 	if e&fastKeyMask == key {
@@ -1557,7 +1623,7 @@ func (p *prepared) lookupWordFast(word string) (Class, bool) {
 	n := len(word)
 	if n <= 7 && len(p.fastTab) > 0 {
 		key := packWord7(word)
-		cls, _, hit := fastLookupTab(p.fastTab, uint64(len(p.fastTab)-1), p.fastSeed, key)
+		cls, _, hit := fastLookupTab(p.fastTab, p.fastSeed, key)
 		return cls, hit
 	}
 	if len(p.wordTab) == 0 {

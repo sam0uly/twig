@@ -3,10 +3,10 @@
 package crayon
 
 const (
-	preparedLangCount   = 153
+	preparedLangCount   = 158
 	staticFastSlots     = 1792
-	staticTabSlots      = 696
-	staticSortedEntries = 7553
+	staticTabSlots      = 952
+	staticSortedEntries = 7702
 )
 
 // preparedLangList lists every language table, including internal template
@@ -15,6 +15,7 @@ var preparedLangList = [...]*Language{
 	adaLang,
 	asciidocLang,
 	asmLang,
+	astroFrontLang,
 	astroLang,
 	awkLang,
 	batchLang,
@@ -40,10 +41,12 @@ var preparedLangList = [...]*Language{
 	dockerfileLang,
 	earthfileLang,
 	editorconfigLang,
+	eexBodyLang,
 	eexLang,
 	ejsLang,
 	elixirLang,
 	elmLang,
+	erbBodyLang,
 	erbLang,
 	erlangLang,
 	fennelLang,
@@ -79,6 +82,7 @@ var preparedLangList = [...]*Language{
 	javascriptLang,
 	jinjaExprLang,
 	jinjaLang,
+	jinjaTagLang,
 	jqLang,
 	json5Lang,
 	jsonLang,
@@ -115,6 +119,7 @@ var preparedLangList = [...]*Language{
 	perlLang,
 	phpLang,
 	phpPageLang,
+	phpQueryLang,
 	pklLang,
 	powershellLang,
 	prismaLang,
