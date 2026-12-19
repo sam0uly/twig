@@ -329,40 +329,36 @@ func Summarize(suite string, rows []AccuracyRow, totalFiles int) AccuracySummary
 
 // AccuracyReport is the full output of an accuracy run.
 type AccuracyReport struct {
-	Rows      []AccuracyRow     `json:"rows"`
-	Summary   []AccuracySummary `json:"summary"`
-	Confusion []ConfusionCell   `json:"confusion"`
+	Rows           []AccuracyRow     `json:"rows"`
+	Summary        []AccuracySummary `json:"summary"`
+	Confusion      []ConfusionCell   `json:"confusion"`
+	SuiteConfusion []SuiteConfusion  `json:"suite_confusion,omitempty"`
+}
+
+// SuiteConfusion holds the confusion pairs for one suite.
+type SuiteConfusion struct {
+	Suite     string          `json:"suite"`
+	Confusion []ConfusionCell `json:"confusion"`
 }
 
 // RunAccuracy scores all files and summarizes the standard suites. Files with
 // no tree-sitter reference are kept out of Rows and counted in Summary.Files
 // through the suite file list passed by the caller; see Report.Files.
-func RunAccuracy(files []File) AccuracyReport {
-	rep := AccuracyReport{Confusion: []ConfusionCell{}}
-	confTotals := map[confusionKey]int{}
-	for i := range files {
-		row, conf, ok := scoreRow(&files[i])
-		if !ok {
-			continue
-		}
-		rep.Rows = append(rep.Rows, row)
-		for k, n := range conf {
-			confTotals[k] += n
-		}
-	}
-	for k, n := range confTotals {
+func sortedConfusion(totals map[confusionKey]int) []ConfusionCell {
+	out := []ConfusionCell{}
+	for k, n := range totals {
 		if n == 0 {
 			continue
 		}
-		rep.Confusion = append(rep.Confusion, ConfusionCell{
+		out = append(out, ConfusionCell{
 			Engine: k.engine,
 			Ref:    k.ref.CoarseName(),
 			Got:    k.got.CoarseName(),
 			Bytes:  n,
 		})
 	}
-	sort.Slice(rep.Confusion, func(i, j int) bool {
-		a, b := rep.Confusion[i], rep.Confusion[j]
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
 		if a.Bytes != b.Bytes {
 			return a.Bytes > b.Bytes
 		}
@@ -374,6 +370,50 @@ func RunAccuracy(files []File) AccuracyReport {
 		}
 		return a.Got < b.Got
 	})
+	return out
+}
+
+func RunAccuracy(files []File) AccuracyReport {
+	rep := AccuracyReport{Confusion: []ConfusionCell{}}
+	confTotals := map[confusionKey]int{}
+	suiteTotals := map[string]map[confusionKey]int{}
+	for i := range files {
+		row, conf, ok := scoreRow(&files[i])
+		if !ok {
+			continue
+		}
+		rep.Rows = append(rep.Rows, row)
+		if len(conf) > 0 {
+			st := suiteTotals[row.Suite]
+			if st == nil {
+				st = map[confusionKey]int{}
+				suiteTotals[row.Suite] = st
+			}
+			for k, n := range conf {
+				confTotals[k] += n
+				st[k] += n
+			}
+		}
+	}
+	rep.Confusion = sortedConfusion(confTotals)
+	for _, suite := range append(append([]string{}, Suites[:]...), "overall") {
+		totals := suiteTotals[suite]
+		if suite == "overall" {
+			totals = map[confusionKey]int{}
+			for _, sub := range []string{"main", "longtail"} {
+				for k, n := range suiteTotals[sub] {
+					totals[k] += n
+				}
+			}
+		}
+		if len(totals) == 0 {
+			continue
+		}
+		rep.SuiteConfusion = append(rep.SuiteConfusion, SuiteConfusion{
+			Suite:     suite,
+			Confusion: sortedConfusion(totals),
+		})
+	}
 	for _, suite := range Suites {
 		total := suiteFileCount(files, suite)
 		if total == 0 {
