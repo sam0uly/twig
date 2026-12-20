@@ -407,8 +407,14 @@ func evalInt(e ast.Expr, consts map[string]constVal, iotaVal int64) (int64, bool
 		case token.XOR:
 			return a ^ bb, true
 		case token.SHL:
+			if bb < 0 || bb >= 64 {
+				return 0, false
+			}
 			return a << uint(bb), true
 		case token.SHR:
+			if bb < 0 || bb >= 64 {
+				return 0, false
+			}
 			return a >> uint(bb), true
 		}
 	}

@@ -6,7 +6,7 @@ const (
 	preparedLangCount   = 158
 	staticFastSlots     = 1792
 	staticTabSlots      = 952
-	staticSortedEntries = 7702
+	staticSortedEntries = 7658
 )
 
 // preparedLangList lists every language table, including internal template
