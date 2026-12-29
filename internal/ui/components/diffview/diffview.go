@@ -3834,11 +3834,6 @@ func (m Model) indexFor(src rowSource) *crayondiff.Index {
 	if idx, ok := m.synGet(src); ok {
 		return idx
 	}
-	// Large resident sources are built in the background by PrefetchSyntaxCmd,
-	// so the first paint stays responsive; small files keep the eager path.
-	if src.to-src.from >= asyncSyntaxLines {
-		return nil
-	}
 	// A source with no language, or one whose tokens outgrew the budget, is
 	// remembered as nil: a miss here costs a whole-file tokenisation, and one
 	// per painted row would freeze the view.

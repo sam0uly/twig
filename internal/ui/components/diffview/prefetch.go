@@ -7,30 +7,26 @@ import (
 	"samouly.fun/twig/internal/diff"
 )
 
-// asyncSyntaxLines is the row count above which syntax indexing moves off the
-// render path: the first paint stays plain and [Model.PrefetchSyntaxCmd] builds
-// the index in the background. Small files keep the eager first-paint path.
-const asyncSyntaxLines = 2000
-
 // SyntaxReadyMsg delivers a background-built syntax index back to the model.
 type SyntaxReadyMsg struct {
 	key   rowSource
 	index *crayondiff.Index
 }
 
-// PrefetchSyntaxCmd requests background indexing for the source under the
-// viewport. Large resident diffs build their whole index off the UI goroutine;
-// huge or paged diffs prefetch the next bounded 512-line window. The command
-// returns nil when there is nothing new to build or a build is already pending.
+// PrefetchSyntaxCmd requests background indexing for a bounded window of the
+// huge source under the viewport. Resident files stay on the eager first-paint
+// path so they never flash from plain to colored after an async index lands.
+// The command returns nil when there is nothing new to build or a build is
+// already pending.
 func (m Model) PrefetchSyntaxCmd() tea.Cmd {
-	if !m.syntaxOn || m.file == nil || m.synMeta == nil {
+	if !m.syntaxOn || m.synMeta == nil || (m.file == nil && m.doc == nil) {
 		return nil
 	}
 	src, line := m.prefetchTarget()
 	if src.file == nil {
 		return nil
 	}
-	if src.to-src.from > hugeFileLines || src.to-src.from >= asyncSyntaxLines {
+	if src.to-src.from > hugeFileLines {
 		return m.prefetchSyntaxSource(src, line)
 	}
 	return nil
@@ -66,33 +62,10 @@ func (m Model) prefetchTarget() (rowSource, diff.Line) {
 }
 
 func (m Model) prefetchSyntaxSource(src rowSource, l diff.Line) tea.Cmd {
-	meta := m.synMeta
-	if meta == nil {
+	if m.synMeta == nil || src.to-src.from <= hugeFileLines {
 		return nil
 	}
-	if src.to-src.from > hugeFileLines {
-		return m.prefetchWindowCmd(src, l, meta)
-	}
-	if _, ok := m.synGet(src); ok {
-		return nil
-	}
-	meta.mu.Lock()
-	if meta.pending == nil {
-		meta.pending = make(map[rowSource]bool)
-	}
-	if meta.pending[src] {
-		meta.mu.Unlock()
-		return nil
-	}
-	if _, ok := m.syn[src]; ok {
-		meta.mu.Unlock()
-		return nil
-	}
-	meta.pending[src] = true
-	meta.mu.Unlock()
-	return func() tea.Msg {
-		return SyntaxReadyMsg{key: src, index: buildIndexBudget(src, maxSyntaxBytes)}
-	}
+	return m.prefetchWindowCmd(src, l, m.synMeta)
 }
 
 func (m Model) prefetchWindowCmd(src rowSource, l diff.Line, meta *synMeta) tea.Cmd {
