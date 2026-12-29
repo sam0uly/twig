@@ -9,7 +9,7 @@ import (
 
 	"charm.land/tone"
 
-	"samouly.fun/twig/crayon"
+	"samouly.fun/crayon"
 )
 
 // relativeLuminance is the sRGB luminance the contrast ratio is built on.

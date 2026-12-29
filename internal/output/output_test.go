@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"samouly.fun/twig/crayon"
+	"samouly.fun/crayon"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/ui/styles"
 )

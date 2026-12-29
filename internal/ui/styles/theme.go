@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/tone"
 
-	"samouly.fun/twig/crayon"
+	"samouly.fun/crayon"
 	"samouly.fun/twig/internal/notes"
 )
 

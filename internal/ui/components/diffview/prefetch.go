@@ -3,7 +3,7 @@ package diffview
 import (
 	tea "charm.land/bubbletea/v2"
 
-	crayondiff "samouly.fun/twig/crayon/diff"
+	crayondiff "samouly.fun/crayon/diff"
 	"samouly.fun/twig/internal/diff"
 )
 

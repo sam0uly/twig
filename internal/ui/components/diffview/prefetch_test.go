@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"samouly.fun/twig/crayon"
+	"samouly.fun/crayon"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/ui/styles"
 )

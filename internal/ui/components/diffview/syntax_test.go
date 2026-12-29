@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"samouly.fun/twig/crayon"
-	crayondiff "samouly.fun/twig/crayon/diff"
+	"samouly.fun/crayon"
+	crayondiff "samouly.fun/crayon/diff"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/ui/styles"
 )

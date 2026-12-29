@@ -24,8 +24,8 @@ import (
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 
-	"samouly.fun/twig/crayon"
-	crayondiff "samouly.fun/twig/crayon/diff"
+	"samouly.fun/crayon"
+	crayondiff "samouly.fun/crayon/diff"
 	"samouly.fun/twig/internal/diff"
 	"samouly.fun/twig/internal/notes"
 	"samouly.fun/twig/internal/stage"
