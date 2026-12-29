@@ -79,6 +79,33 @@ func TestSegmentsMarkEachFilesRows(t *testing.T) {
 	}
 }
 
+func TestAggregateSegmentSignCols(t *testing.T) {
+	const combinedRaw = "diff --cc merge.go\n" +
+		"index 111,222..333\n" +
+		"--- a/merge.go\n" +
+		"+++ b/merge.go\n" +
+		"@@@ -1,1 -1,1 +1,1 @@@\n" +
+		"++func merged() {}\n"
+	ordinary := aggregateFixture("ordinary.go", 0)
+	combined := Parse(combinedRaw).Files[0]
+	if got := combined.SignCols(); got != 2 {
+		t.Fatalf("combined fixture has %d sign columns, want 2", got)
+	}
+	doc := Aggregate([]*File{ordinary, combined})
+	doc.Append(ordinary)
+	if got := len(doc.Segments); got != 3 {
+		t.Fatalf("segments = %d, want ordinary/combined/ordinary", got)
+	}
+	for segment, want := range []int{1, 2, 1} {
+		if got := doc.SegmentSignCols(segment); got != want {
+			t.Errorf("segment %d sign columns = %d, want %d", segment, want, want)
+		}
+	}
+	if got := doc.SignCols(); got != 1 {
+		t.Fatalf("synthetic aggregate was globally tagged combined: SignCols = %d", got)
+	}
+}
+
 func TestAppendKeepsExistingPositions(t *testing.T) {
 	first := aggregateFixture("a.go", 4)
 

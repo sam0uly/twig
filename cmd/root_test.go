@@ -228,6 +228,39 @@ func TestAConfigPathThatIsNotThereIsReported(t *testing.T) {
 	}
 }
 
+func TestPatchColorAlwaysRespectsSyntaxFalseConfig(t *testing.T) {
+	dir := patchRepo(t)
+	write(t, dir, "code.go", "package main\n\nfunc old() int { return 1 }\n")
+	runGit(t, dir, "add", "code.go")
+	runGit(t, dir, "commit", "-qm", "add go file")
+	write(t, dir, "code.go", "package main\n\nfunc next() int { return 2 }\n")
+
+	withSyntax, err := runCLI(t, "", "--patch", "--color=always", "--", "code.go")
+	if err != nil {
+		t.Fatalf("--patch --color=always: %v", err)
+	}
+	if !strings.Contains(withSyntax, "\x1b[38;2;") {
+		t.Fatalf("expected syntax RGB escapes with default config:\n%q", withSyntax)
+	}
+
+	cfgDir := t.TempDir()
+	write(t, cfgDir, "twig.json", `{"syntax": false}`)
+	cfgPath := filepath.Join(cfgDir, "twig.json")
+
+	out, err := runCLI(t, "", "--config", cfgPath, "--patch", "--color=always", "--", "code.go")
+	if err != nil {
+		t.Fatalf("--patch --color=always with syntax=false: %v", err)
+	}
+	for _, want := range []string{"\x1b[31m-func old()", "\x1b[32m+func next()", "\x1b[36m@@"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("diff ANSI colour missing %q:\n%q", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b[38;2;") || strings.Contains(out, "\x1b[1;38;2;") {
+		t.Fatalf("syntax=false still emitted syntax token RGB escapes:\n%q", out)
+	}
+}
+
 func TestAllFlagReachesInteractiveStartup(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -123,5 +124,42 @@ func TestPagerReadsAPaintedPatch(t *testing.T) {
 	}
 	if strings.Contains(out, "\x1b[1m") {
 		t.Fatalf("the input's own colour survived the repaint:\n%q", out)
+	}
+}
+
+func TestPagerColorAlwaysRespectsSyntaxFalseConfig(t *testing.T) {
+	const goPatch = "diff --git a/x.go b/x.go\n" +
+		"index 111..222 100644\n" +
+		"--- a/x.go\n" +
+		"+++ b/x.go\n" +
+		"@@ -1,3 +1,3 @@\n" +
+		" package main\n" +
+		"-func old() int { return 1 }\n" +
+		"+func next() int { return 2 }\n"
+
+	// Positive control: default config emits syntax token RGB escapes.
+	withSyntax, err := runCLI(t, goPatch, "pager", "--color=always")
+	if err != nil {
+		t.Fatalf("pager --color=always: %v", err)
+	}
+	if !strings.Contains(withSyntax, "\x1b[38;2;") {
+		t.Fatalf("expected syntax RGB escapes with default config:\n%q", withSyntax)
+	}
+
+	cfgDir := t.TempDir()
+	write(t, cfgDir, "twig.json", `{"syntax": false}`)
+	cfgPath := filepath.Join(cfgDir, "twig.json")
+
+	out, err := runCLI(t, goPatch, "pager", "--config", cfgPath, "--color=always")
+	if err != nil {
+		t.Fatalf("pager --color=always with syntax=false: %v", err)
+	}
+	for _, want := range []string{"\x1b[31m-func old()", "\x1b[32m+func next()", "\x1b[36m@@"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("diff ANSI colour missing %q:\n%q", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b[38;2;") || strings.Contains(out, "\x1b[1;38;2;") {
+		t.Fatalf("syntax=false still emitted syntax token RGB escapes:\n%q", out)
 	}
 }

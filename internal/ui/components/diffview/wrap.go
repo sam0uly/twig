@@ -175,7 +175,7 @@ func (m Model) padWrapSegment(segment string, l diff.Line, width int) string {
 	}
 	switch l.Kind {
 	case diff.Addition, diff.Deletion:
-		return segment + m.padSyntaxSpaces(syntaxKind(l.Kind), pad)
+		return segment + m.styles.PadSyntax(syntaxKind(l.Kind), pad)
 	case diff.HunkHeader:
 		base := m.lineStyles(l)
 		if hasBackground(base) {

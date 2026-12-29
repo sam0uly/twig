@@ -577,6 +577,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if glide := nm.view.TakeScrollCmd(); glide != nil {
 		cmd = tea.Batch(cmd, glide)
 	}
+	// Large diffs index their tokens off the UI goroutine; ask for the next
+	// piece whenever one is not already cached or in flight.
+	if prefetch := nm.view.PrefetchSyntaxCmd(); prefetch != nil {
+		cmd = tea.Batch(cmd, prefetch)
+	}
 	return nm, cmd
 }
 
